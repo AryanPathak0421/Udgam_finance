@@ -9,6 +9,8 @@ export const REQUIRED_DETAILS = [
   { key: 'education', label: 'Education' },
   { key: 'address', label: 'Address' },
   { key: 'pincode', label: 'Pincode' },
+  { key: 'state', label: 'State' },
+  { key: 'area', label: 'Area (post office)' },
   { key: 'district', label: 'District' },
   { key: 'aadhaar', label: 'Aadhaar number' },
   { key: 'bankName', label: 'Bank name' },
@@ -17,8 +19,10 @@ export const REQUIRED_DETAILS = [
   { key: 'memberPhoto', label: 'Member photo' },
   { key: 'signaturePhoto', label: 'Signature' },
   { key: 'aadhaarPhoto', label: 'Aadhaar photo' },
+  { key: 'aadhaarBackPhoto', label: 'Aadhaar back photo' },
+  { key: 'passbookPhoto', label: 'Bank passbook photo' },
 ];
-const PHOTO_KEYS = new Set(['memberPhoto', 'signaturePhoto', 'aadhaarPhoto']);
+const PHOTO_KEYS = new Set(['memberPhoto', 'signaturePhoto', 'aadhaarPhoto', 'aadhaarBackPhoto', 'passbookPhoto']);
 
 // What a member must have before any loan requisition (group, personal, business / MSME, product), for every member.
 const REQUISITION_TEXT = [
@@ -95,6 +99,9 @@ export function missingDetails(m) {
   });
   // a PAN number that came over needs its photo (the registration asks for it whenever a PAN is given)
   if (m.pan && !m.panPhoto && !(m.kycKeys || []).includes('panPhoto')) out.push({ key: 'panPhoto', label: 'PAN photo' });
+  // A loan needs a PAN or a Voter ID (number and photo). The completion form takes the Voter ID.
+  if (!m.pan && !m.voterId) out.push({ key: 'voterId', label: 'PAN number or Voter ID number' });
+  if (!['panPhoto', 'voterPhoto'].some((k) => m[k] || (m.kycKeys || []).includes(k))) out.push({ key: 'voterPhoto', label: 'PAN or Voter ID photo' });
   // The guarantor that came over has only a name: his Aadhaar number and documents are still to be added. The nominee has to be added.
   if (guarantorGaps(m).length) out.push({ key: 'guarantor', label: 'Guarantor details (Aadhaar number, photo, signature, Aadhaar front and back, joint photo with the member)' });
   if (!m.nominee?.name) out.push({ key: 'nominee', label: 'Nominee' });

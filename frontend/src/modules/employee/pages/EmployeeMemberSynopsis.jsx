@@ -909,6 +909,8 @@ export function EmpCompleteDetailsModal({ member, options, onClose, onSaved }) {
     address: '',
     pincode: '',
     state: member.state || '',
+    area: '',
+    passbookPhoto: '',
     district: '',
     aadhaar: '',
     bankName: '',
@@ -938,6 +940,14 @@ export function EmpCompleteDetailsModal({ member, options, onClose, onSaved }) {
     if (!form.state) return;
     api.members.districts(form.state).then((r) => setDistricts(r.cities || [])).catch(() => setDistricts([]));
   }, [form.state]);
+
+  // the post offices of the pincode, offered for the area
+  const [areas, setAreas] = useState([]);
+  const areaPin = form.pincode || member.pincode || '';
+  useEffect(() => {
+    if (!missing.has('area') || !/^\d{6}$/.test(areaPin)) return;
+    api.members.pincode(areaPin).then((r) => setAreas(r.areas || [])).catch(() => setAreas([]));
+  }, [areaPin]); // eslint-disable-line react-hooks/exhaustive-deps
 
   const handleSendOtp = async () => {
     const cleanNum = form.mobile.trim().replace(/\D/g, '').slice(-10);
@@ -1152,7 +1162,7 @@ export function EmpCompleteDetailsModal({ member, options, onClose, onSaved }) {
             )}
           </div>
 
-          {missing.has('district') && (
+          {(missing.has('district') || missing.has('state')) && (
             <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 10 }}>
               <div>
                 <label style={{ fontSize: '0.78rem', fontWeight: 700, color: 'var(--emp-text)', display: 'block', marginBottom: 4 }}>State *</label>
@@ -1172,6 +1182,14 @@ export function EmpCompleteDetailsModal({ member, options, onClose, onSaved }) {
                   ))}
                 </select>
               </div>
+            </div>
+          )}
+
+          {missing.has('area') && (
+            <div>
+              <label style={{ fontSize: '0.78rem', fontWeight: 700, color: 'var(--emp-text)', display: 'block', marginBottom: 4 }}>Area (Post Office) *</label>
+              <input type="text" className="emp-input" list="emp-area-list" maxLength={80} value={form.area} onChange={(e) => setForm((f) => ({ ...f, area: e.target.value }))} placeholder="Choose or type the post office" />
+              <datalist id="emp-area-list">{areas.map((a) => <option key={a} value={a} />)}</datalist>
             </div>
           )}
 
@@ -1203,7 +1221,7 @@ export function EmpCompleteDetailsModal({ member, options, onClose, onSaved }) {
           )}
 
           {/* Photos */}
-          {['memberPhoto', 'signaturePhoto', 'aadhaarPhoto', 'aadhaarBackPhoto', 'panPhoto'].some((k) => missing.has(k)) && (
+          {['memberPhoto', 'signaturePhoto', 'aadhaarPhoto', 'aadhaarBackPhoto', 'passbookPhoto', 'panPhoto'].some((k) => missing.has(k)) && (
             <div style={{ border: '1px solid var(--emp-border)', borderRadius: 8, padding: 10 }}>
               <div style={{ fontSize: '0.8rem', fontWeight: 700, color: 'var(--emp-text)', marginBottom: 6 }}>Upload Required Photos</div>
               <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 8 }}>
@@ -1235,6 +1253,13 @@ export function EmpCompleteDetailsModal({ member, options, onClose, onSaved }) {
                     {form.aadhaarBackPhoto && <span style={{ color: '#16a34a', fontSize: '0.7rem' }}>✓ Attached</span>}
                   </div>
                 )}
+                {missing.has('passbookPhoto') && (
+                  <div>
+                    <label style={{ fontSize: '0.72rem', color: 'var(--emp-text-muted)' }}>Bank Passbook / Cheque</label>
+                    <input type="file" accept="image/*" onChange={(e) => handlePhotoUpload('passbookPhoto', e.target.files?.[0])} style={{ fontSize: '0.72rem', width: '100%' }} />
+                    {form.passbookPhoto && <span style={{ color: '#16a34a', fontSize: '0.7rem' }}>✓ Attached</span>}
+                  </div>
+                )}
                 {missing.has('panPhoto') && (
                   <div>
                     <label style={{ fontSize: '0.72rem', color: 'var(--emp-text-muted)' }}>PAN Photo</label>
@@ -1247,11 +1272,11 @@ export function EmpCompleteDetailsModal({ member, options, onClose, onSaved }) {
           )}
 
           {/* optional: the voter card (shown whether or not it is missing) */}
-          {!member.voterPhoto && (
+          {(!member.voterPhoto || missing.has('voterId')) && (
             <div style={{ marginTop: 8 }}>
-              <label style={{ fontSize: '0.72rem', color: 'var(--emp-text-muted)' }}>Voter ID number (optional)</label>
+              <label style={{ fontSize: '0.72rem', color: 'var(--emp-text-muted)' }}>Voter ID number</label>
               <input className="emp-input" value={form.voterId} maxLength={20} onChange={(e) => setForm((f) => ({ ...f, voterId: e.target.value.toUpperCase().replace(/[^A-Z0-9]/g, '') }))} style={{ width: '100%' }} />
-              <label style={{ fontSize: '0.72rem', color: 'var(--emp-text-muted)', display: 'block', marginTop: 6 }}>Voter card photo (optional)</label>
+              <label style={{ fontSize: '0.72rem', color: 'var(--emp-text-muted)', display: 'block', marginTop: 6 }}>Voter card photo</label>
               <input type="file" accept="image/*" onChange={(e) => handlePhotoUpload('voterPhoto', e.target.files?.[0])} style={{ fontSize: '0.72rem', width: '100%' }} />
               {form.voterPhoto && <span style={{ color: '#16a34a', fontSize: '0.7rem' }}>✓ Attached</span>}
             </div>

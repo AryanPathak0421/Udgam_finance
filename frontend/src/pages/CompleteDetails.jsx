@@ -13,7 +13,7 @@ const OPTIONAL = ['aadhaarBackPhoto', 'voterId', 'voterPhoto'];
 export default function CompleteDetails({ member, options, onClose, onSaved }) {
   const toast = useToast();
   const missing = new Set((member.missingDetails || []).map((d) => d.key));
-  const [form, setForm] = useState({ mobile: member.mobile || '', husbandName: '', occupation: '', education: '', address: '', pincode: '', state: member.state || '', district: '', aadhaar: '', bankName: '', ifsc: '', accountNumber: '', passbookPhoto: '', memberPhoto: '', signaturePhoto: '', aadhaarPhoto: '', aadhaarBackPhoto: '', panPhoto: '', voterId: '', voterPhoto: '' });
+  const [form, setForm] = useState({ mobile: member.mobile || '', husbandName: '', occupation: '', education: '', address: '', pincode: '', state: member.state || '', area: '', district: '', aadhaar: '', bankName: '', ifsc: '', accountNumber: '', passbookPhoto: '', memberPhoto: '', signaturePhoto: '', aadhaarPhoto: '', aadhaarBackPhoto: '', panPhoto: '', voterId: '', voterPhoto: '' });
   const [challengeId, setChallengeId] = useState('');
   const [districts, setDistricts] = useState([]);
   const [errors, setErrors] = useState({});
@@ -27,6 +27,14 @@ export default function CompleteDetails({ member, options, onClose, onSaved }) {
     if (!missing.has('district') || !form.state) return;
     api.members.districts(form.state).then((r) => setDistricts(r.cities)).catch(() => setDistricts([]));
   }, [form.state]); // eslint-disable-line react-hooks/exhaustive-deps
+
+  // the post offices of the pincode, offered for the area
+  const [areas, setAreas] = useState([]);
+  const areaPin = form.pincode || member.pincode || '';
+  useEffect(() => {
+    if (!missing.has('area') || !/^\d{6}$/.test(areaPin)) return;
+    api.members.pincode(areaPin).then((r) => setAreas(r.areas || [])).catch(() => setAreas([]));
+  }, [areaPin]); // eslint-disable-line react-hooks/exhaustive-deps
 
   async function submit(e) {
     e.preventDefault();
@@ -89,7 +97,7 @@ export default function CompleteDetails({ member, options, onClose, onSaved }) {
           )}
           {missing.has('address') && <FormField id="caddress" label="Address" required error={errors.address} className="span-2"><input id="caddress" value={form.address} maxLength={300} onChange={set('address')} /></FormField>}
           {missing.has('pincode') && <FormField id="cpincode" label="Pincode" required error={errors.pincode}><input id="cpincode" inputMode="numeric" value={form.pincode} onChange={digits('pincode', 6)} /></FormField>}
-          {missing.has('district') && (
+          {(missing.has('district') || missing.has('state')) && (
             <>
               <FormField id="cstate" label="State" required error={errors.state}>
                 <select id="cstate" value={form.state} onChange={(e) => setForm((f) => ({ ...f, state: e.target.value, district: '' }))}><option value="">Select</option>{options.states.map((s) => <option key={s} value={s}>{s}</option>)}</select>
@@ -99,18 +107,24 @@ export default function CompleteDetails({ member, options, onClose, onSaved }) {
               </FormField>
             </>
           )}
+          {missing.has('area') && (
+            <FormField id="carea" label="Area (post office)" required error={errors.area} hint="Choose a post office of the pincode, or type it">
+              <input id="carea" list="carea-list" value={form.area} maxLength={80} onChange={set('area')} />
+              <datalist id="carea-list">{areas.map((a) => <option key={a} value={a} />)}</datalist>
+            </FormField>
+          )}
           {missing.has('aadhaar') && <FormField id="caadhaar" label="Aadhaar number" required error={errors.aadhaar}><input id="caadhaar" inputMode="numeric" value={form.aadhaar} onChange={digits('aadhaar', 12)} /></FormField>}
           {missing.has('bankName') && <FormField id="cbank" label="Bank name" required error={errors.bankName}><input id="cbank" value={form.bankName} maxLength={80} onChange={set('bankName')} /></FormField>}
           {missing.has('ifsc') && <FormField id="cifsc" label="IFSC code" required error={errors.ifsc}><input id="cifsc" value={form.ifsc} maxLength={11} onChange={(e) => { setForm((f) => ({ ...f, ifsc: e.target.value.toUpperCase() })); setErrors((x) => ({ ...x, ifsc: undefined })); }} /></FormField>}
           {missing.has('accountNumber') && <FormField id="cacc" label="Account number" required error={errors.accountNumber}><input id="cacc" inputMode="numeric" value={form.accountNumber} onChange={digits('accountNumber', 18)} /></FormField>}
-          {!member.passbookPhoto && <PhotoField id="passbookPhoto" label="Bank passbook / cheque photo (optional)" value={form.passbookPhoto} error={errors.passbookPhoto} onChange={photo('passbookPhoto')} />}
+          {!member.passbookPhoto && <PhotoField id="passbookPhoto" label="Bank passbook / cheque photo" required={missing.has('passbookPhoto')} value={form.passbookPhoto} error={errors.passbookPhoto} onChange={photo('passbookPhoto')} />}
           {missing.has('memberPhoto') && <PhotoField id="memberPhoto" label="Member photo" required value={form.memberPhoto} error={errors.memberPhoto} onChange={photo('memberPhoto')} />}
           {missing.has('signaturePhoto') && <PhotoField id="signaturePhoto" label="Signature" required value={form.signaturePhoto} error={errors.signaturePhoto} onChange={photo('signaturePhoto')} />}
           {missing.has('panPhoto') && <PhotoField id="panPhoto" label="PAN photo" required value={form.panPhoto} error={errors.panPhoto} onChange={photo('panPhoto')} />}
           {missing.has('aadhaarPhoto') && <PhotoField id="aadhaarPhoto" label="Aadhaar front photo" required value={form.aadhaarPhoto} error={errors.aadhaarPhoto} onChange={photo('aadhaarPhoto')} />}
-          {!member.voterPhoto && <FormField id="cvoter" label="Voter ID number (optional)" error={errors.voterId}><input id="cvoter" value={form.voterId} maxLength={20} onChange={(e) => setForm((f) => ({ ...f, voterId: e.target.value.toUpperCase().replace(/[^A-Z0-9]/g, '') }))} /></FormField>}
-          {!member.voterPhoto && <PhotoField id="voterPhoto" label="Voter card photo (optional)" value={form.voterPhoto} error={errors.voterPhoto} onChange={photo('voterPhoto')} />}
-          {!member.aadhaarBackPhoto && <PhotoField id="aadhaarBackPhoto" label="Aadhaar back photo (optional)" value={form.aadhaarBackPhoto} error={errors.aadhaarBackPhoto} onChange={photo('aadhaarBackPhoto')} />}
+          {(!member.voterPhoto || missing.has('voterId')) && <FormField id="cvoter" label="Voter ID number" error={errors.voterId}><input id="cvoter" value={form.voterId} maxLength={20} onChange={(e) => setForm((f) => ({ ...f, voterId: e.target.value.toUpperCase().replace(/[^A-Z0-9]/g, '') }))} /></FormField>}
+          {!member.voterPhoto && <PhotoField id="voterPhoto" label="Voter card photo" value={form.voterPhoto} error={errors.voterPhoto} onChange={photo('voterPhoto')} />}
+          {!member.aadhaarBackPhoto && <PhotoField id="aadhaarBackPhoto" label="Aadhaar back photo" value={form.aadhaarBackPhoto} error={errors.aadhaarBackPhoto} onChange={photo('aadhaarBackPhoto')} />}
         </div>
         {errors.form && <div className="field-error" role="alert" style={{ marginTop: 10 }}>{errors.form}</div>}
         <div style={{ display: 'flex', gap: 8, justifyContent: 'flex-end', marginTop: 16 }}>
