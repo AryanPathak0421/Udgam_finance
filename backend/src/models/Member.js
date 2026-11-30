@@ -159,6 +159,7 @@ const memberSchema = new mongoose.Schema(
     // kept in step with the documents when the member is saved (see below): a document waits for its review / a document was rejected
     kycPending: { type: Boolean, default: false },
     kycRejected: { type: Boolean, default: false },
+    isKycApproved: { type: Boolean, default: false },
     kycDocs: { type: [kycDocSchema], default: [] },
     nominee: { type: personSchema },
     // A blocked borrower is kept on record but must not be given new loans or services.

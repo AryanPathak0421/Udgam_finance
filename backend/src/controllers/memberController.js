@@ -1044,15 +1044,16 @@ export const KYC_DOCS = [
 const KYC_KEYS = new Set(KYC_DOCS.map((d) => d.key));
 const pathOf = (m, key) => key.split('.').reduce((o, p) => (o ? o[p] : undefined), m);
 
-// Review state of the given documents (keys); a document with no review record is pending.
-function docStates(m, keys) {
+// Review state of the given documents (keys); a document with no review record is pending (or approved if member is already marked KYC approved).
+function docStates(m, keys, isAlreadyApproved = false) {
   return KYC_DOCS.filter((def) => keys.includes(def.key)).map((def) => {
-    const rec = (m.kycDocs || []).find((x) => x.key === def.key);
+    const rec = (m.kycDocs || []).find((x) => x.key === def.key || x.field === def.key);
+    const defaultStatus = isAlreadyApproved ? 'approved' : 'pending';
     return {
       key: def.key,
       who: def.who,
       label: def.label,
-      status: rec?.status || 'pending',
+      status: rec?.status || defaultStatus,
       reason: rec?.reason || '',
       reviewedAt: rec?.reviewedAt || null,
       reviewedByCode: rec?.reviewedByCode || '',
@@ -1063,9 +1064,9 @@ function docStates(m, keys) {
 
 // Pending as long as anything is still waiting for a decision (e.g. 5 of 10 reviewed, 5 pending).
 // Only when nothing is pending: rejected if any document was rejected, otherwise approved.
-function kycStatusOf(docs) {
-  if (!docs.length) return 'pending';
-  if (docs.some((d) => d.status === 'pending')) return 'pending';
+function kycStatusOf(docs, isAlreadyApproved = false) {
+  if (!docs.length) return isAlreadyApproved ? 'approved' : 'none';
+  if (docs.some((d) => d.status === 'pending')) return isAlreadyApproved ? 'approved' : 'pending';
   if (docs.some((d) => d.status === 'rejected')) return 'rejected';
   return 'approved';
 }
@@ -1087,12 +1088,21 @@ const partyState = (docs, who) => {
 };
 
 const kycSummary = (m, keys) => {
+  const isAlreadyApproved = Boolean(
+    m.isKycApproved ||
+    m.joiningApproval?.status === 'approved' ||
+    m.kycVerified
+  );
+  // Only consider documents that were actually registered or reviewed.
   const effectiveKeys = (Array.isArray(keys) && keys.length)
     ? keys
     : (Array.isArray(m.kycKeys) && m.kycKeys.length)
       ? m.kycKeys
-      : ['memberPhoto', 'signaturePhoto', 'aadhaarPhoto', 'aadhaarBackPhoto', ...(m.panPhoto ? ['panPhoto'] : []), ...(m.voterPhoto ? ['voterPhoto'] : []), ...(m.passbookPhoto ? ['passbookPhoto'] : [])];
-  const docs = docStates(m, effectiveKeys);
+      : (Array.isArray(m.kycDocs) && m.kycDocs.length)
+        ? m.kycDocs.map((d) => d.key)
+        : [];
+
+  const docs = docStates(m, effectiveKeys, isAlreadyApproved);
   const count = (st) => docs.filter((d) => d.status === st).length;
   const parties = {
     member: partyState(docs, 'Member'),
@@ -1102,6 +1112,13 @@ const kycSummary = (m, keys) => {
   // A nominee copied from the guarantor is covered by the guarantor's review.
   if (m.nominee?.sameAsGuarantor) parties.nominee = { status: 'same', total: 0, approved: 0, rejected: 0, pending: 0, hasPending: false, hasRejected: false };
   const changes = (m.guarantorHistory || []).map((h) => h.replacedAt).filter(Boolean);
+
+  const hasPendingDocs = docs.length > 0 && count('pending') > 0 && !isAlreadyApproved;
+  const hasRejectedDocs = count('rejected') > 0 || Boolean(m.kycRejected);
+  const overallStatus = isAlreadyApproved && !hasRejectedDocs && !hasPendingDocs
+    ? 'approved'
+    : kycStatusOf(docs, isAlreadyApproved);
+
   return {
     isBlocked: Boolean(m.isBlocked),
     guarantorChangedAt: changes.length ? new Date(Math.max(...changes.map((d) => new Date(d).getTime()))) : null,
@@ -1113,15 +1130,13 @@ const kycSummary = (m, keys) => {
     mobile: m.mobile,
     branch: m.branch?._id ? { id: m.branch._id, code: m.branch.code, name: m.branch.name } : null,
     submittedAt: m.createdAt,
-    status: kycStatusOf(docs),
-    // A member is listed under Pending while any document waits, and under Rejected while any document
-    // is rejected - so both can be true at once (e.g. 1 rejected and 4 pending).
-    hasPending: count('pending') > 0,
-    hasRejected: count('rejected') > 0 || Boolean(m.kycRejected),
+    status: overallStatus,
+    hasPending: hasPendingDocs,
+    hasRejected: hasRejectedDocs,
     total: docs.length,
-    approved: count('approved'),
+    approved: isAlreadyApproved && count('approved') === 0 && docs.length > 0 ? docs.length : count('approved'),
     rejected: count('rejected'),
-    pending: count('pending'),
+    pending: isAlreadyApproved ? 0 : count('pending'),
   };
 };
 
@@ -1145,14 +1160,17 @@ export async function listKyc(req, res) {
 
   // Status is derived from the documents, so it is applied after loading (member sets are branch-sized).
   const all = await Member.find(filter)
-    .select('name code formId mobile branch createdAt kycKeys kycDocs nominee.sameAsGuarantor guarantorHistory.replacedAt isBlocked')
+    .select('name code formId mobile branch createdAt kycKeys kycDocs nominee.sameAsGuarantor guarantorHistory.replacedAt isBlocked isKycApproved kycPending kycRejected legacyImport joiningApproval kycVerified')
     .populate(POPULATE)
     .sort({ createdAt: -1 });
   let rows = all.map((m) => kycSummary(m));
+  if (!req.query.q) {
+    rows = rows.filter((r) => r.total > 0 || r.hasPending || r.hasRejected);
+  }
   const counts = {
     pending: rows.filter((r) => r.hasPending).length,
     rejected: rows.filter((r) => r.hasRejected).length,
-    approved: rows.filter((r) => r.status === 'approved').length,
+    approved: rows.filter((r) => r.status === 'approved' && r.total > 0).length,
   };
   const matches = (r, st) => (st === 'pending' ? r.hasPending : st === 'rejected' ? r.hasRejected : r.status === 'approved');
   // Optionally look at one person only: borrower (member), guarantor or nominee.
@@ -1190,8 +1208,32 @@ export async function getKyc(req, res) {
 export async function reviewKyc(req, res) {
   const m = await loadMemberFor(req);
   assertNotBlocked(m);
-  const key = asString(req.body?.key);
   const action = asString(req.body?.action);
+  if (action === 'approve_all') {
+    const full = await Member.findById(m._id).select(`${KYC_PROJECTION} ${PARTY_PHOTOS}`);
+    const keys = KYC_DOCS.filter((d) => pathOf(full, d.key) && !(d.key.startsWith('nominee.') && full.nominee?.sameAsGuarantor)).map((d) => d.key);
+    const code = await staffId(req.user);
+    const now = new Date();
+    const existing = new Map((m.kycDocs || []).map((d) => [d.key, d]));
+    for (const k of keys) {
+      const cur = existing.get(k);
+      if (cur?.status !== 'approved' && cur?.status !== 'rejected') {
+        existing.set(k, { key: k, status: 'approved', reason: '', reviewedAt: now, reviewedBy: req.user._id, reviewedByCode: code });
+      }
+    }
+    m.kycDocs = Array.from(existing.values());
+    const allApproved = keys.every((k) => existing.get(k)?.status === 'approved');
+    if (allApproved) {
+      m.isKycApproved = true;
+      m.kycPending = false;
+      m.kycRejected = false;
+    }
+    await m.save();
+    await audit(req, { action: 'kyc.approve_all', entity: 'Member', entityId: m._id, after: { code: m.code } });
+    return res.json({ message: 'All pending documents approved' });
+  }
+
+  const key = asString(req.body?.key);
   const reason = asString(req.body?.reason);
   if (!KYC_KEYS.has(key)) throw new HttpError(422, 'Unknown document');
   if (!['approve', 'reject'].includes(action)) throw new HttpError(422, 'Choose approve or reject');
@@ -1206,6 +1248,12 @@ export async function reviewKyc(req, res) {
   m.kycDocs = [...list, rec];
   if (action === 'reject') {
     m.kycRejected = true;
+  }
+  const allApproved = (m.kycKeys || []).length > 0 && m.kycKeys.every((k) => m.kycDocs.some((d) => d.key === k && d.status === 'approved'));
+  if (allApproved) {
+    m.isKycApproved = true;
+    m.kycPending = false;
+    m.kycRejected = false;
   }
   await m.save();
   await audit(req, { action: `kyc.${action}`, entity: 'Member', entityId: m._id, after: { code: m.code, document: key, reason: rec.reason } });

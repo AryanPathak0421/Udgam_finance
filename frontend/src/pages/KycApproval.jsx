@@ -78,6 +78,7 @@ function ReviewDialog({ memberId, canApprove, canUpload, isAdmin, onClose, onCha
   }
 
   const approve = (key) => act(() => api.members.kycReview(memberId, { key, action: 'approve' }), 'Document approved');
+  const approveAll = () => act(() => api.members.kycReview(memberId, { action: 'approve_all' }), 'All pending documents approved');
   function reject() {
     if (reason.trim().length < 3) return setReasonError('Enter the reason for rejection');
     act(() => api.members.kycReview(memberId, { key: rejecting, action: 'reject', reason: reason.trim() }), 'Document rejected');
@@ -99,7 +100,18 @@ function ReviewDialog({ memberId, canApprove, canUpload, isAdmin, onClose, onCha
   const blocked = Boolean(m?.isBlocked);
   return (
     <Modal open title={m ? `KYC — ${m.name} (${m.code})` : 'KYC documents'} onClose={onClose} size="lg" busy={busy}
-      footer={<button className="btn" onClick={onClose}>Close</button>}>
+      footer={
+        <div style={{ display: 'flex', justifyContent: 'space-between', width: '100%', alignItems: 'center' }}>
+          <div>
+            {canApprove && !blocked && !onlyRejected && data?.documents?.some((d) => d.status === 'pending') && (
+              <button type="button" className="btn sm primary" disabled={busy} onClick={approveAll}>
+                Approve All Pending Documents
+              </button>
+            )}
+          </div>
+          <button type="button" className="btn" onClick={onClose}>Close</button>
+        </div>
+      }>
       <input ref={fileRef} type="file" accept="image/png,image/jpeg" hidden onChange={onFile} />
       {error ? (
         <ErrorState message={error} onRetry={load} />
