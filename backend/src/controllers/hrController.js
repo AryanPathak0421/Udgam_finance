@@ -280,18 +280,20 @@ const channelOf = (req) => {
   return c;
 };
 
-/** Sends an OTP to the mobile number or the email of the employee. */
-export async function sendEmployeeOtp(req, res) {
-  const e = await loadEmployee(req);
-  const channel = channelOf(req);
-  const to = channel === 'mobile' ? e.mobile : e.email;
-  if (!to) throw invalid({ channel: `This employee has no ${channel === 'mobile' ? 'mobile number' : 'email'}. Edit the employee first.` });
-  const { challenge, otp } = await issueOtp({ user: req.user, purpose: channel === 'mobile' ? 'employee_mobile' : 'employee_email', subject: `${e._id}:${to}`, sentTo: to });
-  let dev = false;
+async function deliverEmployeeOtp({ channel, to, otp }) {
   if (channel === 'mobile') {
-    const sms = await sendSms({ to, name: e.name, text: `Udgam Microfinance: OTP ${otp} to verify your mobile number. Valid for 5 minutes. Do not share this OTP.` });
-    dev = Boolean(sms.dev);
-  } else {
+    const sms = await sendSms({
+      to,
+      type: 'mobile_otp',
+      otp,
+      text: `Dear customer your OTP is ${otp} for mobile number verification. UDGAM URBAN and GRAMIN MICROFINANCE`,
+    });
+    if (sms.dev && process.env.NODE_ENV === 'production') {
+      throw new HttpError(502, sms.error ? `SMS gateway failed: ${sms.error}` : 'Unable to send OTP SMS right now. Please check SMS gateway settings.');
+    }
+    return Boolean(sms.dev);
+  }
+  try {
     const sent = await sendMail({
       to,
       subject: 'Udgam Microfinance: Email Verification OTP',
@@ -301,10 +303,30 @@ export async function sendEmployeeOtp(req, res) {
         <p>Your one-time password (OTP) to verify your employee email is:</p>
         <div style="font-size: 24px; font-weight: bold; letter-spacing: 4px; color: #0f766e; margin: 16px 0;">${otp}</div>
         <p style="color: #666; font-size: 13px;">This OTP is valid for 5 minutes. Do not share this OTP with anyone.</p>
-      </div>`
+      </div>`,
     });
-    dev = !sent;
+    if (!sent && process.env.NODE_ENV === 'production') {
+      throw new HttpError(502, 'Email server (SMTP) is not configured on the server.');
+    }
+    return !sent;
+  } catch (err) {
+    if (err instanceof HttpError) throw err;
+    console.error('[Employee OTP Email] sendMail failed:', err.message);
+    if (process.env.NODE_ENV === 'production') {
+      throw new HttpError(502, `Unable to send OTP email: ${err.message}`);
+    }
+    return true;
   }
+}
+
+/** Sends an OTP to the mobile number or the email of the employee. */
+export async function sendEmployeeOtp(req, res) {
+  const e = await loadEmployee(req);
+  const channel = channelOf(req);
+  const to = channel === 'mobile' ? e.mobile : e.email;
+  if (!to) throw invalid({ channel: `This employee has no ${channel === 'mobile' ? 'mobile number' : 'email'}. Edit the employee first.` });
+  const { challenge, otp } = await issueOtp({ user: req.user, purpose: channel === 'mobile' ? 'employee_mobile' : 'employee_email', subject: `${e._id}:${to}`, sentTo: to });
+  const dev = await deliverEmployeeOtp({ channel, to, otp });
   res.json({ challengeId: challenge._id, sentTo: to, expiresAt: challenge.expiresAt, ...(dev && process.env.NODE_ENV !== 'production' ? { devOtp: otp } : {}) });
 }
 
@@ -318,24 +340,7 @@ export async function sendNewEmployeeOtp(req, res) {
   if (channel === 'mobile' && !MOBILE_RE.test(to)) throw invalid({ mobile: 'Enter a valid 10-digit mobile number first' });
   if (channel === 'email' && !/^[^\s@]+@[^\s@]+\.[^\s@]{2,}$/.test(to)) throw invalid({ email: 'Enter a valid email address first' });
   const { challenge, otp } = await issueOtp({ user: req.user, purpose: channel === 'mobile' ? 'employee_mobile' : 'employee_email', subject: `new:${to}`, sentTo: to });
-  let dev = false;
-  if (channel === 'mobile') {
-    const sms = await sendSms({ to, name: asString(req.body?.name).trim() || 'Employee', text: `Udgam Microfinance: OTP ${otp} to verify your mobile number. Valid for 5 minutes. Do not share this OTP.` });
-    dev = Boolean(sms.dev);
-  } else {
-    const sent = await sendMail({
-      to,
-      subject: 'Udgam Microfinance: Email Verification OTP',
-      text: `Your OTP to verify your employee email is ${otp}. It is valid for 5 minutes. Do not share this OTP with anyone.\n\nUdgam Microfinance`,
-      html: `<div style="font-family: Arial, sans-serif; padding: 16px; color: #111;">
-        <h2 style="color: #0f766e; margin-top: 0;">Udgam Microfinance</h2>
-        <p>Your one-time password (OTP) to verify your employee email is:</p>
-        <div style="font-size: 24px; font-weight: bold; letter-spacing: 4px; color: #0f766e; margin: 16px 0;">${otp}</div>
-        <p style="color: #666; font-size: 13px;">This OTP is valid for 5 minutes. Do not share this OTP with anyone.</p>
-      </div>`
-    });
-    dev = !sent;
-  }
+  const dev = await deliverEmployeeOtp({ channel, to, otp });
   res.json({ challengeId: challenge._id, sentTo: to, expiresAt: challenge.expiresAt, ...(dev && process.env.NODE_ENV !== 'production' ? { devOtp: otp } : {}) });
 }
 
