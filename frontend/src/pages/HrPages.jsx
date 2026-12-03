@@ -146,19 +146,20 @@ function OtpVerify({ channel, value, valid, verifiedBefore, onChallenge, name })
   const [verified, setVerified] = useState('');
   const [busy, setBusy] = useState(false);
   const [msg, setMsg] = useState('');
+  const [msgIsError, setMsgIsError] = useState(false);
   const norm = String(value || '').trim().toLowerCase();
   const done = Boolean(norm) && (verified === norm || verifiedBefore === norm);
-  useEffect(() => { setSent(null); setOtp(''); setMsg(''); if (verified && verified !== norm) { setVerified(''); onChallenge(''); } }, [norm]); // eslint-disable-line react-hooks/exhaustive-deps
+  useEffect(() => { setSent(null); setOtp(''); setMsg(''); setMsgIsError(false); if (verified && verified !== norm) { setVerified(''); onChallenge(''); } }, [norm]); // eslint-disable-line react-hooks/exhaustive-deps
   if (!norm) return null;
   if (done) return <div className="small" style={{ marginTop: 4 }}><span className="badge green">✓ {channel === 'mobile' ? 'Phone' : 'Email'} verified</span></div>;
   if (!valid) return null;
   async function send() {
-    setBusy(true); setMsg('');
-    try { const r = await api.hr.sendNewEmployeeOtp({ channel, value: norm, name }); setSent({ challengeId: r.challengeId, devOtp: r.devOtp }); setOtp(''); setMsg(`OTP sent to ${r.sentTo}`); } catch (err) { setMsg(err.errors?.mobile || err.errors?.email || err.message); } finally { setBusy(false); }
+    setBusy(true); setMsg(''); setMsgIsError(false);
+    try { const r = await api.hr.sendNewEmployeeOtp({ channel, value: norm, name }); setSent({ challengeId: r.challengeId, devOtp: r.devOtp }); setOtp(''); setMsg(`OTP sent to ${r.sentTo}`); } catch (err) { setMsgIsError(true); setMsg(err.errors?.mobile || err.errors?.email || err.errors?.channel || err.message); } finally { setBusy(false); }
   }
   async function verify() {
-    setBusy(true); setMsg('');
-    try { await api.hr.verifyNewEmployeeOtp({ channel, value: norm, challengeId: sent.challengeId, otp }); setVerified(norm); onChallenge(sent.challengeId); setMsg(''); } catch (err) { setMsg(err.errors?.otp || err.message); } finally { setBusy(false); }
+    setBusy(true); setMsg(''); setMsgIsError(false);
+    try { await api.hr.verifyNewEmployeeOtp({ channel, value: norm, challengeId: sent.challengeId, otp }); setVerified(norm); onChallenge(sent.challengeId); setMsg(''); } catch (err) { setMsgIsError(true); setMsg(err.errors?.otp || err.message); } finally { setBusy(false); }
   }
   return (
     <div className="small" style={{ marginTop: 4, display: 'flex', gap: 6, flexWrap: 'wrap', alignItems: 'center' }}>
@@ -170,7 +171,7 @@ function OtpVerify({ channel, value, valid, verifiedBefore, onChallenge, name })
         </>
       )}
       {sent?.devOtp && <span className="muted">dev OTP: {sent.devOtp}</span>}
-      {msg && <span className="muted">{msg}</span>}
+      {msg && <span className={msgIsError ? 'field-error' : 'muted'}>{msg}</span>}
     </div>
   );
 }

@@ -11,7 +11,7 @@ export const DLT_TEMPLATES = {
   MOBILE_OTP: {
     id: '1707175068319936045',
     name: 'Mobile number verification otp',
-    format: (p) => `Dear ${p.name || 'customer'} your OTP is ${p.otp || ''} for mobile number verification. UDGAM URBAN and GRAMIN MICROFINANCE`,
+    format: (p) => `Dear customer your OTP is ${p.otp || ''} for mobile number verification. UDGAM URBAN and GRAMIN MICROFINANCE`,
   },
 
   // 2. Loan Approval (Hindi)
@@ -305,6 +305,7 @@ export async function sendSms(target, maybeText) {
   const dbConfig = await getSmsConfig().catch(() => ({}));
   const provider = (dbConfig?.provider || process.env.SMS_PROVIDER || 'jdsms').toLowerCase();
 
+  let gatewayError = '';
   // 1. JDSMS GATEWAY (Default Live Indian Gateway)
   if (provider === 'jdsms' || !provider || provider === 'default') {
     const res = await dispatchJdsms({
@@ -321,8 +322,9 @@ export async function sendSms(target, maybeText) {
     if (res.sent) {
       return { ...res, otp: otpMatch };
     }
+    gatewayError = res.error || res.response || 'JDSMS dispatch failed';
     // If live call returned an error or failed in dev mode, log and return simulation
-    console.warn(`[sendSms] JDSMS dispatch returned:`, res.error || res.response);
+    console.warn(`[sendSms] JDSMS dispatch returned:`, gatewayError);
   }
 
   // 2. FAST2SMS GATEWAY
@@ -413,5 +415,5 @@ export async function sendSms(target, maybeText) {
 
   // 6. DEVELOPMENT / SIMULATION FALLBACK
   console.log(`\n=======================================================\n[SMS & OTP DISPATCH] To: +91-${cleanTo}${otpMatch ? ` | OTP: ${otpMatch}` : ''}${templateId ? ` | DLT ID: ${templateId}` : ''}\nMessage: ${finalText}\n=======================================================\n`);
-  return { sent: true, dev: true, otp: otpMatch, templateId, text: finalText };
+  return { sent: true, dev: true, otp: otpMatch, templateId, text: finalText, ...(gatewayError ? { error: gatewayError } : {}) };
 }
