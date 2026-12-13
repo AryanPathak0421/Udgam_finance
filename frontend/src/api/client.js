@@ -305,6 +305,8 @@ export const api = {
   },
   reports: {
     get: (name, params) => slow(`/reports/${name}`, params),
+    cdsSummary: (params) => slow('/reports/cds-summary', params),
+    cdsGroup: (params) => slow('/reports/cds-group', params),
     staffOptions: (branch) => request(`/reports/staff-options${qs({ branch })}`),
     callDone: (data) => request('/reports/call-done', { method: 'POST', body: data }),
     npaPayment: (data) => request('/reports/npa-payment', { method: 'POST', body: data }),

@@ -92,6 +92,7 @@ export const MENU_CATALOGUE = [
   { key: '/reports/staff-disbursement', label: 'Staff wise Disbursement Report', group: 'Reports' },
   { key: '/reports/group-wise-collection', label: 'Group wise Collection Report', group: 'Reports' },
   { key: '/reports/group-collection', label: 'CDS Report (Collection & Demand Statement)', group: 'Reports' },
+  { key: '/reports/cds-reports', label: 'CDS Reports', group: 'Reports' },
   { key: '/reports/center-survey', label: 'New Center Survey Report', group: 'Reports' },
   { key: '/app/app-users', label: 'App User Creation', group: 'App Section', adminOnly: true },
   { key: '/app/member-approval', label: 'Member Joining Approval', group: 'App Section' },

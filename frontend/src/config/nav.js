@@ -304,6 +304,7 @@ export const NAV_SECTIONS = [
           { label: 'Staff wise Disbursement Report', path: '/reports/staff-disbursement', icon: 'users' },
           { label: 'Group wise Collection Report', path: '/reports/group-wise-collection', icon: 'group' },
           { label: 'CDS Report (Collection & Demand)', path: '/reports/group-collection', icon: 'group' },
+          { label: 'CDS Reports', path: '/reports/cds-reports', icon: 'group' },
           { label: 'New Center Survey Report', path: '/reports/center-survey', icon: 'branch' },
         ],
       },
