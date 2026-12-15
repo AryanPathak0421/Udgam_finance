@@ -172,6 +172,7 @@ export default function EmployeeTrackLoan() {
                         <td style={{ padding: '8px 4px' }}>₹{row.interest}</td>
                         <td style={{ padding: '8px 4px' }}>
                           {row.status === 'paid' && <span className="emp-badge emp-badge-success" style={{ fontSize: '0.68rem' }}>✓ Paid</span>}
+                          {row.status === 'pending' && <span className="emp-badge emp-badge-info" style={{ fontSize: '0.68rem' }}>⏳ Pending Approval</span>}
                           {row.status === 'overdue' && <span className="emp-badge emp-badge-danger" style={{ fontSize: '0.68rem' }}>⚠️ Overdue</span>}
                           {row.status === 'upcoming' && <span className="emp-badge emp-badge-warning" style={{ fontSize: '0.68rem' }}>⏳ Due</span>}
                         </td>

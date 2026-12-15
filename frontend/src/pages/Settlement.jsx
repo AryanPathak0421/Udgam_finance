@@ -411,6 +411,11 @@ function LoanSettleForm({ loanId, member, canSettle, onDone }) {
   return (
     <>
       <LoanSummary d={d} />
+      {d.state.pendingAmount > 0 && (
+        <div className="notice warn" style={{ marginBottom: 12 }}>
+          <strong>Pending App EMI Approval:</strong> {inr(d.state.pendingAmount)} ({(d.state.pendingCollections || []).map((c) => `${c.receiptNo || 'App'} on ${dmy(c.collectedOn)}`).join(', ')}) has been collected in the mobile app and is waiting for approval under <strong>Loan EMI Collection Approval</strong>. Approve or reject it first so the due/outstanding amount updates accurately before settlement.
+        </div>
+      )}
       {d.state.settled ? <div className="notice">This loan is already settled ({d.state.settled.receiptNo}).</div> : d.state.outstanding <= 0 ? <div className="notice">All installments are paid. There is nothing to settle.</div> : !canSettle ? (
         <div className="muted">You can view the loan but not settle it.</div>
       ) : (
@@ -526,6 +531,11 @@ function DeathSettleForm({ loanId, member, canSettle, onDone }) {
   return (
     <>
       <LoanSummary d={d} />
+      {d.state.pendingAmount > 0 && (
+        <div className="notice warn" style={{ marginBottom: 12 }}>
+          <strong>Pending App EMI Approval:</strong> {inr(d.state.pendingAmount)} ({(d.state.pendingCollections || []).map((c) => `${c.receiptNo || 'App'} on ${dmy(c.collectedOn)}`).join(', ')}) has been collected in the mobile app and is waiting for approval under <strong>Loan EMI Collection Approval</strong>. Approve or reject it first so the due/outstanding amount updates accurately before settlement.
+        </div>
+      )}
       {d.state.settled ? <div className="notice">This loan is already settled ({d.state.settled.receiptNo}).</div> : d.state.outstanding <= 0 ? <div className="notice">All installments are paid. There is nothing to settle.</div> : !canSettle ? (
         <div className="muted">You can view the loan but not settle it.</div>
       ) : (
@@ -641,6 +651,11 @@ function GuarantorDeathForm({ loanId, member, canSettle, onDone }) {
   return (
     <>
       <LoanSummary d={d} />
+      {d.state.pendingAmount > 0 && (
+        <div className="notice warn" style={{ marginBottom: 12 }}>
+          <strong>Pending App EMI Approval:</strong> {inr(d.state.pendingAmount)} ({(d.state.pendingCollections || []).map((c) => `${c.receiptNo || 'App'} on ${dmy(c.collectedOn)}`).join(', ')}) has been collected in the mobile app and is waiting for approval under <strong>Loan EMI Collection Approval</strong>. Approve or reject it first so the due/outstanding amount updates accurately before settlement.
+        </div>
+      )}
       {!g ? <div className="notice">This member has no guarantor.</div> : g.deceasedOn ? (
         <div className="notice">The death of the guarantor {g.name} is already recorded ({dmy(g.deceasedOn)}). Change the guarantor under Member Details → Guarantor &amp; Nominee.</div>
       ) : !canSettle ? <div className="muted">You can view the loan but not record a death.</div> : (

@@ -56,13 +56,87 @@ function FilterBar({ f, set, branches, children }) {
   );
 }
 
+// ---- Admin-only Modal to edit a member's security deposit amount ---------------------------------------------------------
+function EditSecurityModal({ target, onClose, onSaved }) {
+  const toast = useToast();
+  const [amount, setAmount] = useState(String(target.currentAmount ?? ''));
+  const [remark, setRemark] = useState('');
+  const [error, setError] = useState('');
+  const [busy, setBusy] = useState(false);
+
+  async function save(e) {
+    e?.preventDefault();
+    const num = Number(amount);
+    if (!Number.isFinite(num) || num < 0) {
+      setError('Enter a valid amount (0 or more)');
+      return;
+    }
+    setBusy(true);
+    setError('');
+    try {
+      const r = await api.savings.updateMemberSecurity(target.memberId, {
+        amount,
+        loanPaymentId: target.loanPaymentId || undefined,
+        remark: remark.trim(),
+      });
+      toast.success(`Security updated for ${r.memberCode}: ${inr(r.previousTotal)} → ${inr(r.newTotal)}`);
+      onSaved(r);
+    } catch (err) {
+      setError(err.errors?.amount || err.message);
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  return (
+    <Modal
+      open
+      title={target.loanId ? `Edit Security — ${target.memberCode} (${target.loanId})` : `Edit Member Security — ${target.memberCode}`}
+      onClose={onClose}
+      busy={busy}
+      footer={(
+        <>
+          <button type="button" className="btn" onClick={onClose} disabled={busy}>Cancel</button>
+          <button type="button" className="btn primary" onClick={save} disabled={busy}>{busy ? 'Saving…' : 'Save Security'}</button>
+        </>
+      )}
+    >
+      <form onSubmit={save}>
+        <p className="muted small" style={{ marginTop: 0 }}>
+          Member: <strong>{target.memberCode} — {target.memberName}</strong>
+          {target.loanId ? ` · Loan ${target.loanId}` : ' (Member total across loans)'}
+        </p>
+        <div style={{ display: 'flex', gap: 10, flexWrap: 'wrap', marginBottom: 12 }}>
+          <span className="badge grey">Current: {inr(target.currentAmount)}</span>
+          {target.minRequired > 0 && <span className="badge grey">Already withdrawn/pending: {inr(target.minRequired)}</span>}
+        </div>
+        <FormField id="edit-sec-amt" label="New Security Amount (₹)" required error={error} hint={target.minRequired > 0 ? `Minimum allowed total: ${inr(target.minRequired)}` : 'Enter the revised security amount (e.g. 500 or 1500)'}>
+          <input
+            id="edit-sec-amt"
+            inputMode="decimal"
+            autoFocus
+            value={amount}
+            onChange={(e) => { setAmount(e.target.value.replace(/[^\d.]/g, '')); setError(''); }}
+          />
+        </FormField>
+        <FormField id="edit-sec-remark" label="Reason / Remark (optional)">
+          <input id="edit-sec-remark" value={remark} maxLength={200} placeholder="e.g. Correction in member security deposit" onChange={(e) => setRemark(e.target.value)} />
+        </FormField>
+      </form>
+    </Modal>
+  );
+}
+
 // ---- Security Deposit List: branch wise, from - to date -------------------------------------------------------------------
 export function SecurityDeposits() {
+  const { user } = useAuth();
+  const isAdminUser = ['super_admin', 'admin'].includes(user?.role);
   const { f, set, branches } = useFilters();
   const [data, setData] = useState(null);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState('');
   const [page, setPage] = useState(1);
+  const [editing, setEditing] = useState(null);
   const q = useDebounce(f.search);
   const load = useCallback(async () => {
     setLoading(true);
@@ -92,7 +166,7 @@ export function SecurityDeposits() {
           <>
             <div className={`table-wrap${loading ? ' dim' : ''}`}>
               <table className="data-table">
-                <thead><tr><th>Date</th><th>Member</th><th>Loan ID</th><th>Branch</th><th>Scheme</th><th className="num">Loan amount</th><th className="num">Security deposit</th></tr></thead>
+                <thead><tr><th>Date</th><th>Member</th><th>Loan ID</th><th>Branch</th><th>Scheme</th><th className="num">Loan amount</th><th className="num">Security deposit</th>{isAdminUser && <th className="actions-col">Edit</th>}</tr></thead>
                 <tbody>
                   {data.items.map((r) => (
                     <tr key={`${r.loanPaymentId}-${r.code}`}>
@@ -103,6 +177,11 @@ export function SecurityDeposits() {
                       <td data-label="Scheme">{r.schemeName}</td>
                       <td data-label="Loan amount" className="num">{inr(r.loanAmount)}</td>
                       <td data-label="Security" className="num"><strong>{inr(r.amount)}</strong></td>
+                      {isAdminUser && (
+                        <td data-label="Edit" className="actions-col">
+                          <button type="button" className="btn sm" onClick={() => setEditing({ memberId: r.member, memberCode: r.code, memberName: r.name, loanPaymentId: r.loanPaymentId, loanId: r.loanId || r.formId, currentAmount: r.amount })}>Edit</button>
+                        </td>
+                      )}
                     </tr>
                   ))}
                 </tbody>
@@ -112,6 +191,7 @@ export function SecurityDeposits() {
           </>
         )}
       </div>
+      {editing && <EditSecurityModal target={editing} onClose={() => setEditing(null)} onSaved={() => { setEditing(null); load(); }} />}
     </>
   );
 }
@@ -353,12 +433,14 @@ export function SecurityWithdraw() {
   const { user } = useAuth();
   const toast = useToast();
   const canRequest = REQUESTERS.includes(user?.role);
+  const isAdminUser = ['super_admin', 'admin'].includes(user?.role);
   const [search, setSearch] = useState('');
   const [results, setResults] = useState([]);
   const [searching, setSearching] = useState(false);
   const [pageNo, setPageNo] = useState(1);
   const [pages, setPages] = useState({ total: 0, totalPages: 1 });
   const [member, setMember] = useState(null); // savings of the chosen member
+  const [editingSecurity, setEditingSecurity] = useState(null);
   const [error, setError] = useState('');
   const [kind, setKind] = useState('adjust');
   const [form, setForm] = useState({ amount: '', loan: '', payMode: 'cash', bankAccount: '', reference: '', remark: '', includesInterest: false });
@@ -367,6 +449,11 @@ export function SecurityWithdraw() {
   const q = useDebounce(search);
 
   useEffect(() => { setPageNo(1); }, [q]);
+  const reloadMemberList = useCallback(() => {
+    setSearching(true);
+    api.savings.members({ q: q.trim() || undefined, page: pageNo, limit: 25 }).then((r) => { setResults(r.items); setPages({ total: r.total, totalPages: r.totalPages }); }).catch(() => setResults([])).finally(() => setSearching(false));
+  }, [q, pageNo]);
+
   // the members that have a security amount are listed at once (the search narrows the list by code, name or loan)
   useEffect(() => {
     if (member) return undefined;
@@ -440,7 +527,20 @@ export function SecurityWithdraw() {
                       <td data-label="Security deposited" className="num">{inr(m.deposited)}</td>
                       <td data-label="Withdrawn / waiting" className="num">{inr((m.withdrawn || 0) + (m.pending || 0))}</td>
                       <td data-label="Balance" className="num"><strong>{inr(m.balance)}</strong></td>
-                      <td data-label="Actions" className="actions-col"><button className="btn sm primary" onClick={() => open(m.id)}>Open</button></td>
+                      <td data-label="Actions" className="actions-col">
+                        <div className="row-actions">
+                          <button className="btn sm primary" onClick={() => open(m.id)}>Open</button>
+                          {isAdminUser && (
+                            <button
+                              type="button"
+                              className="btn sm"
+                              onClick={() => setEditingSecurity({ memberId: m.id, memberCode: m.code, memberName: m.name, currentAmount: m.deposited, minRequired: (m.withdrawn || 0) + (m.pending || 0) })}
+                            >
+                              Edit Security
+                            </button>
+                          )}
+                        </div>
+                      </td>
                     </tr>
                   ))}
                 </tbody>
@@ -453,7 +553,18 @@ export function SecurityWithdraw() {
         <>
           <div style={{ marginBottom: 10 }}><button className="btn" onClick={() => setMember(null)}>← Search another member</button></div>
           <div className="panel" style={{ padding: 16, marginBottom: 14 }}>
-            <h3 className="section-title">{member.member.code} — {member.member.name} {member.member.isBlocked && <span className="badge danger">Blocked</span>}</h3>
+            <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap', gap: 8 }}>
+              <h3 className="section-title" style={{ marginBottom: 4 }}>{member.member.code} — {member.member.name} {member.member.isBlocked && <span className="badge danger">Blocked</span>}</h3>
+              {isAdminUser && (
+                <button
+                  type="button"
+                  className="btn sm"
+                  onClick={() => setEditingSecurity({ memberId: member.member.id, memberCode: member.member.code, memberName: member.member.name, currentAmount: member.deposited, minRequired: (member.withdrawn || 0) + (member.pending || 0) })}
+                >
+                  Edit Member Security
+                </button>
+              )}
+            </div>
             <div className="small" style={{ marginBottom: 8 }}>{member.member.hasMobile ? <>Mobile <strong>{member.member.mobile}</strong> <span className="muted">(the OTP of a withdrawal goes to this number)</span></> : <span className="field-error">No mobile number. A withdrawal needs the member's OTP, so add the mobile number under Member Details first. Adjusting an EMI needs no OTP.</span>}</div>
             <div style={{ display: 'flex', gap: 12, flexWrap: 'wrap', marginBottom: 10 }}>
               <span className="badge grey">Security deposited {inr(member.deposited)}</span>
@@ -468,7 +579,7 @@ export function SecurityWithdraw() {
             {member.deposits.length === 0 ? <span className="muted">No security amount has been kept from this member's loans.</span> : (
               <div className="table-wrap">
                 <table className="data-table">
-                  <thead><tr><th>Date</th><th>Loan ID</th><th>Scheme</th><th className="num">Loan amount</th><th className="num">Security</th><th>Loan</th><th className="num">Interest ({member.interestRate}% a year)</th></tr></thead>
+                  <thead><tr><th>Date</th><th>Loan ID</th><th>Scheme</th><th className="num">Loan amount</th><th className="num">Security</th><th>Loan</th><th className="num">Interest ({member.interestRate}% a year)</th>{isAdminUser && <th className="actions-col">Edit</th>}</tr></thead>
                   <tbody>
                     {member.deposits.map((d) => (
                       <tr key={d.loanPaymentId}>
@@ -476,6 +587,17 @@ export function SecurityWithdraw() {
                         <td data-label="Loan amount" className="num">{inr(d.loanAmount)}</td><td data-label="Security" className="num"><strong>{inr(d.amount)}</strong></td>
                         <td data-label="Loan">{d.closed ? <span className="badge green">Closed</span> : <span className="badge grey">Running</span>}</td>
                         <td data-label="Interest" className="num">{inr(d.interest)}<div className="muted small">{d.years} full year{d.years === 1 ? '' : 's'}</div></td>
+                        {isAdminUser && (
+                          <td data-label="Edit" className="actions-col">
+                            <button
+                              type="button"
+                              className="btn sm"
+                              onClick={() => setEditingSecurity({ memberId: member.member.id, memberCode: member.member.code, memberName: member.member.name, loanPaymentId: d.loanPaymentId, loanId: d.loanId || d.formId, currentAmount: d.amount, minRequired: Math.max(0, (member.withdrawn || 0) + (member.pending || 0) - ((member.deposited || 0) - (d.amount || 0))) })}
+                            >
+                              Edit
+                            </button>
+                          </td>
+                        )}
                       </tr>
                     ))}
                   </tbody>
@@ -574,6 +696,17 @@ export function SecurityWithdraw() {
             </div>
           )}
         </>
+      )}
+      {editingSecurity && (
+        <EditSecurityModal
+          target={editingSecurity}
+          onClose={() => setEditingSecurity(null)}
+          onSaved={async () => {
+            setEditingSecurity(null);
+            if (member) await open(member.member.id);
+            else reloadMemberList();
+          }}
+        />
       )}
     </>
   );

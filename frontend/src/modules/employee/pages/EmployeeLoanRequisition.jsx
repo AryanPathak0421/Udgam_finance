@@ -5,6 +5,7 @@ import { useEmployeeApp } from '../EmployeeAppContext.jsx';
 import { compressImage } from '../../../utils/image.js';
 import useDebounce from '../../../hooks/useDebounce.js';
 import Icon from '../../../components/Icon.jsx';
+import EmpLiveCameraModal from '../components/EmpLiveCameraModal.jsx';
 
 const inr = (n) => (n === null || n === undefined || Number.isNaN(Number(n)) ? '—' : `₹${Number(n).toLocaleString('en-IN', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`);
 const cap = (s) => (s ? s[0].toUpperCase() + s.slice(1) : '');
@@ -76,11 +77,12 @@ const LOAN_TYPES = [
   { id: 'product', label: 'Product Loan Requisition', desc: 'Consumer durables, solar, or equipment financing', icon: 'product' },
 ];
 
-// Helper: Photo upload field with camera capture, compression, thumbnail, and remove
+// Helper: Photo upload field with direct In-App Live Camera capture, compression, thumbnail, and remove
 function EmpPhotoField({ id, label, required, value, error, onChange, cameraOnly }) {
   const ref = useRef(null);
   const [busy, setBusy] = useState(false);
   const [localErr, setLocalErr] = useState('');
+  const [showCamera, setShowCamera] = useState(false);
 
   const pick = async (e) => {
     const file = e.target.files?.[0];
@@ -105,12 +107,18 @@ function EmpPhotoField({ id, label, required, value, error, onChange, cameraOnly
       </label>
       <div style={{ display: 'flex', gap: 10, alignItems: 'center', flexWrap: 'wrap' }}>
         {value ? (
-          <div style={{ position: 'relative', width: 68, height: 68, borderRadius: 8, overflow: 'hidden', border: '1.5px solid var(--emp-border)', flexShrink: 0 }}>
+          <div
+            onClick={() => setShowCamera(true)}
+            style={{ position: 'relative', width: 68, height: 68, borderRadius: 8, overflow: 'hidden', border: '1.5px solid var(--emp-border)', flexShrink: 0, cursor: 'pointer' }}
+          >
             <img src={value} alt="Preview" style={{ width: '100%', height: '100%', objectFit: 'cover' }} />
           </div>
         ) : (
-          <div style={{ width: 68, height: 68, borderRadius: 8, border: '1.5px dashed var(--emp-border)', display: 'flex', alignItems: 'center', justifyContent: 'center', background: '#f8fafc', color: '#94a3b8', fontSize: '0.72rem', flexShrink: 0, textAlign: 'center', padding: 4 }}>
-            No photo
+          <div
+            onClick={() => setShowCamera(true)}
+            style={{ width: 68, height: 68, borderRadius: 8, border: '1.5px dashed var(--emp-border)', display: 'flex', alignItems: 'center', justifyContent: 'center', background: '#f8fafc', color: '#94a3b8', fontSize: '0.72rem', flexShrink: 0, textAlign: 'center', padding: 4, cursor: 'pointer' }}
+          >
+            📷 Tap Camera
           </div>
         )}
         <div style={{ display: 'flex', flexDirection: 'column', gap: 4, flex: 1 }}>
@@ -119,20 +127,31 @@ function EmpPhotoField({ id, label, required, value, error, onChange, cameraOnly
             ref={ref}
             type="file"
             accept="image/*"
-            capture={cameraOnly ? 'environment' : undefined}
+            capture="environment"
             onChange={pick}
             style={{ display: 'none' }}
           />
           <div style={{ display: 'flex', gap: 6, flexWrap: 'wrap' }}>
             <button
               type="button"
-              className="emp-btn-secondary"
+              className="emp-btn-primary"
               style={{ padding: '6px 12px', fontSize: '0.78rem' }}
               disabled={busy}
-              onClick={() => ref.current?.click()}
+              onClick={() => setShowCamera(true)}
             >
-              {busy ? 'Processing…' : value ? 'Change' : cameraOnly ? '📷 Take Photo' : 'Upload Photo'}
+              {busy ? 'Processing…' : value ? '📸 Retake Live' : '📸 Take Photo'}
             </button>
+            {!cameraOnly && (
+              <button
+                type="button"
+                className="emp-btn-secondary"
+                style={{ padding: '6px 10px', fontSize: '0.75rem' }}
+                disabled={busy}
+                onClick={() => ref.current?.click()}
+              >
+                📁 File
+              </button>
+            )}
             {value && (
               <button
                 type="button"
@@ -149,15 +168,24 @@ function EmpPhotoField({ id, label, required, value, error, onChange, cameraOnly
           )}
         </div>
       </div>
+      <EmpLiveCameraModal
+        open={showCamera}
+        title={label}
+        defaultFacing="environment"
+        allowFileFallback={!cameraOnly}
+        onCapture={onChange}
+        onClose={() => setShowCamera(false)}
+      />
     </div>
   );
 }
 
-// Helper: Document upload field (PDF or Image)
+// Helper: Document upload field (PDF or Image + Direct Camera)
 function EmpDocumentField({ id, label, required, value, name, error, onChange }) {
   const ref = useRef(null);
   const [busy, setBusy] = useState(false);
   const [localErr, setLocalErr] = useState('');
+  const [showCamera, setShowCamera] = useState(false);
 
   const pick = async (e) => {
     const file = e.target.files?.[0];
@@ -192,7 +220,16 @@ function EmpDocumentField({ id, label, required, value, name, error, onChange })
         {label} {required && <span style={{ color: '#dc2626' }}>*</span>}
       </label>
       <input id={id} ref={ref} type="file" accept="application/pdf,image/png,image/jpeg" onChange={pick} style={{ display: 'none' }} />
-      <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
+      <div style={{ display: 'flex', alignItems: 'center', gap: 8, flexWrap: 'wrap' }}>
+        <button
+          type="button"
+          className="emp-btn-primary"
+          style={{ padding: '6px 12px', fontSize: '0.78rem' }}
+          disabled={busy}
+          onClick={() => setShowCamera(true)}
+        >
+          {busy ? 'Processing…' : '📸 Camera'}
+        </button>
         <button
           type="button"
           className="emp-btn-secondary"
@@ -223,6 +260,13 @@ function EmpDocumentField({ id, label, required, value, name, error, onChange })
       {(localErr || error) && (
         <span style={{ fontSize: '0.72rem', color: '#dc2626', fontWeight: 600, display: 'block', marginTop: 2 }}>{localErr || error}</span>
       )}
+      <EmpLiveCameraModal
+        open={showCamera}
+        title={label}
+        defaultFacing="environment"
+        onCapture={(b64) => onChange(b64, `${id}-camera.jpg`)}
+        onClose={() => setShowCamera(false)}
+      />
     </div>
   );
 }
@@ -476,8 +520,8 @@ function GroupTopUpSection({ members, stock, onDone }) {
                     ))}
                   </select>
                 )}
-                <EmpPhotoField id={`tp-f-${mid}`} label="Form Front Photo" required value={e.front} error={er.front} onChange={(v) => setR(mid, { front: v })} />
-                <EmpPhotoField id={`tp-b-${mid}`} label="Form Back Photo" required value={e.back} error={er.back} onChange={(v) => setR(mid, { back: v })} />
+                <EmpPhotoField id={`tp-f-${mid}`} label="Form Front Photo" required cameraOnly value={e.front} error={er.front} onChange={(v) => setR(mid, { front: v })} />
+                <EmpPhotoField id={`tp-b-${mid}`} label="Form Back Photo" required cameraOnly value={e.back} error={er.back} onChange={(v) => setR(mid, { back: v })} />
                 <button
                   type="button"
                   className="emp-btn-primary"
@@ -1967,6 +2011,7 @@ export default function EmployeeLoanRequisition({ initialKind }) {
                                     id={`mf_${mid}_front`}
                                     label="Front Photo"
                                     required
+                                    cameraOnly
                                     value={memberForms[mid]?.front || ''}
                                     error={errors[`mf_${mid}_front`]}
                                     onChange={(v) => setMemberForms((mf) => ({ ...mf, [mid]: { ...mf[mid], front: v } }))}
@@ -1975,6 +2020,7 @@ export default function EmployeeLoanRequisition({ initialKind }) {
                                     id={`mf_${mid}_back`}
                                     label="Back Photo"
                                     required
+                                    cameraOnly
                                     value={memberForms[mid]?.back || ''}
                                     error={errors[`mf_${mid}_back`]}
                                     onChange={(v) => setMemberForms((mf) => ({ ...mf, [mid]: { ...mf[mid], back: v } }))}
@@ -2179,6 +2225,7 @@ export default function EmployeeLoanRequisition({ initialKind }) {
                         id="formFrontPhoto"
                         label="Form Front Photo"
                         required
+                        cameraOnly
                         value={formFrontPhoto}
                         error={errors.formFrontPhoto}
                         onChange={setFormFrontPhoto}
@@ -2187,6 +2234,7 @@ export default function EmployeeLoanRequisition({ initialKind }) {
                         id="formBackPhoto"
                         label="Form Back Photo"
                         required
+                        cameraOnly
                         value={formBackPhoto}
                         error={errors.formBackPhoto}
                         onChange={setFormBackPhoto}
@@ -2379,6 +2427,7 @@ export default function EmployeeLoanRequisition({ initialKind }) {
                     id="shopPhoto1"
                     label="Shop Photo 1"
                     required
+                    cameraOnly
                     value={biz.shopPhotos[0]}
                     onChange={(v) => setBiz((z) => ({ ...z, shopPhotos: [v, z.shopPhotos[1], z.shopPhotos[2]] }))}
                   />
@@ -2386,6 +2435,7 @@ export default function EmployeeLoanRequisition({ initialKind }) {
                     id="shopPhoto2"
                     label="Shop Photo 2"
                     required
+                    cameraOnly
                     value={biz.shopPhotos[1]}
                     onChange={(v) => setBiz((z) => ({ ...z, shopPhotos: [z.shopPhotos[0], v, z.shopPhotos[2]] }))}
                   />
@@ -2393,6 +2443,7 @@ export default function EmployeeLoanRequisition({ initialKind }) {
                     id="staffShopPhoto"
                     label="Staff + Shop"
                     required
+                    cameraOnly
                     value={biz.shopPhotos[2]}
                     onChange={(v) => setBiz((z) => ({ ...z, shopPhotos: [z.shopPhotos[0], z.shopPhotos[1], v] }))}
                   />

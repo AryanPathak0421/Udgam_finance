@@ -354,6 +354,7 @@ export const api = {
   savings: {
     deposits: (params) => request(`/savings/deposits${qs(params)}`),
     member: (id) => request(`/savings/members/${id}`),
+    updateMemberSecurity: (id, data) => request(`/savings/members/${id}/security`, { method: 'PATCH', body: data }),
     members: (params) => request(`/savings/members${qs(params)}`),
     withdrawals: (params) => request(`/savings/withdrawals${qs(params)}`),
     request: (data) => request('/savings/withdrawals', { method: 'POST', body: data }),

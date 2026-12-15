@@ -40,6 +40,7 @@ const loanPaymentSchema = new mongoose.Schema(
         legalFeePaise: Number, // legal charges (a loan of the old system had them besides the processing fee)
         insuranceFeePaise: Number,
         securityPaise: Number,
+        originalSecurityPaise: Number,
         productPaise: Number,
         products: [{ _id: false, code: String, name: String, unitPricePaise: Number, quantity: Number }],
         cashPaise: Number, // balance paid in cash (negative = the borrower pays the difference)

@@ -905,7 +905,7 @@ export default function EmployeeEmiPayment() {
                               </span>
                             ) : m.oldDue > 0 ? (
                               <span style={{ fontSize: '0.72rem', fontWeight: 800, color: '#dc2626', background: '#fee2e2', padding: '2px 8px', borderRadius: 6 }}>
-                                Overdue ₹{m.dueAmount}
+                                Due ₹{m.dueAmount} (Overdue ₹{m.oldDue})
                               </span>
                             ) : (
                               <span style={{ fontSize: '0.72rem', fontWeight: 800, color: '#059669', background: '#ecfdf5', padding: '2px 8px', borderRadius: 6 }}>

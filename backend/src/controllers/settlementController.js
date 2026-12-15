@@ -4,6 +4,7 @@ import { readBankAccount } from '../services/bankAccountPick.js';
 import mongoose from 'mongoose';
 import { LoanSettlement } from '../models/LoanSettlement.js';
 import { LoanPayment } from '../models/LoanPayment.js';
+import { AppEmiCollection } from '../models/AppEmiCollection.js';
 import { Member } from '../models/Member.js';
 import { DeathRequest } from '../modules/employee/employeeAppModel.js';
 import { generateCode } from '../services/codeSequence.js';
@@ -142,7 +143,11 @@ export async function preview(req, res) {
   let asOf = await defaultWorkDate(p.branch?._id || p.branch, req.user);
   const off = await offDaysFor(p.branch?._id || p.branch);
   if (isOff(asOf, off)) asOf = nextWorking(asOf, off);
-  const st = await borrowerState(p, line, asOf);
+  const [st, pendingApps] = await Promise.all([
+    borrowerState(p, line, asOf),
+    AppEmiCollection.find({ loanPayment: p._id, memberCode: line.code, status: 'pending' }).select('receiptNo amountPaise collectedOn payMode').lean(),
+  ]);
+  const pendingPaise = pendingApps.reduce((s, a) => s + (a.amountPaise || 0), 0);
   const nextDue = st.left[0];
   const guarantor = line.member ? (await Member.findById(line.member).select('guarantor.name guarantor.mobile guarantor.deceasedOn guarantor.deathRecordedByCode'))?.guarantor : null;
   res.json({
@@ -152,6 +157,8 @@ export async function preview(req, res) {
       settled: st.settled || null,
       paid: money(st.totals.paid), outstanding: money(st.totals.outstanding), due: money(st.totals.due), remainingInstallments: st.left.length, paidInstallments: st.schedule.filter((s) => s.status === 'paid').length,
       nextDue: nextDue ? { no: nextDue.no, dueDate: nextDue.dueDate, amount: money(nextDue.remainingPaise) } : null,
+      pendingAmount: money(pendingPaise),
+      pendingCollections: pendingApps.map((a) => ({ receiptNo: a.receiptNo || '', amount: money(a.amountPaise), collectedOn: iso(a.collectedOn), payMode: a.payMode })),
     },
     guarantor: guarantor?.name ? { name: guarantor.name, mobile: guarantor.mobile || '', deceasedOn: iso(guarantor.deceasedOn), recordedBy: guarantor.deathRecordedByCode || '' } : null,
     verifier: { code: req.user.employeeCode || '', name: req.user.name || '' },

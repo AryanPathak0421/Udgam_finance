@@ -173,7 +173,7 @@ async function fastOpening(scope, head, from, mode = '') {
           processing: { $sum: '$lines.processingFeePaise' },
           legal: { $sum: '$lines.legalFeePaise' },
           insurance: { $sum: '$lines.insuranceFeePaise' },
-          security: { $sum: '$lines.securityPaise' },
+          security: { $sum: { $map: { input: '$lines', as: 'l', in: { $ifNull: ['$$l.originalSecurityPaise', { $ifNull: ['$$l.securityPaise', 0] }] } } } },
           goods: {
             $cond: [
               { $eq: ['$kind', 'product'] },
@@ -422,12 +422,13 @@ export async function cashbookData(req, query) {
       const who = l.group?.code ? `${l.group.code} ${l.group.name}` : `${l.lines[0]?.code} ${l.lines[0]?.name || ''}`.trim();
       const base = { date: iso(l.paidOn), ref: `${l.receiptNo} · ${l.loanId || l.formId}`, mode: l.payMode, bank: l.bankAccount, branchId: l.branch };
       const sum = (f) => l.lines.reduce((t, x) => t + (x[f] || 0), 0);
+      const secSum = l.lines.reduce((t, x) => t + (x.originalSecurityPaise ?? x.securityPaise ?? 0), 0);
       const amount = l.totalAmountPaise || sum('amountPaise');
       add('payment', disbursementKey(l), { ...base, particulars: `Loan paid — ${who}`, amount });
       if (sum('processingFeePaise') > 0) add('receive', 'processing_fee', { ...base, particulars: `Processing fee — ${who}`, amount: sum('processingFeePaise') });
       if (sum('legalFeePaise') > 0) add('receive', 'legal_fee', { ...base, particulars: `Legal charges — ${who}`, amount: sum('legalFeePaise') });
       if (sum('insuranceFeePaise') > 0) add('receive', 'insurance_fee', { ...base, particulars: `Insurance fee — ${who}`, amount: sum('insuranceFeePaise') });
-      if (sum('securityPaise') > 0) add('receive', 'security_amount', { ...base, particulars: `Security amount — ${who}`, amount: sum('securityPaise') });
+      if (secSum > 0) add('receive', 'security_amount', { ...base, particulars: `Security amount — ${who}`, amount: secSum });
       // a product loan is all goods; for other loans it is the goods taken at payment time
       const goods = l.kind === 'product' ? amount : sum('productPaise');
       if (goods > 0) add('receive', 'goods_in_kind', { ...base, particulars: `Goods given — ${who}`, amount: goods });

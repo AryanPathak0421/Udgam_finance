@@ -48,6 +48,7 @@ const present = (e, user) => ({
   depositedAt: e.depositedAt || null,
   depositedToMobile: e.depositedToMobile || '',
   autoPaid: Boolean(e.autoPaid),
+  legacySummary: Boolean(e.status === 'deposited' && (e.perLoanPaise === undefined || e.perLoanPaise === null) && !e.autoPaid && e.loans <= 2 && e.amountPaise > e.loans * 5000),
 });
 
 /** Monthly group-wise report. */
@@ -254,12 +255,13 @@ export async function dueByGroup(req, res) {
       groups.set(k, {
         groupId: k, groupCode: e.group?.code || '', groupName: e.group?.name || '', leaderName: e.group?.leaderName || '',
         leaderMobile: showMobile(req.user, e.group?.leaderMobile), hasMobile: Boolean(e.group?.leaderMobile), active: e.group?.isActive !== false,
-        branch: e.branch?._id ? { id: e.branch._id, code: e.branch.code, name: e.branch.name } : null, entries: [], loans: 0, totalDue: 0,
+        branch: e.branch?._id ? { id: e.branch._id, code: e.branch.code, name: e.branch.name } : null, entries: [], loans: 0, loanMonths: 0, totalDue: 0,
       });
     }
     const g = groups.get(k);
     g.entries.push({ id: e._id, month: e.month, loans: e.loans, perLoan: e.perLoanPaise == null ? null : e.perLoanPaise / 100, amount: e.amountPaise / 100 });
-    g.loans += e.loans;
+    g.loanMonths += e.loans;
+    g.loans = Math.max(g.loans, e.loans);
     g.totalDue += e.amountPaise / 100;
   }
   const items = [...groups.values()].sort((a, b) => a.groupCode.localeCompare(b.groupCode));

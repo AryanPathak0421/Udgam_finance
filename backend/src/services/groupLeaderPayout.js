@@ -64,9 +64,13 @@ export function payoutMonths(month, rule) {
  * The loans of the old system count too (on the date they were paid out). Map: group code -> Map(month -> loans).
  */
 export async function loadRealDisbursements(codes) {
+  const normCodes = [...new Set((codes || []).map((c) => String(c || '').trim().toUpperCase()).filter(Boolean))];
+  if (!normCodes.length) return new Map();
   const rows = await LoanPayment.aggregate([
-    { $match: { status: 'paid', 'group.code': { $in: codes }, $or: [{ loanType: 'group' }, { kind: 'group' }] } },
-    { $group: { _id: { code: '$group.code', month: { $dateToString: { format: '%Y-%m', date: '$paidOn' } } }, loans: { $sum: { $size: { $ifNull: ['$lines', []] } } } } },
+    { $match: { status: 'paid', $or: [{ loanType: 'group' }, { kind: 'group' }] } },
+    { $project: { code: { $toUpper: { $trim: { input: { $ifNull: ['$group.code', ''] } } } }, paidOn: 1, linesCount: { $size: { $ifNull: ['$lines', []] } } } },
+    { $match: { code: { $in: normCodes } } },
+    { $group: { _id: { code: '$code', month: { $dateToString: { format: '%Y-%m', date: '$paidOn', timezone: 'Asia/Kolkata' } } }, loans: { $sum: '$linesCount' } } },
   ]);
   const map = new Map();
   for (const r of rows) {
@@ -86,7 +90,8 @@ export async function loadRealDisbursements(codes) {
 export async function syncGroupEntries(group, ctx, realByGroup) {
   // the loans really paid out; the counts entered by hand (the first version) count for the months that have no real loan
   const manual = await GroupDisbursement.find({ group: group._id });
-  const real = (realByGroup || (await loadRealDisbursements([group.code]))).get(group.code);
+  const codeKey = String(group.code || '').trim().toUpperCase();
+  const real = (realByGroup || (await loadRealDisbursements([codeKey]))).get(codeKey);
   const merged = new Map(manual.map((d) => [d.month, d.loans]));
   for (const [month, loans] of real || []) merged.set(month, loans);
   const disbursements = [...merged].map(([month, loans]) => ({ month, loans }));
@@ -200,4 +205,15 @@ export async function syncAllGroups(filter = {}) {
   }
   total.hasRule = ctx.byFy.size > 0;
   return total;
+}
+
+/** Syncs GroupLeaderCommission entries for a single group (used automatically when group loans are paid out or cancelled). */
+export async function syncGroupByCode(code) {
+  const clean = String(code || '').trim();
+  if (!clean) return null;
+  const escaped = clean.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+  const group = await Group.findOne({ isDeleted: false, code: new RegExp(`^${escaped}$`, 'i') });
+  if (!group) return null;
+  const ctx = await loadRuleContext();
+  return syncGroupEntries(group, ctx);
 }

@@ -3263,16 +3263,23 @@ export async function trackLoanHistory(req, res) {
 
   const totalPendingPaise = pendingAppCollections.reduce((acc, pc) => acc + (pc.amountPaise || 0), 0);
 
+  const extraPerInst = loan.lines?.length === 1 ? (loan.lines[0].extraEmiPaise || 0) : 0;
+  const todayIsoStr = todayDateString();
+  let cumulativePaise = 0;
   const scheduleWithStatus = (loan.schedule || []).map((s) => {
-    const isPaid = totalCollectedPaise >= (s.installmentPaise || 0) * s.no;
-    const isOverdue = !isPaid && s.dueDate && new Date(s.dueDate) < new Date();
+    const instAmt = (s.installmentPaise || 0) + extraPerInst;
+    cumulativePaise += instAmt;
+    const isPaid = totalCollectedPaise >= cumulativePaise;
+    const isPending = !isPaid && (totalCollectedPaise + totalPendingPaise) >= cumulativePaise;
+    const dueStr = s.dueDate ? new Date(s.dueDate).toISOString().split('T')[0] : 'N/A';
+    const isOverdue = !isPaid && !isPending && dueStr !== 'N/A' && dueStr < todayIsoStr;
     return {
       no: s.no,
-      dueDate: s.dueDate ? new Date(s.dueDate).toISOString().split('T')[0] : 'N/A',
-      installmentAmount: (s.installmentPaise || 0) / 100,
+      dueDate: dueStr,
+      installmentAmount: instAmt / 100,
       principal: (s.principalPaise || 0) / 100,
       interest: (s.interestPaise || 0) / 100,
-      status: isPaid ? 'paid' : isOverdue ? 'overdue' : 'upcoming',
+      status: isPaid ? 'paid' : isPending ? 'pending' : isOverdue ? 'overdue' : 'upcoming',
     };
   });
 

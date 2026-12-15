@@ -21,6 +21,7 @@ import { reserveStock, releaseStock } from './loanRequisitionController.js';
 import { sendSms, isDevSms } from '../services/sms.js';
 import { issueOtp, takeVerified, consumeChallenge } from '../services/otpChallenges.js';
 import { Member } from '../models/Member.js';
+import { syncGroupByCode } from '../services/groupLeaderPayout.js';
 
 const invalid = (errors) => new HttpError(422, 'Please correct the highlighted fields', errors);
 const POPULATE = [{ path: 'branch', select: 'code name' }, { path: 'requisition', select: 'employeeCode' }, { path: 'createdBy', select: 'employeeCode name username' }];
@@ -288,6 +289,9 @@ async function pay(req, r, b) {
     throw err;
   }
   await doc.populate(POPULATE);
+  if (doc.group?.code && (doc.kind === 'group' || doc.loanType === 'group')) {
+    syncGroupByCode(doc.group.code).catch((err) => console.warn('[GL Commission sync] error:', err.message));
+  }
   await audit(req, { action: 'loanPayment.create', entity: 'LoanPayment', entityId: doc._id, after: { receiptNo: doc.receiptNo, formId: r.formId, totalCash: doc.totalCashPaise / 100 } });
   notifyApprovers({
     branch: doc.branch?._id || doc.branch,
@@ -445,6 +449,9 @@ export async function cancelPayment(req, res) {
   p.cancelReason = reason;
   p.cancelledAt = new Date();
   await p.save();
+  if (p.group?.code && (p.kind === 'group' || p.loanType === 'group')) {
+    syncGroupByCode(p.group.code).catch((err) => console.warn('[GL Commission sync] error:', err.message));
+  }
   await LoanRequisition.updateOne({ _id: p.requisition }, { $unset: { disbursedAt: 1 } });
   // Only goods added at payment time go back; the goods of a product loan belong to the requisition itself.
   if (p.kind !== 'product') {

@@ -225,6 +225,110 @@ export async function memberSavings(req, res) {
   });
 }
 
+/**
+ * Admin-only: edits a member's deposited security amount (either member-wise total e.g. ₹1000 -> ₹500 / ₹1500,
+ * or for a specific LoanPayment). Cannot reduce total below what is already withdrawn/adjusted/pending, and preserves
+ * originalSecurityPaise for historical Cashbook reconciliation.
+ */
+export async function updateMemberSecurity(req, res) {
+  if (!['super_admin', 'admin'].includes(req.user?.role)) {
+    throw new HttpError(403, 'Only Admin / Super Admin can edit member security amounts');
+  }
+  const m = await findMember(req, req.params.id);
+  const b = req.body || {};
+  const rawAmt = typeof b.amount === 'number' ? String(b.amount) : asString(b.amount);
+  const amountPaise = toMinor(rawAmt);
+  if (amountPaise === null || amountPaise < 0 || amountPaise > 100_000_000) {
+    throw invalid({ amount: 'Enter a valid security amount (₹0 or more, up to 2 decimals)' });
+  }
+  const remark = asString(b.remark).slice(0, 200);
+
+  const loans = await LoanPayment.find({ status: 'paid', 'lines.member': m._id }).sort({ paidOn: -1, createdAt: -1 });
+  if (!loans.length) {
+    throw new HttpError(409, 'This member has no paid loan record to attach the security amount to.');
+  }
+
+  const wdRows = await SecurityWithdrawal.find({ member: m._id, status: { $in: ['pending', 'approved'] } }).select('amountPaise').lean();
+  const minRequiredPaise = wdRows.reduce((s, r) => s + (r.amountPaise || 0), 0);
+
+  const lineOf = (lp) => lp.lines.find((x) => String(x.member) === String(m._id));
+  const currentTotalPaise = loans.reduce((s, lp) => s + (lineOf(lp)?.securityPaise || 0), 0);
+  const loanPaymentId = asString(b.loanPaymentId);
+  let newTotalPaise = amountPaise;
+
+  if (loanPaymentId) {
+    if (!mongoose.isValidObjectId(loanPaymentId)) throw invalid({ loanPaymentId: 'Invalid loan record' });
+    const target = loans.find((lp) => String(lp._id) === loanPaymentId);
+    if (!target) throw new HttpError(404, 'Loan deposit record not found for this member');
+    const line = lineOf(target);
+    const prevLinePaise = line.securityPaise || 0;
+    newTotalPaise = currentTotalPaise - prevLinePaise + amountPaise;
+    if (newTotalPaise < minRequiredPaise) {
+      throw invalid({ amount: `Member has already withdrawn or requested ${money(minRequiredPaise)}. Total security cannot be less than that.` });
+    }
+    if (line.originalSecurityPaise === undefined || line.originalSecurityPaise === null) {
+      line.originalSecurityPaise = prevLinePaise;
+    }
+    line.securityPaise = amountPaise;
+    await target.save();
+  } else {
+    if (amountPaise < minRequiredPaise) {
+      throw invalid({ amount: `Member has already withdrawn or requested ${money(minRequiredPaise)}. Total security cannot be less than ${money(minRequiredPaise)}.` });
+    }
+    let delta = amountPaise - currentTotalPaise;
+    if (delta > 0) {
+      // Add increase to the latest loan with security, or latest loan overall
+      const target = loans.find((lp) => (lineOf(lp)?.securityPaise || 0) > 0) || loans[0];
+      const line = lineOf(target);
+      const prev = line.securityPaise || 0;
+      if (line.originalSecurityPaise === undefined || line.originalSecurityPaise === null) {
+        line.originalSecurityPaise = prev;
+      }
+      line.securityPaise = prev + delta;
+      await target.save();
+    } else if (delta < 0) {
+      let toDeduct = -delta;
+      for (const lp of loans) {
+        if (toDeduct <= 0) break;
+        const line = lineOf(lp);
+        const cur = line?.securityPaise || 0;
+        if (cur <= 0) continue;
+        const cut = Math.min(cur, toDeduct);
+        if (line.originalSecurityPaise === undefined || line.originalSecurityPaise === null) {
+          line.originalSecurityPaise = cur;
+        }
+        line.securityPaise = cur - cut;
+        toDeduct -= cut;
+        // eslint-disable-next-line no-await-in-loop
+        await lp.save();
+      }
+    }
+  }
+
+  await audit(req, {
+    action: 'security.edit',
+    entity: 'Member',
+    entityId: m._id,
+    after: {
+      memberCode: m.code,
+      memberName: m.name,
+      previousTotal: money(currentTotalPaise),
+      newTotal: money(newTotalPaise),
+      delta: money(newTotalPaise - currentTotalPaise),
+      loanPaymentId: loanPaymentId || null,
+      remark: remark || 'Admin security adjustment',
+    },
+  });
+
+  res.json({
+    memberId: m._id,
+    memberCode: m.code,
+    previousTotal: money(currentTotalPaise),
+    newTotal: money(newTotalPaise),
+    available: money(Math.max(0, newTotalPaise - minRequiredPaise)),
+  });
+}
+
 /** Asks to withdraw the security (or put it against an EMI). Waits for the admin. */
 export async function requestWithdrawal(req, res) {
   const b = req.body || {};

@@ -4,6 +4,7 @@ import { useEmployeeApp } from '../EmployeeAppContext.jsx';
 import Icon from '../../../components/Icon.jsx';
 import { downloadMemberPdf } from '../../../utils/memberPdf.js';
 import { compressImage } from '../../../utils/image.js';
+import EmpLiveCameraModal from '../components/EmpLiveCameraModal.jsx';
 
 const cap = (s) => (s ? s[0].toUpperCase() + s.slice(1) : '');
 const fmtDate = (d) => (d ? new Date(d).toLocaleDateString('en-IN') : '—');
@@ -935,6 +936,7 @@ export function EmpCompleteDetailsModal({ member, options, onClose, onSaved }) {
   const [otpVerified, setOtpVerified] = useState(Boolean(member.mobileVerified));
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
+  const [cameraField, setCameraField] = useState(null);
 
   useEffect(() => {
     if (!form.state) return;
@@ -1223,50 +1225,35 @@ export function EmpCompleteDetailsModal({ member, options, onClose, onSaved }) {
           {/* Photos */}
           {['memberPhoto', 'signaturePhoto', 'aadhaarPhoto', 'aadhaarBackPhoto', 'passbookPhoto', 'panPhoto'].some((k) => missing.has(k)) && (
             <div style={{ border: '1px solid var(--emp-border)', borderRadius: 8, padding: 10 }}>
-              <div style={{ fontSize: '0.8rem', fontWeight: 700, color: 'var(--emp-text)', marginBottom: 6 }}>Upload Required Photos</div>
+              <div style={{ fontSize: '0.8rem', fontWeight: 700, color: 'var(--emp-text)', marginBottom: 6 }}>Capture / Upload Required Photos</div>
               <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 8 }}>
-                {missing.has('memberPhoto') && (
-                  <div>
-                    <label style={{ fontSize: '0.72rem', color: 'var(--emp-text-muted)' }}>Member Photo</label>
-                    <input type="file" accept="image/*" onChange={(e) => handlePhotoUpload('memberPhoto', e.target.files?.[0])} style={{ fontSize: '0.72rem', width: '100%' }} />
-                    {form.memberPhoto && <span style={{ color: '#16a34a', fontSize: '0.7rem' }}>✓ Attached</span>}
+                {[
+                  ['memberPhoto', 'Member Photo', 'user'],
+                  ['signaturePhoto', 'Signature', 'environment'],
+                  ['aadhaarPhoto', 'Aadhaar Front', 'environment'],
+                  ['aadhaarBackPhoto', 'Aadhaar Back', 'environment'],
+                  ['passbookPhoto', 'Bank Passbook / Cheque', 'environment'],
+                  ['panPhoto', 'PAN Photo', 'environment'],
+                ].filter(([k]) => missing.has(k)).map(([k, lbl, facing]) => (
+                  <div key={k}>
+                    <label style={{ fontSize: '0.72rem', color: 'var(--emp-text-muted)', display: 'block', marginBottom: 3 }}>{lbl}</label>
+                    <div style={{ display: 'flex', gap: 4, flexWrap: 'wrap' }}>
+                      <button
+                        type="button"
+                        className="emp-btn-primary"
+                        style={{ padding: '4px 8px', fontSize: '0.7rem' }}
+                        onClick={() => setCameraField({ key: k, label: lbl, facing })}
+                      >
+                        📸 Camera
+                      </button>
+                      <label className="emp-btn-secondary" style={{ padding: '4px 8px', fontSize: '0.7rem', cursor: 'pointer' }}>
+                        📁 File
+                        <input type="file" accept="image/*" capture={facing} onChange={(e) => handlePhotoUpload(k, e.target.files?.[0])} hidden />
+                      </label>
+                    </div>
+                    {form[k] && <span style={{ color: '#16a34a', fontSize: '0.7rem' }}>✓ Attached</span>}
                   </div>
-                )}
-                {missing.has('signaturePhoto') && (
-                  <div>
-                    <label style={{ fontSize: '0.72rem', color: 'var(--emp-text-muted)' }}>Signature</label>
-                    <input type="file" accept="image/*" onChange={(e) => handlePhotoUpload('signaturePhoto', e.target.files?.[0])} style={{ fontSize: '0.72rem', width: '100%' }} />
-                    {form.signaturePhoto && <span style={{ color: '#16a34a', fontSize: '0.7rem' }}>✓ Attached</span>}
-                  </div>
-                )}
-                {missing.has('aadhaarPhoto') && (
-                  <div>
-                    <label style={{ fontSize: '0.72rem', color: 'var(--emp-text-muted)' }}>Aadhaar Front</label>
-                    <input type="file" accept="image/*" onChange={(e) => handlePhotoUpload('aadhaarPhoto', e.target.files?.[0])} style={{ fontSize: '0.72rem', width: '100%' }} />
-                    {form.aadhaarPhoto && <span style={{ color: '#16a34a', fontSize: '0.7rem' }}>✓ Attached</span>}
-                  </div>
-                )}
-                {missing.has('aadhaarBackPhoto') && (
-                  <div>
-                    <label style={{ fontSize: '0.72rem', color: 'var(--emp-text-muted)' }}>Aadhaar Back</label>
-                    <input type="file" accept="image/*" onChange={(e) => handlePhotoUpload('aadhaarBackPhoto', e.target.files?.[0])} style={{ fontSize: '0.72rem', width: '100%' }} />
-                    {form.aadhaarBackPhoto && <span style={{ color: '#16a34a', fontSize: '0.7rem' }}>✓ Attached</span>}
-                  </div>
-                )}
-                {missing.has('passbookPhoto') && (
-                  <div>
-                    <label style={{ fontSize: '0.72rem', color: 'var(--emp-text-muted)' }}>Bank Passbook / Cheque</label>
-                    <input type="file" accept="image/*" onChange={(e) => handlePhotoUpload('passbookPhoto', e.target.files?.[0])} style={{ fontSize: '0.72rem', width: '100%' }} />
-                    {form.passbookPhoto && <span style={{ color: '#16a34a', fontSize: '0.7rem' }}>✓ Attached</span>}
-                  </div>
-                )}
-                {missing.has('panPhoto') && (
-                  <div>
-                    <label style={{ fontSize: '0.72rem', color: 'var(--emp-text-muted)' }}>PAN Photo</label>
-                    <input type="file" accept="image/*" onChange={(e) => handlePhotoUpload('panPhoto', e.target.files?.[0])} style={{ fontSize: '0.72rem', width: '100%' }} />
-                    {form.panPhoto && <span style={{ color: '#16a34a', fontSize: '0.7rem' }}>✓ Attached</span>}
-                  </div>
-                )}
+                ))}
               </div>
             </div>
           )}
@@ -1276,8 +1263,21 @@ export function EmpCompleteDetailsModal({ member, options, onClose, onSaved }) {
             <div style={{ marginTop: 8 }}>
               <label style={{ fontSize: '0.72rem', color: 'var(--emp-text-muted)' }}>Voter ID number</label>
               <input className="emp-input" value={form.voterId} maxLength={20} onChange={(e) => setForm((f) => ({ ...f, voterId: e.target.value.toUpperCase().replace(/[^A-Z0-9]/g, '') }))} style={{ width: '100%' }} />
-              <label style={{ fontSize: '0.72rem', color: 'var(--emp-text-muted)', display: 'block', marginTop: 6 }}>Voter card photo</label>
-              <input type="file" accept="image/*" onChange={(e) => handlePhotoUpload('voterPhoto', e.target.files?.[0])} style={{ fontSize: '0.72rem', width: '100%' }} />
+              <label style={{ fontSize: '0.72rem', color: 'var(--emp-text-muted)', display: 'block', marginTop: 6, marginBottom: 4 }}>Voter card photo</label>
+              <div style={{ display: 'flex', gap: 6, flexWrap: 'wrap' }}>
+                <button
+                  type="button"
+                  className="emp-btn-primary"
+                  style={{ padding: '4px 10px', fontSize: '0.72rem' }}
+                  onClick={() => setCameraField({ key: 'voterPhoto', label: 'Voter Card Photo', facing: 'environment' })}
+                >
+                  📸 Camera
+                </button>
+                <label className="emp-btn-secondary" style={{ padding: '4px 10px', fontSize: '0.72rem', cursor: 'pointer' }}>
+                  📁 File
+                  <input type="file" accept="image/*" capture="environment" onChange={(e) => handlePhotoUpload('voterPhoto', e.target.files?.[0])} hidden />
+                </label>
+              </div>
               {form.voterPhoto && <span style={{ color: '#16a34a', fontSize: '0.7rem' }}>✓ Attached</span>}
             </div>
           )}
@@ -1290,6 +1290,16 @@ export function EmpCompleteDetailsModal({ member, options, onClose, onSaved }) {
           </div>
         </form>
       </div>
+      <EmpLiveCameraModal
+        open={Boolean(cameraField)}
+        title={cameraField?.label || 'Capture Photo'}
+        defaultFacing={cameraField?.facing || 'environment'}
+        maxSide={1000}
+        onCapture={(b64) => {
+          if (cameraField) setForm((f) => ({ ...f, [cameraField.key]: b64 }));
+        }}
+        onClose={() => setCameraField(null)}
+      />
     </div>
   );
 }

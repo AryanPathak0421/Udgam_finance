@@ -225,7 +225,7 @@ function DueTab({ canPay }) {
                   <td data-label="Leader">{g.leaderName}</td>
                   <td data-label="Mobile">{g.leaderMobile || '—'}</td>
                   <td data-label="Months" className="num">{g.entries.length}</td>
-                  <td data-label="Loans" className="num">{g.loans}</td>
+                  <td data-label="Loans" className="num">{g.loans}{g.loanMonths && g.loanMonths !== g.loans ? <div className="muted small">{g.loanMonths} loan-mo</div> : null}</td>
                   <td data-label="Due" className="num"><strong>{inr(g.totalDue)}</strong></td>
                   {canPay && <td data-label="Actions" className="actions-col"><button className="btn sm primary" onClick={() => setPay(g)}>Pay</button></td>}
                 </tr>
@@ -297,8 +297,8 @@ function ReportTab() {
                     <td data-label="Group">{e.groupName}</td>
                     <td data-label="Leader">{e.leaderName}</td>
                     <td data-label="Mobile">{e.leaderMobile}</td>
-                    <td data-label="Loans" className="num">{e.loans}</td>
-                    <td data-label="Per loan" className="num">{e.perLoan === null ? 'Mixed' : inr(e.perLoan)}</td>
+                    <td data-label="Loans" className="num">{e.loans}{e.legacySummary ? <div className="muted small">legacy</div> : null}</td>
+                    <td data-label="Per loan" className="num">{e.perLoan !== null ? inr(e.perLoan) : e.legacySummary ? 'Legacy paid' : e.autoPaid ? 'Auto' : 'Mixed'}</td>
                     <td data-label="Commission" className="num"><strong>{inr(e.amount)}</strong></td>
                     <td data-label="Status"><span className={`badge ${e.status === 'deposited' ? 'green' : 'grey'}`}>{e.status === 'deposited' ? `Paid ${e.depositedAt ? new Date(e.depositedAt).toLocaleDateString('en-IN') : ''}` : 'Pending'}</span></td>
                   </tr>

@@ -4,6 +4,7 @@ import { useEmployeeApp } from '../EmployeeAppContext.jsx';
 import { compressImage } from '../../../utils/image.js';
 import Icon from '../../../components/Icon.jsx';
 import { EmpCompleteDetailsModal } from './EmployeeMemberSynopsis.jsx';
+import EmpLiveCameraModal from '../components/EmpLiveCameraModal.jsx';
 
 export default function EmployeeMemberKyc() {
   const { t } = useEmployeeApp();
@@ -64,6 +65,7 @@ export default function EmployeeMemberKyc() {
 
   // Complete details (same form as Borrower Synopsis) for a member of the old system
   const [completeModal, setCompleteModal] = useState(false);
+  const [cameraDoc, setCameraDoc] = useState(null);
   const [completeOptions, setCompleteOptions] = useState(null);
   const [completeLoading, setCompleteLoading] = useState(false);
   const handleOpenComplete = async () => {
@@ -106,7 +108,9 @@ export default function EmployeeMemberKyc() {
     setError('');
     setSuccessMsg('');
     try {
-      const fileData = await compressImage(file, { maxWidth: 1200, maxHeight: 1200, quality: 0.8 });
+      const fileData = typeof file === 'string' && file.startsWith('data:')
+        ? file
+        : await compressImage(file, { maxWidth: 1200, maxHeight: 1200, quality: 0.8 });
       await api.employeeApp.reuploadDoc(member.id || member._id || member.code, {
         docType,
         docField: docType,
@@ -720,19 +724,36 @@ export default function EmployeeMemberKyc() {
                           type="file"
                           id={`file-${doc.field || doc.type}`}
                           accept="image/*,.pdf"
+                          capture="environment"
                           style={{ display: 'none' }}
                           onChange={(e) => handleReupload(docFieldKey, e.target.files?.[0])}
                         />
 
-                        {/* Upload / Re-Upload Button */}
+                        {/* Direct Live Camera Capture Button */}
                         <button
                           type="button"
-                          className={isRejected ? 'emp-btn-primary' : 'emp-btn-secondary'}
+                          className="emp-btn-primary"
                           style={{
                             padding: '6px 12px',
                             fontSize: '0.78rem',
                             background: isRejected ? '#dc2626' : undefined,
-                            color: isRejected ? '#fff' : undefined,
+                            display: 'inline-flex',
+                            alignItems: 'center',
+                            gap: 6,
+                          }}
+                          onClick={() => setCameraDoc({ docFieldKey, title: doc.name || doc.type, facing: /photo/i.test(docFieldKey) && !/aadhaar|pan|sign|joint/i.test(docFieldKey) ? 'user' : 'environment' })}
+                          disabled={reuploadBusy}
+                        >
+                          📸 {reuploadBusy ? 'Uploading...' : 'Live Camera'}
+                        </button>
+
+                        {/* Upload / Re-Upload File Fallback Button */}
+                        <button
+                          type="button"
+                          className="emp-btn-secondary"
+                          style={{
+                            padding: '6px 12px',
+                            fontSize: '0.78rem',
                             display: 'inline-flex',
                             alignItems: 'center',
                             gap: 6,
@@ -744,10 +765,10 @@ export default function EmployeeMemberKyc() {
                           {reuploadBusy
                             ? 'Uploading...'
                             : isRejected
-                            ? 'Re-Upload Document'
+                            ? 'Re-Upload File'
                             : isMissing
-                            ? 'Upload Missing Doc'
-                            : 'Update / Replace Doc'}
+                            ? 'Upload File'
+                            : 'Choose File'}
                         </button>
                       </div>
                       )}
@@ -940,6 +961,16 @@ export default function EmployeeMemberKyc() {
           }}
         />
       )}
+
+      <EmpLiveCameraModal
+        open={Boolean(cameraDoc)}
+        title={cameraDoc?.title || 'Capture KYC Document'}
+        defaultFacing={cameraDoc?.facing || 'environment'}
+        onCapture={(b64) => {
+          if (cameraDoc) handleReupload(cameraDoc.docFieldKey, b64);
+        }}
+        onClose={() => setCameraDoc(null)}
+      />
     </div>
   );
 }

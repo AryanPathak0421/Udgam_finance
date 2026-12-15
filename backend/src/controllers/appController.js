@@ -663,22 +663,12 @@ export async function approveEmi(req, res) {
     member: c.member,
   };
 
-  // An EMI already made for this collection (a repeated approval) is reused, but never the EMI of ANOTHER collection: the same member paying
-  // the same amount on the next day is a new EMI, not a repeat (it would otherwise stay "due" in the Loan Ledger and Loan Settlement).
+  // An EMI already made with this exact receiptNo (a repeated approval) is reused; never match an unrelated receipt by amount/date.
   const takenByOther = async (e) => Boolean(e && await AppEmiCollection.exists({ _id: { $ne: c._id }, status: 'approved', receiptNo: e.receiptNo }));
   let doc;
   if (c.receiptNo) {
     const existing = await EmiPayment.findOne({ receiptNo: c.receiptNo });
     if (existing && !(await takenByOther(existing))) doc = existing;
-  }
-  if (!doc && p) {
-    const matching = await EmiPayment.findOne({
-      loanPayment: p._id,
-      memberCode: line.code,
-      amountPaise: c.amountPaise,
-      createdAt: { $gte: new Date(c.createdAt.getTime() - 86400000), $lte: new Date(c.createdAt.getTime() + 86400000) },
-    });
-    if (matching && !(await takenByOther(matching))) doc = matching;
   }
 
   if (!doc && p) {
@@ -763,7 +753,7 @@ export async function approveEmi(req, res) {
     }
   }
 
-  // Final fallback if loan document p wasn't found in database
+  // Final fallback if loan document p wasn't found initially
   if (!doc) {
     const receiptNo = await generateCode('emiReceipt').catch(() => `REC${Date.now().toString().slice(-8)}`);
     const validMemberId = mongoose.isValidObjectId(c.member) ? c.member : undefined;
@@ -771,8 +761,27 @@ export async function approveEmi(req, res) {
     const validBranchId = mongoose.isValidObjectId(c.branch) ? c.branch : undefined;
 
     if (validLoanPaymentId && validBranchId) {
+      const lp = p || await LoanPayment.findById(validLoanPaymentId).catch(() => null);
+      const allocated = [];
+      if (lp) {
+        const lpLine = lp.lines?.find((l) => l.code?.toUpperCase() === c.memberCode?.toUpperCase()) || lp.lines?.[0];
+        if (lpLine) {
+          try {
+            const st = await borrowerState(lp, lpLine, dayOnly(c.collectedOn || new Date()));
+            let rest = c.amountPaise;
+            for (const row of st.left) {
+              if (rest <= 0) break;
+              const take = Math.min(row.remainingPaise, rest);
+              allocated.push({ no: row.no, dueDate: new Date(row.dueDate), amountPaise: take });
+              rest -= take;
+            }
+          } catch { /* ignore */ }
+        }
+      }
       doc = await EmiPayment.create({
         receiptNo,
+        installments: allocated.map((i) => i.no),
+        items: allocated,
         loanPayment: validLoanPaymentId,
         loanId: c.loanId || 'N/A',
         formId: c.loanId || 'N/A',

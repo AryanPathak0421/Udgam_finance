@@ -147,17 +147,48 @@ function dueSummary(p, line, received, asOf) {
 }
 
 // What each installment of a borrower has received so far (cancelled receipts do not count).
-function receivedMap(pays) {
+// If a paid receipt has no per-installment `items` (legacy/fallback record), allocate its `amountPaise` FIFO across unpaid installments.
+function receivedMap(pays, p = null, line = null) {
   const map = new Map();
-  pays.forEach((x) => (x.items || []).forEach((i) => {
-    const cur = map.get(i.no) || { paid: 0, receipts: [], lastPaidOn: null, type: '' };
-    cur.paid += i.amountPaise;
-    if (!cur.receipts.includes(x.receiptNo)) cur.receipts.push(x.receiptNo);
-    const when = iso(x.paidOn);
-    if (!cur.lastPaidOn || when > cur.lastPaidOn) cur.lastPaidOn = when;
-    cur.type = x.type;
-    map.set(i.no, cur);
-  }));
+  const unallocated = [];
+  pays.forEach((x) => {
+    const items = x.items || [];
+    if (!items.length && (x.amountPaise || 0) > 0) {
+      unallocated.push(x);
+      return;
+    }
+    items.forEach((i) => {
+      const cur = map.get(i.no) || { paid: 0, receipts: [], lastPaidOn: null, type: '' };
+      cur.paid += i.amountPaise;
+      if (!cur.receipts.includes(x.receiptNo)) cur.receipts.push(x.receiptNo);
+      const when = iso(x.paidOn);
+      if (!cur.lastPaidOn || when > cur.lastPaidOn) cur.lastPaidOn = when;
+      cur.type = x.type;
+      map.set(i.no, cur);
+    });
+  });
+  if (unallocated.length && p?.schedule?.length) {
+    const extra = line?.extraEmiPaise || 0;
+    const sorted = [...unallocated].sort((a, b) => new Date(a.paidOn || 0) - new Date(b.paidOn || 0));
+    for (const x of sorted) {
+      let rest = x.amountPaise || 0;
+      const when = iso(x.paidOn);
+      for (const s of p.schedule) {
+        if (rest <= 0) break;
+        const cap = s.installmentPaise + extra;
+        const cur = map.get(s.no) || { paid: 0, receipts: [], lastPaidOn: null, type: '' };
+        const room = Math.max(0, cap - cur.paid);
+        if (!room) continue;
+        const take = Math.min(room, rest);
+        cur.paid += take;
+        if (x.receiptNo && !cur.receipts.includes(x.receiptNo)) cur.receipts.push(x.receiptNo);
+        if (!cur.lastPaidOn || when > cur.lastPaidOn) cur.lastPaidOn = when;
+        cur.type = x.type || cur.type;
+        map.set(s.no, cur);
+        rest -= take;
+      }
+    }
+  }
   return map;
 }
 
@@ -170,10 +201,10 @@ function applySettled(st, settled) {
 
 export async function borrowerState(p, line, asOf) {
   const [pays, settled] = await Promise.all([
-    EmiPayment.find({ loanPayment: p._id, memberCode: line.code, status: 'paid' }).select('items receiptNo paidOn type'),
+    EmiPayment.find({ loanPayment: p._id, memberCode: line.code, status: 'paid' }).select('items amountPaise receiptNo paidOn type'),
     LoanSettlement.findOne({ loanPayment: p._id, memberCode: line.code, status: 'active' }).select('kind receiptNo settledOn'),
   ]);
-  return applySettled(stateFrom(p, line, receivedMap(pays), asOf), settled ? { kind: settled.kind, receiptNo: settled.receiptNo, on: iso(settled.settledOn) } : null);
+  return applySettled(stateFrom(p, line, receivedMap(pays, p, line), asOf), settled ? { kind: settled.kind, receiptNo: settled.receiptNo, on: iso(settled.settledOn) } : null);
 }
 
 export { stateFrom, dueSummary, receivedMap, loadLoan, startOfToday };

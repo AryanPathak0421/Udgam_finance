@@ -3,6 +3,7 @@ import { useSearchParams } from 'react-router-dom';
 import { api } from '../../../api/client.js';
 import { useEmployeeApp } from '../EmployeeAppContext.jsx';
 import Icon from '../../../components/Icon.jsx';
+import EmpLiveCameraModal from '../components/EmpLiveCameraModal.jsx';
 
 const RELATIONS = ['Spouse', 'Husband', 'Wife', 'Father', 'Mother', 'Son', 'Daughter', 'Brother', 'Sister', 'Uncle', 'Aunt', 'Other'];
 
@@ -101,6 +102,7 @@ export default function EmployeeGuarantorNominee() {
   const nSigRef = useRef(null);
   const nAadhaarFrontRef = useRef(null);
   const nAadhaarBackRef = useRef(null);
+  const [cameraTarget, setCameraTarget] = useState(null);
 
   const handleSearch = async (codeToSearch) => {
     const q = (codeToSearch || query).trim();
@@ -636,25 +638,25 @@ export default function EmployeeGuarantorNominee() {
                     </div>
                     <div style={{ display: 'grid', gridTemplateColumns: 'repeat(3, 1fr)', gap: 8, marginBottom: 10 }}>
                       <div style={{ textAlign: 'center' }}>
-                        <input type="file" accept="image/*" ref={gPhotoRef} style={{ display: 'none' }} onChange={(e) => handleFileUpload(e, setGPhoto)} />
-                        <div onClick={() => gPhotoRef.current?.click()} style={{ border: `1px ${gPhoto ? 'solid #10b981' : 'dashed #ef4444'}`, borderRadius: 8, padding: 8, cursor: 'pointer', background: '#f8fafc' }}>
-                          {gPhoto ? <img src={gPhoto} alt="Photo" style={{ width: '100%', height: 60, objectFit: 'cover', borderRadius: 4 }} /> : <div style={{ fontSize: '0.68rem', color: '#b91c1c', padding: '14px 0', fontWeight: 600 }}>📷 Photo (M) *</div>}
+                        <input type="file" accept="image/*" capture="user" ref={gPhotoRef} style={{ display: 'none' }} onChange={(e) => handleFileUpload(e, setGPhoto)} />
+                        <div onClick={() => setCameraTarget({ title: 'Guarantor Live Photo', defaultFacing: 'user', setter: setGPhoto })} style={{ border: `1px ${gPhoto ? 'solid #10b981' : 'dashed #ef4444'}`, borderRadius: 8, padding: 8, cursor: 'pointer', background: '#f8fafc' }}>
+                          {gPhoto ? <img src={gPhoto} alt="Photo" style={{ width: '100%', height: 60, objectFit: 'cover', borderRadius: 4 }} /> : <div style={{ fontSize: '0.68rem', color: '#b91c1c', padding: '14px 0', fontWeight: 600 }}>📸 Photo (M) *</div>}
                         </div>
                         <div style={{ fontSize: '0.68rem', marginTop: 2, fontWeight: 700, color: gPhoto ? '#15803d' : '#b91c1c' }}>Photo (M) *</div>
                       </div>
 
                       <div style={{ textAlign: 'center' }}>
-                        <input type="file" accept="image/*" ref={gSigRef} style={{ display: 'none' }} onChange={(e) => handleFileUpload(e, setGSignature)} />
-                        <div onClick={() => gSigRef.current?.click()} style={{ border: `1px ${gSignature ? 'solid #10b981' : 'dashed #ef4444'}`, borderRadius: 8, padding: 8, cursor: 'pointer', background: '#f8fafc' }}>
-                          {gSignature ? <img src={gSignature} alt="Signature" style={{ width: '100%', height: 60, objectFit: 'contain', borderRadius: 4 }} /> : <div style={{ fontSize: '0.68rem', color: '#b91c1c', padding: '14px 0', fontWeight: 600 }}>✍️ Sign (M) *</div>}
+                        <input type="file" accept="image/*" capture="environment" ref={gSigRef} style={{ display: 'none' }} onChange={(e) => handleFileUpload(e, setGSignature)} />
+                        <div onClick={() => setCameraTarget({ title: 'Guarantor Signature', defaultFacing: 'environment', setter: setGSignature })} style={{ border: `1px ${gSignature ? 'solid #10b981' : 'dashed #ef4444'}`, borderRadius: 8, padding: 8, cursor: 'pointer', background: '#f8fafc' }}>
+                          {gSignature ? <img src={gSignature} alt="Signature" style={{ width: '100%', height: 60, objectFit: 'contain', borderRadius: 4 }} /> : <div style={{ fontSize: '0.68rem', color: '#b91c1c', padding: '14px 0', fontWeight: 600 }}>📸 Sign (M) *</div>}
                         </div>
                         <div style={{ fontSize: '0.68rem', marginTop: 2, fontWeight: 700, color: gSignature ? '#15803d' : '#b91c1c' }}>Sign (M) *</div>
                       </div>
 
                       <div style={{ textAlign: 'center' }}>
-                        <input type="file" accept="image/*" ref={gAadhaarFrontRef} style={{ display: 'none' }} onChange={(e) => handleFileUpload(e, setGAadhaarPhoto)} />
-                        <div onClick={() => gAadhaarFrontRef.current?.click()} style={{ border: `1px ${gAadhaarPhoto ? 'solid #10b981' : 'dashed #ef4444'}`, borderRadius: 8, padding: 8, cursor: 'pointer', background: '#f8fafc' }}>
-                          {gAadhaarPhoto ? <img src={gAadhaarPhoto} alt="Aadhaar Front" style={{ width: '100%', height: 60, objectFit: 'cover', borderRadius: 4 }} /> : <div style={{ fontSize: '0.68rem', color: '#b91c1c', padding: '14px 0', fontWeight: 600 }}>🪪 Aadhaar Front (M) *</div>}
+                        <input type="file" accept="image/*" capture="environment" ref={gAadhaarFrontRef} style={{ display: 'none' }} onChange={(e) => handleFileUpload(e, setGAadhaarPhoto)} />
+                        <div onClick={() => setCameraTarget({ title: 'Guarantor Aadhaar Front', defaultFacing: 'environment', setter: setGAadhaarPhoto })} style={{ border: `1px ${gAadhaarPhoto ? 'solid #10b981' : 'dashed #ef4444'}`, borderRadius: 8, padding: 8, cursor: 'pointer', background: '#f8fafc' }}>
+                          {gAadhaarPhoto ? <img src={gAadhaarPhoto} alt="Aadhaar Front" style={{ width: '100%', height: 60, objectFit: 'cover', borderRadius: 4 }} /> : <div style={{ fontSize: '0.68rem', color: '#b91c1c', padding: '14px 0', fontWeight: 600 }}>📸 Aadhaar Front (M) *</div>}
                         </div>
                         <div style={{ fontSize: '0.68rem', marginTop: 2, fontWeight: 700, color: gAadhaarPhoto ? '#15803d' : '#b91c1c' }}>Aadhaar Front (M) *</div>
                       </div>
@@ -662,25 +664,25 @@ export default function EmployeeGuarantorNominee() {
 
                     <div style={{ display: 'grid', gridTemplateColumns: 'repeat(3, 1fr)', gap: 8, marginBottom: 10 }}>
                       <div style={{ textAlign: 'center' }}>
-                        <input type="file" accept="image/*" ref={gAadhaarBackRef} style={{ display: 'none' }} onChange={(e) => handleFileUpload(e, setGAadhaarBackPhoto)} />
-                        <div onClick={() => gAadhaarBackRef.current?.click()} style={{ border: `1px ${gAadhaarBackPhoto ? 'solid #10b981' : 'dashed #ef4444'}`, borderRadius: 8, padding: 8, cursor: 'pointer', background: '#f8fafc' }}>
-                          {gAadhaarBackPhoto ? <img src={gAadhaarBackPhoto} alt="Aadhaar Back" style={{ width: '100%', height: 60, objectFit: 'cover', borderRadius: 4 }} /> : <div style={{ fontSize: '0.68rem', color: '#b91c1c', padding: '14px 0', fontWeight: 600 }}>🪪 Aadhaar Back (M) *</div>}
+                        <input type="file" accept="image/*" capture="environment" ref={gAadhaarBackRef} style={{ display: 'none' }} onChange={(e) => handleFileUpload(e, setGAadhaarBackPhoto)} />
+                        <div onClick={() => setCameraTarget({ title: 'Guarantor Aadhaar Back', defaultFacing: 'environment', setter: setGAadhaarBackPhoto })} style={{ border: `1px ${gAadhaarBackPhoto ? 'solid #10b981' : 'dashed #ef4444'}`, borderRadius: 8, padding: 8, cursor: 'pointer', background: '#f8fafc' }}>
+                          {gAadhaarBackPhoto ? <img src={gAadhaarBackPhoto} alt="Aadhaar Back" style={{ width: '100%', height: 60, objectFit: 'cover', borderRadius: 4 }} /> : <div style={{ fontSize: '0.68rem', color: '#b91c1c', padding: '14px 0', fontWeight: 600 }}>📸 Aadhaar Back (M) *</div>}
                         </div>
                         <div style={{ fontSize: '0.68rem', marginTop: 2, fontWeight: 700, color: gAadhaarBackPhoto ? '#15803d' : '#b91c1c' }}>Aadhaar Back (M) *</div>
                       </div>
 
                       <div style={{ textAlign: 'center' }}>
-                        <input type="file" accept="image/*" ref={gPanRef} style={{ display: 'none' }} onChange={(e) => handleFileUpload(e, setGPanPhoto)} />
-                        <div onClick={() => gPanRef.current?.click()} style={{ border: '1px dashed var(--emp-border)', borderRadius: 8, padding: 8, cursor: 'pointer', background: '#f8fafc' }}>
-                          {gPanPhoto ? <img src={gPanPhoto} alt="PAN Photo" style={{ width: '100%', height: 60, objectFit: 'cover', borderRadius: 4 }} /> : <div style={{ fontSize: '0.68rem', color: '#64748b', padding: '14px 0' }}>💳 PAN (O)</div>}
+                        <input type="file" accept="image/*" capture="environment" ref={gPanRef} style={{ display: 'none' }} onChange={(e) => handleFileUpload(e, setGPanPhoto)} />
+                        <div onClick={() => setCameraTarget({ title: 'Guarantor PAN Card', defaultFacing: 'environment', setter: setGPanPhoto })} style={{ border: '1px dashed var(--emp-border)', borderRadius: 8, padding: 8, cursor: 'pointer', background: '#f8fafc' }}>
+                          {gPanPhoto ? <img src={gPanPhoto} alt="PAN Photo" style={{ width: '100%', height: 60, objectFit: 'cover', borderRadius: 4 }} /> : <div style={{ fontSize: '0.68rem', color: '#64748b', padding: '14px 0' }}>📸 PAN (O)</div>}
                         </div>
                         <div style={{ fontSize: '0.68rem', marginTop: 2, fontWeight: 600, color: '#64748b' }}>PAN (O)</div>
                       </div>
 
                       <div style={{ textAlign: 'center' }}>
-                        <input type="file" accept="image/*" ref={gJointRef} style={{ display: 'none' }} onChange={(e) => handleFileUpload(e, setGJointPhoto)} />
-                        <div onClick={() => gJointRef.current?.click()} style={{ border: `1px ${gJointPhoto ? 'solid #10b981' : 'dashed #ef4444'}`, borderRadius: 8, padding: 8, cursor: 'pointer', background: '#f8fafc' }}>
-                          {gJointPhoto ? <img src={gJointPhoto} alt="Joint Photo" style={{ width: '100%', height: 60, objectFit: 'cover', borderRadius: 4 }} /> : <div style={{ fontSize: '0.68rem', color: '#b91c1c', padding: '14px 0', fontWeight: 600 }}>👥 Joint Photo (M) *</div>}
+                        <input type="file" accept="image/*" capture="environment" ref={gJointRef} style={{ display: 'none' }} onChange={(e) => handleFileUpload(e, setGJointPhoto)} />
+                        <div onClick={() => setCameraTarget({ title: 'Guarantor + Member Joint Photo', defaultFacing: 'environment', setter: setGJointPhoto })} style={{ border: `1px ${gJointPhoto ? 'solid #10b981' : 'dashed #ef4444'}`, borderRadius: 8, padding: 8, cursor: 'pointer', background: '#f8fafc' }}>
+                          {gJointPhoto ? <img src={gJointPhoto} alt="Joint Photo" style={{ width: '100%', height: 60, objectFit: 'cover', borderRadius: 4 }} /> : <div style={{ fontSize: '0.68rem', color: '#b91c1c', padding: '14px 0', fontWeight: 600 }}>📸 Joint Photo (M) *</div>}
                         </div>
                         <div style={{ fontSize: '0.68rem', marginTop: 2, fontWeight: 700, color: gJointPhoto ? '#15803d' : '#b91c1c' }}>Joint Photo (M) *</div>
                       </div>
@@ -900,25 +902,25 @@ export default function EmployeeGuarantorNominee() {
                       <div style={{ fontSize: '0.8rem', fontWeight: 700, marginBottom: 8 }}>Nominee Photos (Mandatory):</div>
                       <div style={{ display: 'grid', gridTemplateColumns: 'repeat(3, 1fr)', gap: 8, marginBottom: 10 }}>
                         <div style={{ textAlign: 'center' }}>
-                          <input type="file" accept="image/*" ref={nPhotoRef} style={{ display: 'none' }} onChange={(e) => handleFileUpload(e, setNPhoto)} />
-                          <div onClick={() => nPhotoRef.current?.click()} style={{ border: '1px dashed var(--emp-border)', borderRadius: 8, padding: 8, cursor: 'pointer', background: '#f8fafc' }}>
-                            {nPhoto ? <img src={nPhoto} alt="Photo" style={{ width: '100%', height: 60, objectFit: 'cover', borderRadius: 4 }} /> : <div style={{ fontSize: '0.68rem', color: '#64748b', padding: '14px 0' }}>📷 Photo</div>}
+                          <input type="file" accept="image/*" capture="user" ref={nPhotoRef} style={{ display: 'none' }} onChange={(e) => handleFileUpload(e, setNPhoto)} />
+                          <div onClick={() => setCameraTarget({ title: 'Nominee Live Photo', defaultFacing: 'user', setter: setNPhoto })} style={{ border: '1px dashed var(--emp-border)', borderRadius: 8, padding: 8, cursor: 'pointer', background: '#f8fafc' }}>
+                            {nPhoto ? <img src={nPhoto} alt="Photo" style={{ width: '100%', height: 60, objectFit: 'cover', borderRadius: 4 }} /> : <div style={{ fontSize: '0.68rem', color: '#64748b', padding: '14px 0' }}>📸 Photo</div>}
                           </div>
                           <div style={{ fontSize: '0.68rem', marginTop: 2, fontWeight: 600 }}>Photo</div>
                         </div>
 
                         <div style={{ textAlign: 'center' }}>
-                          <input type="file" accept="image/*" ref={nSigRef} style={{ display: 'none' }} onChange={(e) => handleFileUpload(e, setNSignature)} />
-                          <div onClick={() => nSigRef.current?.click()} style={{ border: '1px dashed var(--emp-border)', borderRadius: 8, padding: 8, cursor: 'pointer', background: '#f8fafc' }}>
-                            {nSignature ? <img src={nSignature} alt="Signature" style={{ width: '100%', height: 60, objectFit: 'contain', borderRadius: 4 }} /> : <div style={{ fontSize: '0.68rem', color: '#64748b', padding: '14px 0' }}>✍️ Sign</div>}
+                          <input type="file" accept="image/*" capture="environment" ref={nSigRef} style={{ display: 'none' }} onChange={(e) => handleFileUpload(e, setNSignature)} />
+                          <div onClick={() => setCameraTarget({ title: 'Nominee Signature', defaultFacing: 'environment', setter: setNSignature })} style={{ border: '1px dashed var(--emp-border)', borderRadius: 8, padding: 8, cursor: 'pointer', background: '#f8fafc' }}>
+                            {nSignature ? <img src={nSignature} alt="Signature" style={{ width: '100%', height: 60, objectFit: 'contain', borderRadius: 4 }} /> : <div style={{ fontSize: '0.68rem', color: '#64748b', padding: '14px 0' }}>📸 Sign</div>}
                           </div>
                           <div style={{ fontSize: '0.68rem', marginTop: 2, fontWeight: 600 }}>Signature</div>
                         </div>
 
                         <div style={{ textAlign: 'center' }}>
-                          <input type="file" accept="image/*" ref={nAadhaarFrontRef} style={{ display: 'none' }} onChange={(e) => handleFileUpload(e, setNAadhaarPhoto)} />
-                          <div onClick={() => nAadhaarFrontRef.current?.click()} style={{ border: '1px dashed var(--emp-border)', borderRadius: 8, padding: 8, cursor: 'pointer', background: '#f8fafc' }}>
-                            {nAadhaarPhoto ? <img src={nAadhaarPhoto} alt="Aadhaar Front" style={{ width: '100%', height: 60, objectFit: 'cover', borderRadius: 4 }} /> : <div style={{ fontSize: '0.68rem', color: '#64748b', padding: '14px 0' }}>🪪 Aadhaar Front</div>}
+                          <input type="file" accept="image/*" capture="environment" ref={nAadhaarFrontRef} style={{ display: 'none' }} onChange={(e) => handleFileUpload(e, setNAadhaarPhoto)} />
+                          <div onClick={() => setCameraTarget({ title: 'Nominee Aadhaar Front', defaultFacing: 'environment', setter: setNAadhaarPhoto })} style={{ border: '1px dashed var(--emp-border)', borderRadius: 8, padding: 8, cursor: 'pointer', background: '#f8fafc' }}>
+                            {nAadhaarPhoto ? <img src={nAadhaarPhoto} alt="Aadhaar Front" style={{ width: '100%', height: 60, objectFit: 'cover', borderRadius: 4 }} /> : <div style={{ fontSize: '0.68rem', color: '#64748b', padding: '14px 0' }}>📸 Aadhaar Front</div>}
                           </div>
                           <div style={{ fontSize: '0.68rem', marginTop: 2, fontWeight: 600 }}>Aadhaar Front</div>
                         </div>
@@ -987,6 +989,16 @@ export default function EmployeeGuarantorNominee() {
           )}
         </>
       )}
+
+      <EmpLiveCameraModal
+        open={Boolean(cameraTarget)}
+        title={cameraTarget?.title || 'Capture Photo'}
+        defaultFacing={cameraTarget?.defaultFacing || 'environment'}
+        maxSide={900}
+        quality={0.75}
+        onCapture={(b64) => cameraTarget?.setter?.(b64)}
+        onClose={() => setCameraTarget(null)}
+      />
     </div>
   );
 }
