@@ -7,7 +7,7 @@ const phoneUpdateRequestSchema = new mongoose.Schema(
     memberName: { type: String, required: true, trim: true },
     branch: { type: mongoose.Schema.Types.ObjectId, ref: 'Branch', required: true },
     targetType: { type: String, enum: ['member', 'guarantor'], required: true },
-    oldNumber: { type: String, required: true, trim: true },
+    oldNumber: { type: String, default: '', trim: true },
     newNumber: { type: String, required: true, trim: true },
     reason: { type: String, trim: true, default: '' },
     otpVerified: { type: Boolean, default: false },

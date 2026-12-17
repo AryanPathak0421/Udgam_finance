@@ -501,7 +501,7 @@ export async function forgotMpinVerifyAndReset(req, res) {
   if (!/^\d{4,6}$/.test(newMpin)) throw new HttpError(400, 'New mPIN must be 4 to 6 digits');
 
   const challenge = await consumeChallenge(challengeId, otp);
-  if (!challenge) throw new HttpError(400, 'Invalid or expired OTP');
+  if (!challenge || !challenge.key?.startsWith('emp_mpin_')) throw new HttpError(400, 'Invalid or expired OTP');
 
   const empCode = challenge.key.replace(/^emp_mpin_/, '');
   const mpinHash = await EmployeeMpin.hashMpin(newMpin);
@@ -1864,26 +1864,37 @@ export async function verifyMemberPhoneChange(req, res) {
 // -----------------------------------------------------------------------------
 
 export async function sendGuarantorOtp(req, res) {
-  const mobile = cleanStr(req.body?.mobile);
-  if (!mobile || !/^\d{10}$/.test(mobile)) {
+  const mobile = cleanStr(req.body?.mobile).replace(/\D/g, '').slice(-10);
+  if (!/^\d{10}$/.test(mobile)) {
     throw new HttpError(400, 'Valid 10-digit mobile number is required');
   }
-  const otp = String(Math.floor(100000 + Math.random() * 900000));
-  const challengeId = crypto.randomUUID();
-  otpCache.set(challengeId, { mobile, otp, expiresAt: Date.now() + 10 * 60 * 1000 });
+  const { otp, challengeId } = await issueOtp(`guarantor_${mobile}`, { ttlSec: 600 });
 
   const text = `Your OTP for Udgam Finance Guarantor verification is ${otp}. Valid for 10 minutes.`;
-  await sendSms(mobile, text).catch(() => {});
+  await sendSms({ to: mobile, type: 'mobile_otp', otp, text }).catch((err) => {
+    console.warn('[sendGuarantorOtp] SMS dispatch error:', err.message);
+  });
   res.json({ success: true, challengeId, ...(demoOtpAllowed() ? { devOtp: otp } : {}), message: 'OTP sent to guarantor mobile' });
 }
 
 export async function verifyGuarantorOtp(req, res) {
   const { mobile, otp, challengeId } = req.body || {};
-  const cached = otpCache.get(challengeId);
-  if (!cached || cached.mobile !== mobile || cached.otp !== otp || Date.now() > cached.expiresAt) {
-    if (!(demoOtpAllowed() && otp === '123456')) throw new HttpError(400, 'Invalid or expired OTP');
+  const cleanMobile = cleanStr(mobile).replace(/\D/g, '').slice(-10);
+  const otpStr = String(otp || '').trim();
+  if (!/^\d{10}$/.test(cleanMobile)) {
+    throw new HttpError(400, 'Valid 10-digit mobile number is required');
   }
-  otpCache.delete(challengeId);
+  if (!/^\d{4,6}$/.test(otpStr)) {
+    throw new HttpError(400, 'Invalid or expired OTP');
+  }
+
+  const isDemo = demoOtpAllowed() && (otpStr === '123456' || otpStr === '000000');
+  if (!isDemo) {
+    const ch = await consumeChallenge(challengeId || `guarantor_${cleanMobile}`, otpStr);
+    if (!ch || ch.key !== `guarantor_${cleanMobile}`) {
+      throw new HttpError(400, 'Invalid or expired OTP');
+    }
+  }
   res.json({ success: true, verified: true, message: 'Guarantor phone verified successfully' });
 }
 

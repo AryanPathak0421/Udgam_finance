@@ -100,7 +100,7 @@ const blockSchema = new mongoose.Schema(
 const phoneHistorySchema = new mongoose.Schema(
   {
     targetType: { type: String, enum: ['member', 'guarantor'], required: true },
-    oldNumber: { type: String, required: true },
+    oldNumber: { type: String, default: '' },
     newNumber: { type: String, required: true },
     reason: { type: String, default: '' },
     requestedByCode: { type: String, default: '' },

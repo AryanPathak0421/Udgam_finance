@@ -346,7 +346,7 @@ export async function forgotMpinSendOtp(req, res) {
     throw new HttpError(403, 'Access denied: You are registered as field staff, not a Supervisor.');
   }
 
-  const challenge = await issueOtp('supervisor_mpin_reset', emp.mobile);
+  const challenge = await issueOtp(`supervisor_mpin_reset_${emp.mobile}`, { ttlSec: 300 });
   let smsSent = false;
   try {
     await sendSms({ to: emp.mobile, type: 'password', name: emp.name, otp: challenge.otp, text: `Your Udgam Supervisor mPIN reset OTP is ${challenge.otp}. Valid for 5 minutes.` });
@@ -357,6 +357,7 @@ export async function forgotMpinSendOtp(req, res) {
 
   res.json({
     status: 'ok',
+    challengeId: challenge.challengeId,
     message: smsSent ? 'OTP sent to your registered mobile number' : `OTP generated (Dev: ${challenge.otp})`,
     mobileMasked: emp.mobile.replace(/(\d{2})\d{6}(\d{2})/, '$1******$2'),
   });
@@ -372,8 +373,9 @@ export async function forgotMpinVerifyAndReset(req, res) {
   const emp = await findSupervisor(id);
   if (!emp || !emp.mobile) throw new HttpError(404, 'Supervisor not found');
 
-  const valid = await takeVerified('supervisor_mpin_reset', emp.mobile, otp);
-  if (!valid) throw new HttpError(400, 'Invalid or expired OTP');
+  const key = `supervisor_mpin_reset_${emp.mobile}`;
+  const valid = await consumeChallenge(cleanStr(req.body?.challengeId) || key, otp);
+  if (!valid || valid.key !== key) throw new HttpError(400, 'Invalid or expired OTP');
 
   const mpinHash = await EmployeeMpin.hashMpin(newMpin);
   await EmployeeMpin.findOneAndUpdate(

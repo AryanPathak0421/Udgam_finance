@@ -59,6 +59,7 @@ export default function SupervisorNewMember() {
 
   // OTP State
   const [otp, setOtp] = useState('');
+  const [otpChallengeId, setOtpChallengeId] = useState('');
   const [otpSent, setOtpSent] = useState(false);
   const [devOtp, setDevOtp] = useState('');
   const [mobileVerified, setMobileVerified] = useState(false);
@@ -169,6 +170,7 @@ export default function SupervisorNewMember() {
     setError('');
     try {
       const res = await api.supervisorApp.sendMemberOtp(form.mobile);
+      setOtpChallengeId(res.challengeId || '');
       setOtpSent(true);
       setDevOtp(res.devOtp || '');
       setSuccess(res.message || 'OTP sent successfully to member mobile');
@@ -188,8 +190,8 @@ export default function SupervisorNewMember() {
     setBusy(true);
     setError('');
     try {
-      const res = await api.supervisorApp.verifyMemberOtp({ mobile: form.mobile, otp });
-      setVerifiedToken(res.token || 'verified');
+      const res = await api.supervisorApp.verifyMemberOtp({ mobile: form.mobile, otp, challengeId: otpChallengeId });
+      setVerifiedToken(res.verifiedToken || res.token || 'verified');
       setMobileVerified(true);
       setSuccess('✓ Mobile verified successfully!');
     } catch (err) {
