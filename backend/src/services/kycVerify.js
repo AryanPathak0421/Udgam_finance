@@ -8,7 +8,7 @@
  * To switch on: set KYC_PROVIDER and the provider's credentials, then implement the matching
  * branch in verifyPan / verifyBankAccount below. No provider code is guessed here.
  */
-import { isCgpayConfigured, verifyPanWithCgpay } from './cgpayService.js';
+import { isCgpayConfigured, verifyPanWithCgpay, verifyBankPennylessWithCgpay } from './cgpayService.js';
 
 export const kycProviderConfigured = () => Boolean(process.env.KYC_PROVIDER) || isCgpayConfigured();
 
@@ -32,9 +32,12 @@ export async function verifyPan(pan, name) {
   try {
     const res = await verifyPanWithCgpay(pan);
     if (res?.success || res?.status === 'VERIFIED') {
+      const holder = res?.data?.fullName || res?.data?.name || '';
       return {
         status: 'verified',
-        holderName: res?.data?.name || '',
+        fullName: holder,
+        holderName: holder,
+        name: holder,
         data: res?.data,
       };
     }
@@ -46,8 +49,25 @@ export async function verifyPan(pan, name) {
 }
 
 
-/** Returns { status: 'verified' | 'mismatch' | 'unavailable', holderName? }. */
-export async function verifyBankAccount() {
-  if (!kycProviderConfigured()) return { status: 'unavailable' };
-  return { status: 'unavailable' };
+/** Returns { status: 'verified' | 'mismatch' | 'unavailable', holderName?, bankName?, bankBranch?, data? }. */
+export async function verifyBankAccount(accountNumber, ifsc) {
+  if (!kycProviderConfigured() || !accountNumber || !ifsc) return { status: 'unavailable' };
+  try {
+    const res = await verifyBankPennylessWithCgpay(accountNumber, ifsc);
+    if (res?.isValid) {
+      const holder = res?.data?.accountHolderName || res?.data?.account_holder_name || '';
+      return {
+        status: 'verified',
+        accountHolderName: holder,
+        holderName: holder,
+        bankName: res?.data?.bankName || '',
+        bankBranch: res?.data?.bankBranch || '',
+        data: res?.data,
+      };
+    }
+    return { status: 'mismatch', message: res?.message || 'Bank account could not be verified' };
+  } catch (err) {
+    console.error('verifyBankAccount error:', err.message);
+    return { status: 'unavailable', message: err.message };
+  }
 }

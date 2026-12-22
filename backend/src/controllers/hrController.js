@@ -39,8 +39,8 @@ const MOBILE_RE = /^[6-9]\d{9}$/;
 const IFSC_RE = /^[A-Z]{4}0[A-Z0-9]{6}$/;
 const IMAGE_RE = /^data:image\/(png|jpeg);base64,[A-Za-z0-9+/=]+$/;
 const MAX_IMAGE_CHARS = 1_500_000;
-const EMP_IMAGES = ['photo', 'aadhaarCopy', 'aadhaarBackCopy', 'panCopy', 'drivingLicenceCopy', 'voterIdCopy', 'relievingLetter', 'salarySlipCopy'];
-const EMP_IMAGE_LABEL = { photo: 'Photo', aadhaarCopy: 'Aadhaar front copy', aadhaarBackCopy: 'Aadhaar back copy', panCopy: 'PAN copy', drivingLicenceCopy: 'Driving licence copy', voterIdCopy: 'Voter ID copy', relievingLetter: 'Relieving letter', salarySlipCopy: 'Salary slip' };
+const EMP_IMAGES = ['photo', 'aadhaarCopy', 'aadhaarBackCopy', 'panCopy', 'drivingLicenceCopy', 'voterIdCopy', 'vehicleCopy', 'relievingLetter', 'salarySlipCopy'];
+const EMP_IMAGE_LABEL = { photo: 'Photo', aadhaarCopy: 'Aadhaar front copy', aadhaarBackCopy: 'Aadhaar back copy', panCopy: 'PAN copy', drivingLicenceCopy: 'Driving licence copy', voterIdCopy: 'Voter ID copy', vehicleCopy: 'Vehicle RC copy', relievingLetter: 'Relieving letter', salarySlipCopy: 'Salary slip' };
 const MARITAL = ['single', 'married', 'divorced', 'widowed'];
 const yes = (v) => v === true || v === 'yes' || v === 'true';
 
@@ -157,7 +157,14 @@ const presentEmployee = (e, user) => ({
   status: e.status, leftOn: iso(e.leftOn), hasLogin: Boolean(e.user), isBlocked: Boolean(e.isBlocked), blockReason: e.blockReason || '',
   homeTown: e.homeTown || '', homeTownPincode: e.homeTownPincode || '', originalMarksheet: Boolean(e.originalMarksheet), originalMarksheetTypes: e.originalMarksheetTypes || [], originalMarksheetOther: e.originalMarksheetOther || '', fatherName: e.fatherName || '', fatherMobile: showMobile(user, e.fatherMobile) || '', motherName: e.motherName || '', maritalStatus: e.maritalStatus || '',
   pincode: e.pincode || '', state: e.state || '', district: e.district || '', area: e.area || '', pfDeduction: Boolean(e.pfDeduction), esiDeduction: Boolean(e.esiDeduction),
-  aadhaarNo: e.aadhaarNo || '', panNo: e.panNo || '', drivingLicenceNo: e.drivingLicenceNo || '', voterIdNo: e.voterIdNo || '',
+  dob: iso(e.dob),
+  aadhaarNo: e.aadhaarNo || '', panNo: e.panNo || '', drivingLicenceNo: e.drivingLicenceNo || '', voterIdNo: e.voterIdNo || '', vehicleNumber: e.vehicleNumber || '',
+  aadhaarVerified: Boolean(e.aadhaarVerifiedAt), aadhaarVerifiedAt: e.aadhaarVerifiedAt || null, aadhaarVerifiedData: e.aadhaarVerifiedData || null,
+  panVerified: Boolean(e.panVerifiedAt), panVerifiedAt: e.panVerifiedAt || null, panVerifiedData: e.panVerifiedData || null,
+  dlVerified: Boolean(e.dlVerifiedAt), dlVerifiedAt: e.dlVerifiedAt || null, dlVerifiedData: e.dlVerifiedData || null,
+  voterVerified: Boolean(e.voterVerifiedAt), voterVerifiedAt: e.voterVerifiedAt || null, voterVerifiedData: e.voterVerifiedData || null,
+  vehicleVerified: Boolean(e.vehicleVerifiedAt), vehicleVerifiedAt: e.vehicleVerifiedAt || null, vehicleVerifiedData: e.vehicleVerifiedData || null,
+  bankVerified: Boolean(e.bankVerifiedAt), bankVerifiedAt: e.bankVerifiedAt || null, bankVerifiedData: e.bankVerifiedData || null,
   hasExperience: Boolean(e.hasExperience), previousCompany: e.previousCompany || '', previousPost: e.previousPost || '',
   supervisor: e.supervisor?._id ? { id: e.supervisor._id, code: e.supervisor.employeeCode, name: e.supervisor.name } : null,
   supervisedBranches: (e.supervisedBranches || []).map((b) => ({ id: b._id || b, code: b.code || '', name: b.name || '' })),
@@ -807,12 +814,31 @@ async function readEmployee(b) {
   d.pfDeduction = yes(b.pfDeduction);
   d.esiDeduction = yes(b.esiDeduction);
   Object.assign(d, readStatutory(b));
+  if (b.dob !== undefined) {
+    if (!asString(b.dob)) d.dob = undefined;
+    else {
+      d.dob = parseDateOnly(asString(b.dob));
+      if (!d.dob) throw invalid({ dob: 'Enter a valid date of birth' });
+    }
+  }
   d.aadhaarNo = asString(b.aadhaarNo).replace(/\s/g, '');
   if (d.aadhaarNo && !/^\d{12}$/.test(d.aadhaarNo)) throw invalid({ aadhaarNo: 'Aadhaar number must be 12 digits' });
   d.panNo = asString(b.panNo).toUpperCase();
   if (d.panNo && !/^[A-Z]{5}\d{4}[A-Z]$/.test(d.panNo)) throw invalid({ panNo: 'Enter a valid PAN (e.g. ABCDE1234F)' });
   d.drivingLicenceNo = asString(b.drivingLicenceNo).toUpperCase().slice(0, 20);
   d.voterIdNo = asString(b.voterIdNo).toUpperCase().slice(0, 20);
+  d.vehicleNumber = asString(b.vehicleNumber).toUpperCase().replace(/\s/g, '').slice(0, 20);
+  for (const [atKey, dataKey] of [
+    ['aadhaarVerifiedAt', 'aadhaarVerifiedData'],
+    ['panVerifiedAt', 'panVerifiedData'],
+    ['dlVerifiedAt', 'dlVerifiedData'],
+    ['voterVerifiedAt', 'voterVerifiedData'],
+    ['vehicleVerifiedAt', 'vehicleVerifiedData'],
+    ['bankVerifiedAt', 'bankVerifiedData'],
+  ]) {
+    if (b[atKey] !== undefined) d[atKey] = b[atKey] ? new Date(b[atKey]) : undefined;
+    if (b[dataKey] !== undefined) d[dataKey] = b[dataKey] && typeof b[dataKey] === 'object' ? b[dataKey] : undefined;
+  }
   d.hasExperience = yes(b.hasExperience);
   d.previousCompany = d.hasExperience ? asString(b.previousCompany).slice(0, 100) : '';
   d.previousPost = d.hasExperience ? asString(b.previousPost).slice(0, 80) : '';
@@ -886,6 +912,12 @@ export async function updateEmployee(req, res) {
   const data = await readEmployee(req.body || {});
   if ((data.mobile || '') !== (e.mobile || '')) e.mobileVerifiedAt = undefined;
   if ((data.email || '') !== (e.email || '')) e.emailVerifiedAt = undefined;
+  if (data.aadhaarNo !== (e.aadhaarNo || '') && !req.body?.aadhaarVerifiedAt) { e.aadhaarVerifiedAt = undefined; e.aadhaarVerifiedData = undefined; }
+  if (data.panNo !== (e.panNo || '') && !req.body?.panVerifiedAt) { e.panVerifiedAt = undefined; e.panVerifiedData = undefined; }
+  if (data.drivingLicenceNo !== (e.drivingLicenceNo || '') && !req.body?.dlVerifiedAt) { e.dlVerifiedAt = undefined; e.dlVerifiedData = undefined; }
+  if (data.voterIdNo !== (e.voterIdNo || '') && !req.body?.voterVerifiedAt) { e.voterVerifiedAt = undefined; e.voterVerifiedData = undefined; }
+  if (data.vehicleNumber !== (e.vehicleNumber || '') && !req.body?.vehicleVerifiedAt) { e.vehicleVerifiedAt = undefined; e.vehicleVerifiedData = undefined; }
+  if ((data.accountNumber !== (e.accountNumber || '') || data.ifsc !== (e.ifsc || '')) && !req.body?.bankVerifiedAt) { e.bankVerifiedAt = undefined; e.bankVerifiedData = undefined; }
   if (data.supervisor && String(data.supervisor) === String(e._id)) throw invalid({ supervisor: 'An employee cannot be their own supervisor' });
   Object.assign(e, data);
   await applyFormVerification(req, e);

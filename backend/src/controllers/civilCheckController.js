@@ -126,7 +126,14 @@ export async function bureauFetch(req, res) {
   const m = await bureauMember(req);
   const ch = await takeVerified(req.body?.challengeId, req.user, 'civil_check', String(m._id));
   if (!ch) throw new HttpError(422, "Verify the OTP of the member's phone first", { otp: 'Verify the OTP first' });
-  const r = await fetchCivilScore({ pan: m.pan, mobile: m.mobile, name: m.name });
+  const r = await fetchCivilScore({
+    pan: m.pan,
+    mobile: m.mobile,
+    name: m.name,
+    dob: m.dob ? new Date(m.dob).toISOString().slice(0, 10) : undefined,
+    gender: m.gender,
+    fullReport: Boolean(req.body?.fullReport),
+  });
   if (r.status === 'unavailable') throw new HttpError(409, 'The civil check service is not connected on the server yet.');
   if (r.status === 'error') throw new HttpError(424, r.message); // 4xx so that the message reaches the screen
   let employeeCode = req.user.employeeCode;
@@ -134,7 +141,7 @@ export async function bureauFetch(req, res) {
   const today = startOfToday();
   const doc = await CivilCheck.create({
     member: m._id, branch: m.branch._id, score: r.score, reportDate: today, bureau: r.bureau, reportNumber: r.reportNumber || undefined,
-    remark: 'Fetched from the bureau with the PAN number and the OTP of the phone number', employeeCode, feePaise: await civilFeePaise(), createdBy: req.user._id,
+    remark: `Fetched from ${r.bureau || 'bureau'} via CGPey with borrower OTP consent`, employeeCode, feePaise: await civilFeePaise(), createdBy: req.user._id,
   });
   await consumeChallenge(ch);
   await audit(req, { action: 'civilCheck.fetch', entity: 'CivilCheck', entityId: doc._id, after: { member: m.code, score: r.score, bureau: r.bureau } });

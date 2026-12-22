@@ -5,6 +5,7 @@ import Icon from '../../../components/Icon.jsx';
 import { downloadMemberPdf } from '../../../utils/memberPdf.js';
 import { compressImage } from '../../../utils/image.js';
 import EmpLiveCameraModal from '../components/EmpLiveCameraModal.jsx';
+import { BankHolderCard, MemberVerificationSummary, PanHolderBadge, VoterDetailsCard, useCgpayKyc } from '../../../components/CgpayVerifyWidgets.jsx';
 
 const cap = (s) => (s ? s[0].toUpperCase() + s.slice(1) : '');
 const fmtDate = (d) => (d ? new Date(d).toLocaleDateString('en-IN') : '—');
@@ -92,11 +93,13 @@ function PersonCard({ p, title }) {
           ['Relation', p.relation],
           ['Phone', p.mobile ? `${p.mobile}${p.mobileVerified ? ' ✓' : ''}` : ''],
           ['Aadhaar', p.aadhaar],
-          ['PAN', p.pan ? `${p.pan}${p.panVerified ? ' ✓ verified' : ''}` : ''],
+          ['PAN', p.pan ? `${p.pan}${p.panVerified ? ' ✓ verified' : ''}${p.panHolderName ? ` (${p.panHolderName})` : ''}` : ''],
+          ['Voter ID', p.voterId ? `${p.voterId}${p.voterVerified ? ' ✓ verified' : ''}` : ''],
           ['Employee ID', p.employeeCode],
           ...(p.sameAsGuarantor ? [['Note', 'Same person as Guarantor']] : []),
         ]}
       />
+      <MemberVerificationSummary member={p} title="Saved Backend Verification Details" />
       <PhotoThumbnails
         items={[
           ['Photo', p.photo],
@@ -104,6 +107,7 @@ function PersonCard({ p, title }) {
           ['Aadhaar Front', p.aadhaarPhoto],
           ['Aadhaar Back', p.aadhaarBackPhoto],
           ['PAN Card', p.panPhoto],
+          ['Voter ID', p.voterPhoto],
           ['Joint Photo', p.jointPhoto],
         ]}
       />
@@ -478,12 +482,14 @@ export default function EmployeeMemberSynopsis() {
             <DetailGrid
               items={[
                 ['Aadhaar Number', m.aadhaar || '—'],
-                ['PAN Number', m.pan ? `${m.pan}${m.panVerified ? ' ✓ verified' : ''}` : '—'],
+                ['PAN Number', m.pan ? `${m.pan}${m.panVerified ? ' ✓ verified' : ''}${m.panHolderName ? ` (${m.panHolderName})` : ''}` : '—'],
+                ['Voter ID', m.voterId ? `${m.voterId}${m.voterVerified ? ' ✓ verified' : ''}` : '—'],
                 ['Bank Name', m.bankName || '—'],
                 ['IFSC Code', m.ifsc || '—'],
-                ['Account Number', m.accountNumber || '—'],
+                ['Account Number', m.accountNumber ? `${m.accountNumber}${m.accountVerified ? ' ✓ verified' : ''}${m.accountHolderName ? ` (${m.accountHolderName})` : ''}` : '—'],
               ]}
             />
+            <MemberVerificationSummary member={m} title="CGPey Verification Snapshot" />
           </Section>
 
           {/* 4. Documents & Photo Stamps */}
@@ -938,6 +944,17 @@ export function EmpCompleteDetailsModal({ member, options, onClose, onSaved }) {
   const [error, setError] = useState('');
   const [cameraField, setCameraField] = useState(null);
 
+  const cgpay = useCgpayKyc({
+    aadhaar: form.aadhaar || member.aadhaar || '',
+    pan: member.pan || '',
+    voterId: form.voterId || member.voterId || '',
+    accountNumber: form.accountNumber || '',
+    ifsc: form.ifsc || member.ifsc || '',
+    onBankHolderFound: (_holder, bankName) => {
+      if (bankName) setForm((f) => ({ ...f, bankName: f.bankName || bankName }));
+    },
+  });
+
   useEffect(() => {
     if (!form.state) return;
     api.members.districts(form.state).then((r) => setDistricts(r.cities || [])).catch(() => setDistricts([]));
@@ -1025,7 +1042,7 @@ export function EmpCompleteDetailsModal({ member, options, onClose, onSaved }) {
     }
     setBusy(true);
     try {
-      const res = await api.members.complete(member.id || member._id, body);
+      const res = await api.members.complete(member.id || member._id, { ...body, ...cgpay.submissionMeta });
       alert(`Saved: ${res.filled?.length || Object.keys(body).length} details updated successfully!`);
       onSaved();
     } catch (err) {
@@ -1160,9 +1177,25 @@ export function EmpCompleteDetailsModal({ member, options, onClose, onSaved }) {
               <div>
                 <label style={{ fontSize: '0.78rem', fontWeight: 700, color: 'var(--emp-text)', display: 'block', marginBottom: 4 }}>Aadhaar Number *</label>
                 <input type="text" maxLength={12} className="emp-input" value={form.aadhaar} onChange={(e) => setForm((f) => ({ ...f, aadhaar: e.target.value.replace(/\D/g, '') }))} placeholder="12-digit Aadhaar" />
+                {cgpay.aadhaarBusy && <div style={{ fontSize: '0.7rem', color: '#2563eb' }}>Checking Aadhaar-linked PAN…</div>}
+                {cgpay.aadhaarPanMsg && <div style={{ fontSize: '0.7rem', color: '#0369a1' }}>{cgpay.aadhaarPanMsg}</div>}
               </div>
             )}
           </div>
+          {(!member.voterPhoto || missing.has('voterId')) && (
+            <div>
+              <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: 4 }}>
+                <label style={{ fontSize: '0.78rem', fontWeight: 700, color: 'var(--emp-text)', margin: 0 }}>Voter ID Number</label>
+                {form.voterId.length >= 6 && (
+                  <button type="button" onClick={() => cgpay.verifyVoter(form.voterId, true)} disabled={cgpay.voterBusy} className="emp-btn-secondary" style={{ padding: '2px 8px', fontSize: '0.7rem' }}>
+                    {cgpay.voterBusy ? '...' : cgpay.voterVerified ? '✓ Verified' : 'Verify Voter ID'}
+                  </button>
+                )}
+              </div>
+              <input type="text" maxLength={20} className="emp-input" value={form.voterId} onChange={(e) => setForm((f) => ({ ...f, voterId: e.target.value.toUpperCase().replace(/[^A-Z0-9/-]/g, '') }))} placeholder="ABC1234567" />
+              <VoterDetailsCard details={cgpay.voterDetails} busy={cgpay.voterBusy} error={cgpay.voterError} />
+            </div>
+          )}
 
           {(missing.has('district') || missing.has('state')) && (
             <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 10 }}>
@@ -1217,6 +1250,7 @@ export function EmpCompleteDetailsModal({ member, options, onClose, onSaved }) {
                 <div style={{ marginTop: 6 }}>
                   <label style={{ fontSize: '0.72rem', color: 'var(--emp-text-muted)' }}>Account Number</label>
                   <input type="text" className="emp-input" value={form.accountNumber} onChange={(e) => setForm((f) => ({ ...f, accountNumber: e.target.value.replace(/\D/g, '') }))} placeholder="Bank account number" />
+                  <BankHolderCard busy={cgpay.bankBusy} holderName={cgpay.accountHolderName} details={cgpay.bankDetails} error={cgpay.bankError} />
                 </div>
               )}
             </div>

@@ -156,7 +156,7 @@ export const api = {
   loanRequisitions: {
     schemes: (params) => request(`/loan-requisitions/schemes${qs(params)}`),
     stockProducts: (branch) => request(`/loan-requisitions/stock-products${qs({ branch })}`),
-    verification: (memberId) => request(`/loan-requisitions/verification/${memberId}`),
+    verification: (memberId, params) => request(`/loan-requisitions/verification/${memberId}${qs(params)}`),
     groups: (params) => request(`/loan-requisitions/groups${qs(params)}`),
     group: (id) => request(`/loan-requisitions/groups/${id}`),
     gst: (gstin, member) => request(`/loan-requisitions/gst/${gstin}${qs({ member })}`),
@@ -347,7 +347,7 @@ export const api = {
     fee: () => request('/civil-checks/settings'),
     bureauSendOtp: (member) => request('/civil-checks/bureau/send-otp', { method: 'POST', body: { member } }),
     bureauVerifyOtp: (challengeId, otp) => request('/civil-checks/bureau/verify-otp', { method: 'POST', body: { challengeId, otp } }),
-    bureauFetch: (member, challengeId) => request('/civil-checks/bureau/fetch', { method: 'POST', body: { member, challengeId } }),
+    bureauFetch: (member, challengeId, fullReport = false) => request('/civil-checks/bureau/fetch', { method: 'POST', body: { member, challengeId, fullReport } }),
     saveSettings: (fee) => request('/civil-checks/settings', { method: 'PUT', body: { fee } }),
     remove: (id) => request(`/civil-checks/${id}`, { method: 'DELETE' }),
   },
@@ -748,11 +748,25 @@ export const api = {
     branchContact: () => request('/member/branch-contact'),
   },
   verify: {
-    pan: (pan, checkDuplicate = false) => request('/verify/pan', { method: 'POST', body: { pan, checkDuplicate } }),
+    pan: (pan, checkDuplicate = false, detailed = false) => request('/verify/pan', { method: 'POST', body: { pan, checkDuplicate, detailed } }),
+    panDetailed: (pan) => request('/verify/pan-detailed', { method: 'POST', body: { pan } }),
+    aadhaarToPan: (aadhaarNumber, { checkDuplicate = false, fetchPanDetails = true } = {}) =>
+      request('/verify/aadhaar-to-pan', { method: 'POST', body: { aadhaarNumber, checkDuplicate, fetchPanDetails } }),
+    voterId: (voterId) => request('/verify/voter-id', { method: 'POST', body: { voterId } }),
+    bankPennyless: (accountNumber, ifscCode) => request('/verify/bank-pennyless', { method: 'POST', body: { accountNumber, ifscCode } }),
+    drivingLicence: (licenceNumber, dob) => request('/verify/driving-licence', { method: 'POST', body: { licenceNumber, dob } }),
+    vehicleRc: (vehicleNumber) => request('/verify/vehicle-rc', { method: 'POST', body: { vehicleNumber } }),
     gst: (gstNumber) => request('/verify/gst', { method: 'POST', body: { gstNumber } }),
-    initiateOkyc: (aadhaarNumber, checkDuplicate = false) => request('/verify/okyc/initiate', { method: 'POST', body: { aadhaarNumber, checkDuplicate } }),
+    initiateOkyc: (aadhaarOrPayload, checkDuplicate = false) => {
+      const body = typeof aadhaarOrPayload === 'object' && aadhaarOrPayload !== null
+        ? aadhaarOrPayload
+        : { aadhaarNumber: aadhaarOrPayload, checkDuplicate };
+      return request('/verify/okyc/initiate', { method: 'POST', body });
+    },
     verifyOkyc: (data) => request('/verify/okyc/verify', { method: 'POST', body: data }),
     bank: (ifscCode) => request('/verify/bank', { method: 'POST', body: { ifscCode } }),
+    creditScore: (mobile) => request('/verify/credit-score', { method: 'POST', body: { mobile } }),
+    creditReport: (data) => request('/verify/credit-report', { method: 'POST', body: data }),
   },
 };
 

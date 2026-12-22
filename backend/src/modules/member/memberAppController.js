@@ -14,6 +14,7 @@ import { generateCode } from '../../services/codeSequence.js';
 import { HttpError, startOfToday } from '../../utils/http.js';
 import { audit } from '../../utils/audit.js';
 import { CivilCheck } from '../../models/CivilCheck.js';
+import { fetchCivilScore } from '../../services/civilBureau.js';
 import { civilFeePaise } from '../../models/AppSetting.js';
 import { issueOtp, consumeChallenge, demoOtpAllowed } from '../../services/otpChallenges.js';
 import { sendSms } from '../../services/sms.js';
@@ -1305,9 +1306,21 @@ export async function runMemberCivilCheck(req, res) {
   const member = req.member;
   const configuredFeePaise = await civilFeePaise();
   const fee = configuredFeePaise / 100;
-  const score = getDeterministicScore(member);
+  const r = await fetchCivilScore({
+    pan: member.pan,
+    mobile: member.mobile,
+    name: member.name,
+    dob: member.dob ? new Date(member.dob).toISOString().slice(0, 10) : undefined,
+    gender: member.gender,
+    fullReport: Boolean(req.body?.fullReport),
+  });
+  if (r.status === 'error') {
+    throw new HttpError(422, r.message || 'Unable to fetch credit bureau score right now');
+  }
+  const score = r.status === 'ok' ? r.score : getDeterministicScore(member);
+  const bureau = r.status === 'ok' ? r.bureau || 'CIBIL' : 'CIBIL';
   const today = startOfToday();
-  const reportNumber = `REP-${Date.now().toString().slice(-8)}`;
+  const reportNumber = (r.status === 'ok' && r.reportNumber) || `REP-${Date.now().toString().slice(-8)}`;
 
   // Create CivilCheck record with feePaise so it is tracked and added to Cashbook receive side
   const civilDoc = await CivilCheck.create({
@@ -1315,9 +1328,9 @@ export async function runMemberCivilCheck(req, res) {
     branch: member.branch?._id || member.branch,
     score,
     reportDate: today,
-    bureau: 'CIBIL',
+    bureau,
     reportNumber,
-    remark: 'Civil check fee applied via Member App',
+    remark: r.status === 'ok' ? `Fetched from ${bureau} via CGPey (Member App)` : 'Civil check fee applied via Member App',
     employeeCode: 'MEMBER_APP',
     feePaise: configuredFeePaise,
     createdBy: member._id,
@@ -1327,7 +1340,7 @@ export async function runMemberCivilCheck(req, res) {
     action: 'memberApp.civilCheck',
     entity: 'CivilCheck',
     entityId: civilDoc._id,
-    after: { memberCode: member.code, score, fee },
+    after: { memberCode: member.code, score, bureau, fee },
   });
 
   res.status(201).json({
@@ -1336,7 +1349,7 @@ export async function runMemberCivilCheck(req, res) {
     id: civilDoc._id,
     score,
     band: bandOf(score),
-    bureau: 'CIBIL',
+    bureau,
     reportNumber,
     reportDate: today,
     fee,

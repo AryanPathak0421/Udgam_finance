@@ -11,6 +11,7 @@ const businessSchema = new mongoose.Schema(
     gstNumber: String,
     gstStateCode: String,
     gstVerifiedAt: Date, // set only when the GST network confirmed the number
+    gstDetails: { type: mongoose.Schema.Types.Mixed },
     udgamNumber: String,
     civilScore: Number,
     shopPhoto: { type: String, select: false }, // the first of the shop photos (older requisitions have this one only)
@@ -108,7 +109,9 @@ const loanRequisitionSchema = new mongoose.Schema(
       panPresent: Boolean,
       panFormatOk: Boolean,
       panVerified: Boolean,
+      panDetails: { type: mongoose.Schema.Types.Mixed },
       aadhaarOtp: { type: String, enum: ['verified', 'not_available'] }, // UIDAI Aadhaar e-KYC
+      aadhaarOkycData: { type: mongoose.Schema.Types.Mixed },
       aadhaarMatched: Boolean, // the Aadhaar number entered is the one on the member record
       otpVerifiedAt: Date, // OTP sent to the borrower's registered mobile was confirmed
     },

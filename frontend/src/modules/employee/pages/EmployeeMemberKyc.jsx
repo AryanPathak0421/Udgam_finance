@@ -5,6 +5,7 @@ import { compressImage } from '../../../utils/image.js';
 import Icon from '../../../components/Icon.jsx';
 import { EmpCompleteDetailsModal } from './EmployeeMemberSynopsis.jsx';
 import EmpLiveCameraModal from '../components/EmpLiveCameraModal.jsx';
+import { MemberVerificationSummary } from '../../../components/CgpayVerifyWidgets.jsx';
 
 export default function EmployeeMemberKyc() {
   const { t } = useEmployeeApp();
@@ -565,6 +566,17 @@ export default function EmployeeMemberKyc() {
                   </strong>
                 </div>
               </div>
+            </div>
+
+            <div style={{ marginTop: 8 }}>
+              <div style={{ fontSize: '0.75rem', color: 'var(--emp-text-muted)', display: 'flex', flexWrap: 'wrap', gap: 10 }}>
+                {member.pan && <span><strong>PAN:</strong> {member.pan}{member.panHolderName ? ` (${member.panHolderName})` : ''}</span>}
+                {member.voterId && <span><strong>Voter ID:</strong> {member.voterId}</span>}
+                {member.bankName && <span><strong>Bank:</strong> {member.bankName} · {member.ifsc}{member.accountHolderName ? ` (${member.accountHolderName})` : ''}</span>}
+              </div>
+              <MemberVerificationSummary member={member} title="Borrower Backend Verification" />
+              {member.guarantor && <MemberVerificationSummary member={member.guarantor} title="Guarantor Backend Verification" />}
+              {member.nominee && !member.nominee.sameAsGuarantor && <MemberVerificationSummary member={member.nominee} title="Nominee Backend Verification" />}
             </div>
 
             {/* Incomplete / Missing Documents Alert Banner (Item 9 Fix) */}

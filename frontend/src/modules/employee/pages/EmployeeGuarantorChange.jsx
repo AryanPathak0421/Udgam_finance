@@ -2,6 +2,7 @@ import { useEffect, useState, useRef } from 'react';
 import { api } from '../../../api/client.js';
 import { useEmployeeApp } from '../EmployeeAppContext.jsx';
 import Icon from '../../../components/Icon.jsx';
+import { PanHolderBadge, VoterDetailsCard, useCgpayKyc } from '../../../components/CgpayVerifyWidgets.jsx';
 
 const RELATIONS = ['Husband', 'Father', 'Mother', 'Son', 'Daughter', 'Brother', 'Sister', 'Uncle', 'Other'];
 
@@ -48,6 +49,7 @@ export default function EmployeeGuarantorChange() {
   const [mobile, setMobile] = useState('');
   const [aadhaar, setAadhaar] = useState('');
   const [pan, setPan] = useState('');
+  const [voterId, setVoterId] = useState('');
   const [panVerified, setPanVerified] = useState(false);
   const [verifyingPan, setVerifyingPan] = useState(false);
   const [address, setAddress] = useState('');
@@ -85,6 +87,17 @@ export default function EmployeeGuarantorChange() {
   const aadhaarBackRef = useRef(null);
   const panInputRef = useRef(null);
   const jointPhotoRef = useRef(null);
+
+  const cgpay = useCgpayKyc({
+    aadhaar,
+    pan,
+    voterId,
+    onPanFromAadhaar: (panVal, holder) => {
+      setPan(panVal);
+      setPanVerified(true);
+      if (holder && !name) setName(holder);
+    },
+  });
 
   const handleSendGuarantorOtp = async () => {
     if (!/^\d{10}$/.test(mobile.replace(/\D/g, ''))) {
@@ -224,6 +237,9 @@ export default function EmployeeGuarantorChange() {
         mobile: mobile.replace(/\D/g, '').slice(-10),
         aadhaar: aadhaar.replace(/\D/g, ''),
         pan: pan.trim().toUpperCase(),
+        voterId: voterId.trim().toUpperCase(),
+        ...cgpay.submissionMeta,
+        panVerifiedAt: cgpay.panVerified || panVerified ? new Date().toISOString() : undefined,
         address: address.trim(),
         reason: reason.trim(),
         photo,
@@ -435,8 +451,10 @@ export default function EmployeeGuarantorChange() {
                       placeholder="12-digit UIDAI"
                       maxLength={12}
                       value={aadhaar}
-                      onChange={(e) => setAadhaar(e.target.value)}
+                      onChange={(e) => setAadhaar(e.target.value.replace(/\D/g, '').slice(0, 12))}
                     />
+                    {cgpay.aadhaarBusy && <div style={{ fontSize: '0.7rem', color: '#2563eb' }}>Checking Aadhaar-linked PAN…</div>}
+                    {cgpay.aadhaarPanMsg && <div style={{ fontSize: '0.7rem', color: '#0369a1' }}>{cgpay.aadhaarPanMsg}</div>}
                   </div>
                 </div>
 
@@ -444,9 +462,9 @@ export default function EmployeeGuarantorChange() {
                   <div>
                     <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: 4 }}>
                       <label style={{ fontSize: '0.78rem', fontWeight: 600, color: 'var(--emp-text-muted)', margin: 0 }}>
-                        PAN Card (Optional)
+                        PAN Card {cgpay.panFromAadhaar ? '(Locked)' : '(Optional)'}
                       </label>
-                      {panVerified && (
+                      {(panVerified || cgpay.panVerified) && (
                         <span style={{ fontSize: '0.7rem', color: '#10b981', fontWeight: 700 }}>
                           ✓ Verified
                         </span>
@@ -458,17 +476,20 @@ export default function EmployeeGuarantorChange() {
                         className="emp-input"
                         placeholder="e.g. ABCDE1234F"
                         maxLength={10}
+                        readOnly={cgpay.panFromAadhaar}
                         value={pan}
                         onChange={(e) => {
+                          if (cgpay.panFromAadhaar) return;
                           setPan(e.target.value.toUpperCase());
                           setPanVerified(false);
                         }}
-                        style={{ flex: 1, borderColor: panVerified ? '#10b981' : undefined }}
+                        style={{ flex: 1, borderColor: panVerified || cgpay.panVerified ? '#10b981' : undefined, background: cgpay.panFromAadhaar ? '#eff6ff' : undefined }}
                       />
+                      {!cgpay.panFromAadhaar && (
                       <button
                         type="button"
-                        onClick={handleVerifyPan}
-                        disabled={verifyingPan || !pan || pan.length !== 10}
+                        onClick={() => cgpay.verifyPanNumber(pan, true)}
+                        disabled={cgpay.panBusy || verifyingPan || !pan || pan.length !== 10}
                         className="emp-btn-secondary"
                         style={{
                           padding: '0 10px',
@@ -477,27 +498,47 @@ export default function EmployeeGuarantorChange() {
                           display: 'flex',
                           alignItems: 'center',
                           gap: 4,
-                          background: panVerified ? '#dcfce7' : undefined,
-                          color: panVerified ? '#166534' : undefined,
-                          borderColor: panVerified ? '#86efac' : undefined
+                          background: panVerified || cgpay.panVerified ? '#dcfce7' : undefined,
+                          color: panVerified || cgpay.panVerified ? '#166534' : undefined,
+                          borderColor: panVerified || cgpay.panVerified ? '#86efac' : undefined
                         }}
                       >
-                        {verifyingPan ? '...' : panVerified ? '✓ Verified' : 'Verify'}
+                        {cgpay.panBusy ? '...' : panVerified || cgpay.panVerified ? '✓ Verified' : 'Verify'}
                       </button>
+                      )}
                     </div>
+                    <PanHolderBadge busy={cgpay.panBusy} holderName={cgpay.panHolderName} lockedFromAadhaar={cgpay.panFromAadhaar} error={cgpay.panError} />
                   </div>
                   <div>
-                    <label style={{ fontSize: '0.78rem', fontWeight: 600, color: 'var(--emp-text-muted)', display: 'block', marginBottom: 4 }}>
-                      Full Address
-                    </label>
+                    <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: 4 }}>
+                      <label style={{ fontSize: '0.78rem', fontWeight: 600, color: 'var(--emp-text-muted)', margin: 0 }}>Voter ID (Optional)</label>
+                      {voterId.length >= 6 && (
+                        <button type="button" onClick={() => cgpay.verifyVoter(voterId, true)} disabled={cgpay.voterBusy} className="emp-btn-secondary" style={{ padding: '0 8px', fontSize: '0.72rem' }}>
+                          {cgpay.voterBusy ? '...' : cgpay.voterVerified ? '✓ Verified' : 'Verify'}
+                        </button>
+                      )}
+                    </div>
                     <input
                       type="text"
                       className="emp-input"
-                      placeholder="Village, Post, Dist"
-                      value={address}
-                      onChange={(e) => setAddress(e.target.value)}
+                      placeholder="ABC1234567"
+                      value={voterId}
+                      onChange={(e) => setVoterId(e.target.value.toUpperCase().replace(/[^A-Z0-9/-]/g, '').slice(0, 20))}
                     />
                   </div>
+                </div>
+                <VoterDetailsCard details={cgpay.voterDetails} busy={cgpay.voterBusy} error={cgpay.voterError} />
+                <div style={{ marginBottom: 12 }}>
+                  <label style={{ fontSize: '0.78rem', fontWeight: 600, color: 'var(--emp-text-muted)', display: 'block', marginBottom: 4 }}>
+                    Full Address
+                  </label>
+                  <input
+                    type="text"
+                    className="emp-input"
+                    placeholder="Village, Post, Dist"
+                    value={address}
+                    onChange={(e) => setAddress(e.target.value)}
+                  />
                 </div>
 
                 <div style={{ marginBottom: 14 }}>

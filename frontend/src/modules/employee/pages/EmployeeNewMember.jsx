@@ -4,6 +4,7 @@ import { api } from '../../../api/client.js';
 import { useEmployeeApp } from '../EmployeeAppContext.jsx';
 import { compressImage } from '../../../utils/image.js';
 import Icon from '../../../components/Icon.jsx';
+import { BankHolderCard, PanHolderBadge, VoterDetailsCard, useCgpayKyc } from '../../../components/CgpayVerifyWidgets.jsx';
 
 // Helpers matching admin software
 const yearsSince = (iso) => {
@@ -479,6 +480,23 @@ export default function EmployeeNewMember() {
   const [verifying, setVerifying] = useState({ pan: false, aadhaar: false, okycOtp: false });
   const [okycSession, setOkycSession] = useState({ open: false, sessionId: '', otp: '' });
   const [submitting, setSubmitting] = useState(false);
+
+  const cgpay = useCgpayKyc({
+    aadhaar: form.aadhaar,
+    pan: form.pan,
+    voterId: form.voterId,
+    accountNumber: form.accountNumber,
+    ifsc: form.ifsc,
+    checkDuplicate: true,
+    onPanFromAadhaar: (panVal, holder) => {
+      setForm((f) => ({ ...f, pan: panVal, ...(holder && !f.name ? { name: holder } : {}) }));
+      setPanVerified(true);
+      setErrors((er) => ({ ...er, pan: undefined }));
+    },
+    onBankHolderFound: (_holder, bankName) => {
+      if (bankName) setForm((f) => ({ ...f, bankName: f.bankName || bankName }));
+    },
+  });
   const [globalError, setGlobalError] = useState('');
   const [registrationSuccess, setRegistrationSuccess] = useState(null);
   const [prospectInfo, setProspectInfo] = useState(null);
@@ -780,13 +798,15 @@ export default function EmployeeNewMember() {
         aadhaarNumber: form.aadhaar,
       });
       if (res.success || res.status === 'VERIFIED') {
+        const aData = res.data?.aadhaarData || res.aadhaarData || res.data || {};
+        cgpay.setOkycData(aData);
         setAadhaarVerified(true);
         setOkycSession({ open: false, sessionId: '', otp: '' });
-        if (res.data?.name && !form.name) {
-          setForm((prev) => ({ ...prev, name: res.data.name }));
+        if (aData?.name && !form.name) {
+          setForm((prev) => ({ ...prev, name: aData.name }));
         }
-        if (res.data?.address && !form.address) {
-          setForm((prev) => ({ ...prev, address: res.data.address }));
+        if (aData?.address && !form.address) {
+          setForm((prev) => ({ ...prev, address: aData.address }));
         }
       } else {
         setGlobalError(res.message || 'Aadhaar OTP verification failed');
@@ -896,6 +916,7 @@ export default function EmployeeNewMember() {
     try {
       const payload = {
         ...form,
+        ...cgpay.submissionMeta,
         employeeCode: empUser?.code || empUser?.employeeCode || '',
         mobileChallengeId: mobileToken,
       };
@@ -1630,6 +1651,10 @@ export default function EmployeeNewMember() {
                     />
                     {(errors.aadhaar || aadhaarTaken) ? (
                       <span style={{ fontSize: '0.72rem', color: '#ef4444' }}>{errors.aadhaar || aadhaarTaken}</span>
+                    ) : cgpay.aadhaarBusy ? (
+                      <span style={{ fontSize: '0.7rem', color: '#2563eb' }}>Fetching Aadhaar-linked PAN…</span>
+                    ) : cgpay.aadhaarPanMsg ? (
+                      <span style={{ fontSize: '0.7rem', color: '#0369a1' }}>{cgpay.aadhaarPanMsg}</span>
                     ) : aadhaarVerified ? (
                       <span style={{ fontSize: '0.7rem', color: '#047857' }}>✓ Verified via CGPey Aadhaar OKYC</span>
                     ) : null}
@@ -1639,25 +1664,25 @@ export default function EmployeeNewMember() {
                   <div>
                     <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: 4 }}>
                       <label style={{ fontSize: '0.8rem', fontWeight: 600, color: 'var(--emp-text)', margin: 0 }}>
-                        PAN Number <span style={{ color: '#64748b', fontWeight: 400 }}>(Optional)</span>
+                        PAN Number <span style={{ color: '#64748b', fontWeight: 400 }}>(Auto-fetched from Aadhaar or Manual)</span>
                       </label>
-                      {form.pan.length === 10 && panValid && (
+                      {form.pan.length === 10 && panValid && !cgpay.panFromAadhaar && (
                         <button
                           type="button"
-                          onClick={handleVerifyPan}
-                          disabled={verifying.pan}
+                          onClick={() => cgpay.verifyPanNumber(form.pan, true)}
+                          disabled={cgpay.panBusy || verifying.pan}
                           style={{
                             fontSize: '0.72rem',
                             fontWeight: 700,
                             padding: '2px 8px',
                             borderRadius: 6,
                             border: 'none',
-                            background: panVerified ? '#ecfdf5' : '#e0f2fe',
-                            color: panVerified ? '#047857' : '#0284c7',
+                            background: panVerified || cgpay.panVerified ? '#ecfdf5' : '#e0f2fe',
+                            color: panVerified || cgpay.panVerified ? '#047857' : '#0284c7',
                             cursor: 'pointer',
                           }}
                         >
-                          {verifying.pan ? 'Checking…' : panVerified ? '✓ Verified' : 'Verify PAN'}
+                          {cgpay.panBusy || verifying.pan ? 'Checking…' : panVerified || cgpay.panVerified ? '✓ Verified' : 'Verify PAN'}
                         </button>
                       )}
                     </div>
@@ -1665,8 +1690,10 @@ export default function EmployeeNewMember() {
                       className="emp-input"
                       placeholder="ABCDE1234F"
                       maxLength={10}
+                      readOnly={cgpay.panFromAadhaar}
                       value={form.pan}
                       onChange={(e) => {
+                        if (cgpay.panFromAadhaar) return;
                         setPanVerified(false);
                         setPanTaken('');
                         setUpper('pan', 10)(e);
@@ -1676,24 +1703,45 @@ export default function EmployeeNewMember() {
                         }
                       }}
                       onBlur={() => checkPan(form.pan)}
-                      style={{ borderColor: errors.pan || panTaken ? '#ef4444' : undefined }}
+                      style={{ borderColor: errors.pan || panTaken ? '#ef4444' : undefined, background: cgpay.panFromAadhaar ? '#eff6ff' : undefined }}
                     />
                     {errors.pan || panTaken ? (
                       <span style={{ fontSize: '0.72rem', color: '#ef4444' }}>{errors.pan || panTaken}</span>
-                    ) : panVerified ? (
-                      <span style={{ fontSize: '0.7rem', color: '#047857' }}>✓ Verified with CGPey PAN Service</span>
-                    ) : form.pan && panValid && form.pan[3] === 'P' ? (
-                      <span style={{ fontSize: '0.7rem', color: '#047857' }}>✓ Valid individual PAN</span>
-                    ) : (
-                      <span style={{ fontSize: '0.7rem', color: '#64748b' }}>Individual PAN (4th letter 'P')</span>
-                    )}
+                    ) : null}
+                    <PanHolderBadge
+                      busy={cgpay.panBusy}
+                      holderName={cgpay.panHolderName}
+                      lockedFromAadhaar={cgpay.panFromAadhaar}
+                      error={cgpay.panError}
+                    />
                   </div>
 
                   {/* Voter ID */}
                   <div>
-                    <label style={{ fontSize: '0.8rem', fontWeight: 600, color: 'var(--emp-text)', display: 'block', marginBottom: 4 }}>
-                      Voter ID Number <span style={{ color: '#64748b', fontSize: '0.75rem' }}>(Optional)</span>
-                    </label>
+                    <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: 4 }}>
+                      <label style={{ fontSize: '0.8rem', fontWeight: 600, color: 'var(--emp-text)', margin: 0 }}>
+                        Voter ID Number <span style={{ color: '#64748b', fontSize: '0.75rem' }}>(Optional)</span>
+                      </label>
+                      {form.voterId.length >= 6 && (
+                        <button
+                          type="button"
+                          onClick={() => cgpay.verifyVoter(form.voterId, true)}
+                          disabled={cgpay.voterBusy}
+                          style={{
+                            fontSize: '0.72rem',
+                            fontWeight: 700,
+                            padding: '2px 8px',
+                            borderRadius: 6,
+                            border: 'none',
+                            background: cgpay.voterVerified ? '#ecfdf5' : '#e0f2fe',
+                            color: cgpay.voterVerified ? '#047857' : '#0284c7',
+                            cursor: 'pointer',
+                          }}
+                        >
+                          {cgpay.voterBusy ? 'Checking…' : cgpay.voterVerified ? '✓ Verified' : 'Verify Voter ID'}
+                        </button>
+                      )}
+                    </div>
                     <input
                       className="emp-input"
                       placeholder="ABC1234567"
@@ -1703,6 +1751,7 @@ export default function EmployeeNewMember() {
                       style={{ borderColor: errors.voterId ? '#ef4444' : undefined }}
                     />
                     {errors.voterId && <span style={{ fontSize: '0.72rem', color: '#ef4444' }}>{errors.voterId}</span>}
+                    <VoterDetailsCard details={cgpay.voterDetails} busy={cgpay.voterBusy} error={cgpay.voterError} />
                   </div>
 
                   {/* IFSC Code */}
@@ -1769,9 +1818,17 @@ export default function EmployeeNewMember() {
                       <span style={{ fontSize: '0.72rem', color: '#ef4444', display: 'block' }}>{accountTaken}</span>
                     ) : (
                       <span style={{ fontSize: '0.7rem', color: '#64748b', display: 'block' }}>
-                        One account number can be used for one member only.
+                        One account number can be used for one member only. Pennyless holder name auto-verifies.
                       </span>
                     )}
+                    <BankHolderCard
+                      busy={cgpay.bankBusy}
+                      holderName={cgpay.accountHolderName}
+                      details={cgpay.bankDetails}
+                      error={cgpay.bankError}
+                      canVerify={/^\d{9,18}$/.test(form.accountNumber) && /^[A-Z]{4}0[A-Z0-9]{6}$/.test(form.ifsc)}
+                      onVerify={() => cgpay.verifyBank(form.accountNumber, form.ifsc, true)}
+                    />
                   </div>
                 </div>
               </div>

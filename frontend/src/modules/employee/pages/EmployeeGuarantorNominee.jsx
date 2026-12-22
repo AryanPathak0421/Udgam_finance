@@ -4,6 +4,7 @@ import { api } from '../../../api/client.js';
 import { useEmployeeApp } from '../EmployeeAppContext.jsx';
 import Icon from '../../../components/Icon.jsx';
 import EmpLiveCameraModal from '../components/EmpLiveCameraModal.jsx';
+import { MemberVerificationSummary, PanHolderBadge, VoterDetailsCard, useCgpayKyc } from '../../../components/CgpayVerifyWidgets.jsx';
 
 const RELATIONS = ['Spouse', 'Husband', 'Wife', 'Father', 'Mother', 'Son', 'Daughter', 'Brother', 'Sister', 'Uncle', 'Aunt', 'Other'];
 
@@ -56,6 +57,7 @@ export default function EmployeeGuarantorNominee() {
   const [gMobile, setGMobile] = useState('');
   const [gAadhaar, setGAadhaar] = useState('');
   const [gPan, setGPan] = useState('');
+  const [gVoterId, setGVoterId] = useState('');
   const [gAddress, setGAddress] = useState('');
   const [gReason, setGReason] = useState('');
   const [gPhoto, setGPhoto] = useState('');
@@ -84,6 +86,7 @@ export default function EmployeeGuarantorNominee() {
   const [nMobile, setNMobile] = useState('');
   const [nAadhaar, setNAadhaar] = useState('');
   const [nPan, setNPan] = useState('');
+  const [nVoterId, setNVoterId] = useState('');
   const [nAge, setNAge] = useState('');
   const [nPhoto, setNPhoto] = useState('');
   const [nSignature, setNSignature] = useState('');
@@ -103,6 +106,29 @@ export default function EmployeeGuarantorNominee() {
   const nAadhaarFrontRef = useRef(null);
   const nAadhaarBackRef = useRef(null);
   const [cameraTarget, setCameraTarget] = useState(null);
+
+  const gCgpay = useCgpayKyc({
+    aadhaar: gAadhaar,
+    pan: gPan,
+    voterId: gVoterId,
+    autoLookup: isEditingGuarantor,
+    onPanFromAadhaar: (panVal, holder) => {
+      setGPan(panVal);
+      setGPanVerified(true);
+      if (holder && !gName) setGName(holder);
+    },
+  });
+
+  const nCgpay = useCgpayKyc({
+    aadhaar: sameAsGuarantor ? '' : nAadhaar,
+    pan: sameAsGuarantor ? '' : nPan,
+    voterId: sameAsGuarantor ? '' : nVoterId,
+    autoLookup: isEditingNominee && !sameAsGuarantor,
+    onPanFromAadhaar: (panVal, holder) => {
+      setNPan(panVal);
+      if (holder && !nName) setNName(holder);
+    },
+  });
 
   const handleSearch = async (codeToSearch) => {
     const q = (codeToSearch || query).trim();
@@ -138,6 +164,7 @@ export default function EmployeeGuarantorNominee() {
     setGMobile(g.mobile || '');
     setGAadhaar(g.aadhaar || '');
     setGPan(g.pan || '');
+    setGVoterId(g.voterId || '');
     setGAddress(g.address || '');
     setGPhoto(g.photo || '');
     setGSignature(g.signature || '');
@@ -155,6 +182,7 @@ export default function EmployeeGuarantorNominee() {
     setNMobile(n.mobile || '');
     setNAadhaar(n.aadhaar || '');
     setNPan(n.pan || '');
+    setNVoterId(n.voterId || '');
     setNAge(n.age || '');
     setNPhoto(n.photo || '');
     setNSignature(n.signature || '');
@@ -287,6 +315,9 @@ export default function EmployeeGuarantorNominee() {
           mobile: gMobile.replace(/\D/g, '').slice(-10),
           aadhaar: gAadhaar.replace(/\D/g, ''),
           pan: gPan.trim().toUpperCase(),
+          voterId: gVoterId.trim().toUpperCase(),
+          ...gCgpay.submissionMeta,
+          panVerifiedAt: gCgpay.panVerified || gPanVerified ? new Date().toISOString() : undefined,
           address: gAddress.trim(),
           reason: gReason.trim(),
           photo: gPhoto,
@@ -327,6 +358,8 @@ export default function EmployeeGuarantorNominee() {
           mobile: sameAsGuarantor ? gMobile.replace(/\D/g, '').slice(-10) : nMobile.replace(/\D/g, '').slice(-10),
           aadhaar: sameAsGuarantor ? gAadhaar.replace(/\D/g, '') : nAadhaar.replace(/\D/g, ''),
           pan: sameAsGuarantor ? gPan.trim().toUpperCase() : nPan.trim().toUpperCase(),
+          voterId: sameAsGuarantor ? gVoterId.trim().toUpperCase() : nVoterId.trim().toUpperCase(),
+          ...(sameAsGuarantor ? gCgpay.submissionMeta : nCgpay.submissionMeta),
           age: nAge ? Number(nAge) : undefined,
           photo: sameAsGuarantor ? gPhoto : nPhoto,
           signature: sameAsGuarantor ? gSignature : nSignature,
@@ -478,10 +511,17 @@ export default function EmployeeGuarantorNominee() {
                     {member.guarantor.pan && (
                       <div>
                         <div style={{ fontSize: '0.72rem', color: 'var(--emp-text-muted)' }}>PAN Number</div>
-                        <div style={{ fontWeight: 600, fontSize: '0.85rem' }}>{member.guarantor.pan}</div>
+                        <div style={{ fontWeight: 600, fontSize: '0.85rem' }}>{member.guarantor.pan}{member.guarantor.panHolderName ? ` (${member.guarantor.panHolderName})` : ''}</div>
+                      </div>
+                    )}
+                    {member.guarantor.voterId && (
+                      <div>
+                        <div style={{ fontSize: '0.72rem', color: 'var(--emp-text-muted)' }}>Voter ID</div>
+                        <div style={{ fontWeight: 600, fontSize: '0.85rem' }}>{member.guarantor.voterId}</div>
                       </div>
                     )}
                   </div>
+                  <MemberVerificationSummary member={member.guarantor} title="Guarantor Backend Verification Details" />
 
                   {/* Photo Thumbnails */}
                   <div style={{ marginTop: 8 }}>
@@ -564,9 +604,11 @@ export default function EmployeeGuarantorNominee() {
                         className="emp-input"
                         placeholder="12-digit Aadhaar"
                         value={gAadhaar}
-                        onChange={(e) => setGAadhaar(e.target.value)}
+                        onChange={(e) => setGAadhaar(e.target.value.replace(/\D/g, '').slice(0, 12))}
                         maxLength={12}
                       />
+                      {gCgpay.aadhaarBusy && <div style={{ fontSize: '0.7rem', color: '#2563eb' }}>Checking Aadhaar-linked PAN…</div>}
+                      {gCgpay.aadhaarPanMsg && <div style={{ fontSize: '0.7rem', color: '#0369a1' }}>{gCgpay.aadhaarPanMsg}</div>}
                     </div>
                   </div>
 
@@ -574,9 +616,9 @@ export default function EmployeeGuarantorNominee() {
                     <div>
                       <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: 4 }}>
                         <label style={{ fontSize: '0.78rem', fontWeight: 600, margin: 0 }}>
-                          PAN Number (Optional)
+                          PAN Number {gCgpay.panFromAadhaar ? '(Locked)' : '(Optional)'}
                         </label>
-                        {gPanVerified && (
+                        {(gPanVerified || gCgpay.panVerified) && (
                           <span style={{ fontSize: '0.7rem', color: '#10b981', fontWeight: 700 }}>
                             ✓ Verified
                           </span>
@@ -587,18 +629,21 @@ export default function EmployeeGuarantorNominee() {
                           type="text"
                           className="emp-input"
                           placeholder="ABCDE1234F"
+                          readOnly={gCgpay.panFromAadhaar}
                           value={gPan}
                           onChange={(e) => {
+                            if (gCgpay.panFromAadhaar) return;
                             setGPan(e.target.value.toUpperCase());
                             setGPanVerified(false);
                           }}
                           maxLength={10}
-                          style={{ flex: 1, borderColor: gPanVerified ? '#10b981' : undefined }}
+                          style={{ flex: 1, borderColor: gPanVerified || gCgpay.panVerified ? '#10b981' : undefined, background: gCgpay.panFromAadhaar ? '#eff6ff' : undefined }}
                         />
+                        {!gCgpay.panFromAadhaar && (
                         <button
                           type="button"
-                          onClick={handleVerifyGPan}
-                          disabled={verifyingGPan || !gPan || gPan.length !== 10}
+                          onClick={() => gCgpay.verifyPanNumber(gPan, true)}
+                          disabled={gCgpay.panBusy || verifyingGPan || !gPan || gPan.length !== 10}
                           className="emp-btn-secondary"
                           style={{
                             padding: '0 10px',
@@ -607,27 +652,47 @@ export default function EmployeeGuarantorNominee() {
                             display: 'flex',
                             alignItems: 'center',
                             gap: 4,
-                            background: gPanVerified ? '#dcfce7' : undefined,
-                            color: gPanVerified ? '#166534' : undefined,
-                            borderColor: gPanVerified ? '#86efac' : undefined
+                            background: gPanVerified || gCgpay.panVerified ? '#dcfce7' : undefined,
+                            color: gPanVerified || gCgpay.panVerified ? '#166534' : undefined,
+                            borderColor: gPanVerified || gCgpay.panVerified ? '#86efac' : undefined
                           }}
                         >
-                          {verifyingGPan ? '...' : gPanVerified ? '✓ Verified' : 'Verify'}
+                          {gCgpay.panBusy ? '...' : gPanVerified || gCgpay.panVerified ? '✓ Verified' : 'Verify'}
                         </button>
+                        )}
                       </div>
+                      <PanHolderBadge busy={gCgpay.panBusy} holderName={gCgpay.panHolderName} lockedFromAadhaar={gCgpay.panFromAadhaar} error={gCgpay.panError} />
                     </div>
                     <div>
-                      <label style={{ fontSize: '0.78rem', fontWeight: 600, display: 'block', marginBottom: 4 }}>
-                        Address
-                      </label>
+                      <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: 4 }}>
+                        <label style={{ fontSize: '0.78rem', fontWeight: 600, margin: 0 }}>Voter ID (Optional)</label>
+                        {gVoterId.length >= 6 && (
+                          <button type="button" onClick={() => gCgpay.verifyVoter(gVoterId, true)} disabled={gCgpay.voterBusy} className="emp-btn-secondary" style={{ padding: '0 8px', fontSize: '0.72rem' }}>
+                            {gCgpay.voterBusy ? '...' : gCgpay.voterVerified ? '✓ Verified' : 'Verify'}
+                          </button>
+                        )}
+                      </div>
                       <input
                         type="text"
                         className="emp-input"
-                        placeholder="Village / Post / District"
-                        value={gAddress}
-                        onChange={(e) => setGAddress(e.target.value)}
+                        placeholder="ABC1234567"
+                        value={gVoterId}
+                        onChange={(e) => setGVoterId(e.target.value.toUpperCase().replace(/[^A-Z0-9/-]/g, '').slice(0, 20))}
                       />
                     </div>
+                  </div>
+                  <VoterDetailsCard details={gCgpay.voterDetails} busy={gCgpay.voterBusy} error={gCgpay.voterError} />
+                  <div style={{ marginBottom: 10 }}>
+                    <label style={{ fontSize: '0.78rem', fontWeight: 600, display: 'block', marginBottom: 4 }}>
+                      Address
+                    </label>
+                    <input
+                      type="text"
+                      className="emp-input"
+                      placeholder="Village / Post / District"
+                      value={gAddress}
+                      onChange={(e) => setGAddress(e.target.value)}
+                    />
                   </div>
 
                   {/* Document & Photo Uploads */}
@@ -754,6 +819,18 @@ export default function EmployeeGuarantorNominee() {
                       <div style={{ fontSize: '0.72rem', color: 'var(--emp-text-muted)' }}>Aadhaar Number</div>
                       <div style={{ fontWeight: 600, fontSize: '0.85rem' }}>{member.nominee.aadhaar ? `•••• •••• ${String(member.nominee.aadhaar).slice(-4)}` : 'Not set'}</div>
                     </div>
+                    {member.nominee.pan && (
+                      <div>
+                        <div style={{ fontSize: '0.72rem', color: 'var(--emp-text-muted)' }}>PAN Number</div>
+                        <div style={{ fontWeight: 600, fontSize: '0.85rem' }}>{member.nominee.pan}{member.nominee.panHolderName ? ` (${member.nominee.panHolderName})` : ''}</div>
+                      </div>
+                    )}
+                    {member.nominee.voterId && (
+                      <div>
+                        <div style={{ fontSize: '0.72rem', color: 'var(--emp-text-muted)' }}>Voter ID</div>
+                        <div style={{ fontWeight: 600, fontSize: '0.85rem' }}>{member.nominee.voterId}</div>
+                      </div>
+                    )}
                     {member.nominee.sameAsGuarantor && (
                       <div style={{ gridColumn: 'span 2' }}>
                         <span style={{ fontSize: '0.72rem', background: '#dcfce7', color: '#166534', padding: '2px 8px', borderRadius: 4, fontWeight: 700 }}>
@@ -859,12 +936,60 @@ export default function EmployeeGuarantorNominee() {
                         className="emp-input"
                         placeholder="12-digit Aadhaar"
                         value={nAadhaar}
-                        onChange={(e) => setNAadhaar(e.target.value)}
+                        onChange={(e) => setNAadhaar(e.target.value.replace(/\D/g, '').slice(0, 12))}
                         disabled={sameAsGuarantor}
                         maxLength={12}
                       />
+                      {!sameAsGuarantor && nCgpay.aadhaarBusy && <div style={{ fontSize: '0.7rem', color: '#2563eb' }}>Checking Aadhaar-linked PAN…</div>}
+                      {!sameAsGuarantor && nCgpay.aadhaarPanMsg && <div style={{ fontSize: '0.7rem', color: '#0369a1' }}>{nCgpay.aadhaarPanMsg}</div>}
                     </div>
                   </div>
+
+                  {!sameAsGuarantor && (
+                    <div style={{ marginBottom: 10 }}>
+                      <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 10 }}>
+                        <div>
+                          <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: 4 }}>
+                            <label style={{ fontSize: '0.78rem', fontWeight: 600, margin: 0 }}>PAN {nCgpay.panFromAadhaar ? '(Locked)' : '(Optional)'}</label>
+                            {!nCgpay.panFromAadhaar && nPan.length === 10 && (
+                              <button type="button" onClick={() => nCgpay.verifyPanNumber(nPan, true)} disabled={nCgpay.panBusy} className="emp-btn-secondary" style={{ padding: '0 8px', fontSize: '0.72rem' }}>
+                                {nCgpay.panBusy ? '...' : nCgpay.panVerified ? '✓ Verified' : 'Verify'}
+                              </button>
+                            )}
+                          </div>
+                          <input
+                            type="text"
+                            className="emp-input"
+                            placeholder="ABCDE1234F"
+                            readOnly={nCgpay.panFromAadhaar}
+                            value={nPan}
+                            onChange={(e) => !nCgpay.panFromAadhaar && setNPan(e.target.value.toUpperCase().replace(/[^A-Z0-9]/g, '').slice(0, 10))}
+                            maxLength={10}
+                            style={{ background: nCgpay.panFromAadhaar ? '#eff6ff' : undefined }}
+                          />
+                          <PanHolderBadge busy={nCgpay.panBusy} holderName={nCgpay.panHolderName} lockedFromAadhaar={nCgpay.panFromAadhaar} error={nCgpay.panError} />
+                        </div>
+                        <div>
+                          <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: 4 }}>
+                            <label style={{ fontSize: '0.78rem', fontWeight: 600, margin: 0 }}>Voter ID (Optional)</label>
+                            {nVoterId.length >= 6 && (
+                              <button type="button" onClick={() => nCgpay.verifyVoter(nVoterId, true)} disabled={nCgpay.voterBusy} className="emp-btn-secondary" style={{ padding: '0 8px', fontSize: '0.72rem' }}>
+                                {nCgpay.voterBusy ? '...' : nCgpay.voterVerified ? '✓ Verified' : 'Verify'}
+                              </button>
+                            )}
+                          </div>
+                          <input
+                            type="text"
+                            className="emp-input"
+                            placeholder="ABC1234567"
+                            value={nVoterId}
+                            onChange={(e) => setNVoterId(e.target.value.toUpperCase().replace(/[^A-Z0-9/-]/g, '').slice(0, 20))}
+                          />
+                        </div>
+                      </div>
+                      <VoterDetailsCard details={nCgpay.voterDetails} busy={nCgpay.voterBusy} error={nCgpay.voterError} />
+                    </div>
+                  )}
 
                   {sameAsGuarantor ? (
                     <div style={{ borderTop: '1px solid var(--emp-border)', paddingTop: 10, marginTop: 10 }}>

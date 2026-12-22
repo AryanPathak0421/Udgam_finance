@@ -6,6 +6,7 @@ import { compressImage } from '../../../utils/image.js';
 import useDebounce from '../../../hooks/useDebounce.js';
 import Icon from '../../../components/Icon.jsx';
 import EmpLiveCameraModal from '../components/EmpLiveCameraModal.jsx';
+import { GstDetailsCard, InlineAadhaarOkyc, PanDetailsCard } from '../../../components/CgpayVerifyWidgets.jsx';
 
 const inr = (n) => (n === null || n === undefined || Number.isNaN(Number(n)) ? '—' : `₹${Number(n).toLocaleString('en-IN', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`);
 const cap = (s) => (s ? s[0].toUpperCase() + s.slice(1) : '');
@@ -642,6 +643,8 @@ export default function EmployeeLoanRequisition({ initialKind }) {
     udyamCertificateName: '',
   });
   const [otpChallengeId, setOtpChallengeId] = useState('');
+  const [okycVerified, setOkycVerified] = useState(false);
+  const [okycData, setOkycData] = useState(null);
   const [verifStatus, setVerifStatus] = useState(null);
   const [gstInfo, setGstInfo] = useState(null);
 
@@ -1019,10 +1022,18 @@ export default function EmployeeLoanRequisition({ initialKind }) {
   useEffect(() => {
     if (!isBusiness || !pickedBorrower) {
       setVerifStatus(null);
+      setOkycVerified(false);
+      setOkycData(null);
       return;
     }
-    api.loanRequisitions.verification(pickedBorrower.id || pickedBorrower._id)
-      .then(setVerifStatus)
+    api.loanRequisitions.verification(pickedBorrower.id || pickedBorrower._id, { verifyPan: 1 })
+      .then((res) => {
+        setVerifStatus(res);
+        if (res?.aadhaar?.verified && res?.aadhaar?.details) {
+          setOkycVerified(true);
+          setOkycData(res.aadhaar.details);
+        }
+      })
       .catch(() => {
         setVerifStatus({
           pan: { present: true, formatOk: true, verified: true },
@@ -1302,7 +1313,7 @@ export default function EmployeeLoanRequisition({ initialKind }) {
     }
 
     if (isBusiness) {
-      if (!otpChallengeId) found['business.otp'] = 'Registered Mobile OTP verification is mandatory for Business / MSME loan';
+      if (!otpChallengeId && !okycVerified) found['business.otp'] = 'Aadhaar Link OTP or Registered Mobile OTP verification is mandatory for Business / MSME loan';
       if (!biz.businessName.trim()) found['business.name'] = 'Enter business name';
       if (!biz.gstNumber.trim() || biz.gstNumber.trim().length !== 15) found['business.gst'] = 'Enter valid 15-character GST number';
       if (['msme', 'business'].includes(biz.loanType) && !biz.udgamNumber.trim()) found['business.udgam'] = 'Udyam Registration Number is required';
@@ -1413,6 +1424,7 @@ export default function EmployeeLoanRequisition({ initialKind }) {
             loanType: biz.loanType,
             businessName: biz.businessName.trim(),
             gstNumber: biz.gstNumber.trim(),
+            gstDetails: gstInfo?.details || gstInfo || undefined,
             udgamNumber: biz.udgamNumber.trim(),
             civilScore: Number(biz.civilScore) || undefined,
             shopPhotos: biz.shopPhotos,
@@ -1420,10 +1432,18 @@ export default function EmployeeLoanRequisition({ initialKind }) {
             itr: biz.itr,
             agreement: biz.agreement,
             udyamCertificate: biz.udyamCertificate,
+            otpChallengeId: otpChallengeId || undefined,
+            aadhaarOkycVerified: okycVerified,
+            aadhaarOkycData: okycData || undefined,
+            panDetails: verifStatus?.pan?.details || undefined,
           },
           businessName: biz.businessName.trim(),
           businessType: biz.loanType,
           gstNumber: biz.gstNumber.trim(),
+          gstDetails: gstInfo?.details || gstInfo || undefined,
+          aadhaarOkycVerified: okycVerified,
+          aadhaarOkycData: okycData || undefined,
+          panDetails: verifStatus?.pan?.details || undefined,
           udgamNumber: biz.udgamNumber.trim(),
           shopPhoto1: biz.shopPhotos[0],
           shopPhoto2: biz.shopPhotos[1],
@@ -2358,19 +2378,34 @@ export default function EmployeeLoanRequisition({ initialKind }) {
                 <div style={{ fontSize: '0.78rem', fontWeight: 700, color: '#0f172a', marginBottom: 6 }}>
                   Live KYC &amp; Verification Checks:
                 </div>
-                <div style={{ display: 'flex', flexDirection: 'column', gap: 6, fontSize: '0.75rem' }}>
-                  <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
-                    <span>PAN Card Status:</span>
-                    <span style={{ fontWeight: 700, color: verifStatus?.pan?.verified ? '#16a34a' : '#b45309' }}>
-                      {verifStatus?.pan?.verified ? '✓ Verified' : verifStatus?.pan?.present ? '✓ Format Valid' : '⚠️ Missing'}
-                    </span>
+                <div style={{ display: 'flex', flexDirection: 'column', gap: 8, fontSize: '0.75rem' }}>
+                  <div>
+                    <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
+                      <span>PAN Card Status:</span>
+                      <span style={{ fontWeight: 700, color: verifStatus?.pan?.verified ? '#16a34a' : '#b45309' }}>
+                        {verifStatus?.pan?.verified ? `✓ Verified${verifStatus?.pan?.holderName ? ` — ${verifStatus.pan.holderName}` : ''}` : verifStatus?.pan?.present ? '✓ Format Valid' : '⚠️ Missing'}
+                      </span>
+                    </div>
+                    {verifStatus?.pan?.details && !verifStatus.pan.details.error && <PanDetailsCard details={verifStatus.pan.details} />}
                   </div>
                   <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
                     <span>Aadhaar Number:</span>
                     <span style={{ fontWeight: 700 }}>{verifStatus?.aadhaar?.masked || 'XXXX XXXX 1234'}</span>
                   </div>
-                  <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
-                    <span>Registered Mobile OTP:</span>
+                  <div>
+                    <div style={{ fontWeight: 600, marginBottom: 4 }}>Aadhaar Link OTP (CGPey OKYC):</div>
+                    <InlineAadhaarOkyc
+                      memberId={pickedBorrower?.id || pickedBorrower?._id}
+                      buttonLabel="Verify Aadhaar OTP"
+                      onVerified={(aData) => {
+                        setOkycVerified(true);
+                        setOkycData(aData);
+                        setErrors((er) => ({ ...er, 'business.otp': undefined }));
+                      }}
+                    />
+                  </div>
+                  <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap', gap: 6 }}>
+                    <span>Registered Mobile OTP (Fallback):</span>
                     <BorrowerOtpBox
                       memberId={pickedBorrower?.id || pickedBorrower?._id}
                       verified={Boolean(otpChallengeId)}
@@ -2397,6 +2432,7 @@ export default function EmployeeLoanRequisition({ initialKind }) {
                     style={{ textTransform: 'uppercase' }}
                   />
                   {gstInfo?.ok && <div style={{ fontSize: '0.7rem', color: '#16a34a', fontWeight: 600 }}>✓ Valid GST (State {gstInfo.stateCode})</div>}
+                  {gstInfo?.ok && <GstDetailsCard details={gstInfo.details || gstInfo} />}
                   {errors['business.gst'] && <div style={{ fontSize: '0.7rem', color: '#dc2626', fontWeight: 600 }}>{errors['business.gst']}</div>}
                 </div>
                 {['msme', 'business'].includes(biz.loanType) && (

@@ -50,12 +50,19 @@ export async function verifyGstin(gstin) {
   try {
     const res = await verifyGstWithCgpay(gstin);
     if (res?.success || res?.status === 'VERIFIED') {
+      const d = res?.data || {};
       return {
         status: 'verified',
-        businessName: res?.data?.businessName || res?.data?.legalName || '',
-        tradeName: res?.data?.tradeName || '',
-        gstStatus: res?.data?.status || 'Active',
-        data: res?.data,
+        businessName: d.legalName || d.businessName || d.tradeName || '',
+        legalName: d.legalName || d.businessName || '',
+        tradeName: d.tradeName || '',
+        gstStatus: d.registrationStatus || d.status || 'Active',
+        registrationDate: d.registrationDate || '',
+        constitutionOfBusiness: d.constitutionOfBusiness || '',
+        taxpayerType: d.taxpayerType || '',
+        natureOfBusiness: Array.isArray(d.natureOfBusiness) ? d.natureOfBusiness : [],
+        address: d.addressText || '',
+        data: d,
       };
     }
     return { status: 'not_found', message: res?.message };

@@ -106,9 +106,10 @@ export default function MemberKyc() {
         aadhaarNumber: aadhaarInput,
       });
       if (res.success || res.status === 'VERIFIED') {
+        const aData = res.data?.aadhaarData || res.aadhaarData || res.data || {};
         setAadhaarVerified(true);
         setOkycSession({ open: false, sessionId: '', otp: '' });
-        setSuccessMsg(`✓ Aadhaar OKYC successfully verified: ${res.data?.name || 'Approved'}`);
+        setSuccessMsg(`✓ Aadhaar OKYC successfully verified: ${aData?.name || 'Approved'}`);
         await loadKyc();
       } else {
         setError(res.message || 'Aadhaar OTP verification failed');

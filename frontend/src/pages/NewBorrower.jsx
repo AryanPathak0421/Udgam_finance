@@ -11,6 +11,7 @@ import useDebounce from '../hooks/useDebounce.js';
 import { compressImage } from '../utils/image.js';
 import { downloadMemberPdf } from '../utils/memberPdf.js';
 import { todayIso } from '../utils/format.js';
+import { BankHolderCard, MemberVerificationSummary, PanHolderBadge, VoterDetailsCard, useCgpayKyc } from '../components/CgpayVerifyWidgets.jsx';
 
 const LIMIT = 25;
 const CREATORS = ['super_admin', 'admin', 'branch_manager', 'loan_officer', 'field_officer'];
@@ -245,6 +246,30 @@ export function BorrowerForm({ branches, options, onCancel, onSaved, member = nu
   const [verifying, setVerifying] = useState({ pan: false, aadhaar: false, okycOtp: false });
   const [okycSession, setOkycSession] = useState({ open: false, sessionId: '', otp: '' });
 
+  const cgpay = useCgpayKyc({
+    aadhaar: form.aadhaar,
+    pan: form.pan,
+    voterId: form.voterId,
+    accountNumber: form.accountNumber,
+    ifsc: form.ifsc,
+    checkDuplicate: !isEdit,
+    skipInitialAutoLookup: isEdit,
+    initialPanHolderName: member?.panHolderName || '',
+    initialPanFromAadhaar: Boolean(member?.panFromAadhaar),
+    initialVoterDetails: member?.voterDetails || null,
+    initialAccountHolderName: member?.accountHolderName || '',
+    initialBankDetails: member?.bankVerifiedDetails || null,
+    initialAadhaarDetails: member?.aadhaarDetails || null,
+    onPanFromAadhaar: (panVal, holder) => {
+      setForm((f) => ({ ...f, pan: panVal, ...(holder && !f.name ? { name: holder } : {}) }));
+      setPanVerified(true);
+      setErrors((er) => ({ ...er, pan: undefined }));
+    },
+    onBankHolderFound: (_holder, bankName) => {
+      if (bankName) setForm((f) => ({ ...f, bankName: f.bankName || bankName }));
+    },
+  });
+
   const handleVerifyPan = async () => {
     if (!form.pan || !/^[A-Z]{5}\d{4}[A-Z]$/.test(form.pan)) {
       toast.error('Enter a valid 10-character PAN');
@@ -304,13 +329,15 @@ export function BorrowerForm({ branches, options, onCancel, onSaved, member = nu
         aadhaarNumber: form.aadhaar,
       });
       if (res.success || res.status === 'VERIFIED') {
+        const aData = res.data?.aadhaarData || res.aadhaarData || res.data || {};
+        cgpay.setOkycData(aData);
         setAadhaarVerified(true);
         setOkycSession({ open: false, sessionId: '', otp: '' });
-        if (res.data?.name && !form.name) {
-          setForm((prev) => ({ ...prev, name: res.data.name }));
+        if (aData?.name && !form.name) {
+          setForm((prev) => ({ ...prev, name: aData.name }));
         }
-        if (res.data?.address && !form.address) {
-          setForm((prev) => ({ ...prev, address: res.data.address }));
+        if (aData?.address && !form.address) {
+          setForm((prev) => ({ ...prev, address: aData.address }));
         }
         toast.success('Aadhaar successfully verified with CGPey OKYC');
       } else {
@@ -482,11 +509,11 @@ export function BorrowerForm({ branches, options, onCancel, onSaved, member = nu
     setSaving(true);
     try {
       if (isEdit) {
-        const r = await api.members.update(member.id, { ...form, mobileChallengeId: mobileCh || undefined });
+        const r = await api.members.update(member.id, { ...form, ...cgpay.submissionMeta, mobileChallengeId: mobileCh || undefined });
         toast.success('Member details updated');
         onSaved(r.member);
       } else {
-        const r = await api.members.create({ ...form, mobileChallengeId: mobileCh });
+        const r = await api.members.create({ ...form, ...cgpay.submissionMeta, mobileChallengeId: mobileCh });
         toast.success(`Borrower added — ${r.member.code}`);
         onSaved(r.member);
       }
@@ -612,7 +639,7 @@ export function BorrowerForm({ branches, options, onCancel, onSaved, member = nu
         <h3 className="section-title">KYC &amp; bank</h3>
         <div className="form-grid">
           <FormField id="aadhaar" label="Aadhaar number" required error={errors.aadhaar}
-            hint={aadhaarVerified ? '✓ Verified via CGPey Aadhaar OKYC' : '12 digits. Verify with OTP.'}>
+            hint={cgpay.aadhaarBusy ? 'Checking Aadhaar-linked PAN…' : (cgpay.aadhaarPanMsg || (aadhaarVerified ? '✓ Verified via CGPey Aadhaar OKYC' : '12 digits. Linked PAN is auto-fetched.'))}>
             <div style={{ display: 'flex', gap: 6, alignItems: 'center' }}>
               <input id="aadhaar" value={form.aadhaar} onChange={(e) => { setAadhaarVerified(false); setDigits('aadhaar', 12)(e); }} inputMode="numeric" maxLength={12} style={{ flex: 1 }} />
               {form.aadhaar.length === 12 && (
@@ -629,24 +656,51 @@ export function BorrowerForm({ branches, options, onCancel, onSaved, member = nu
             </div>
           </FormField>
           <FormField id="pan" label="PAN number" required={!isEdit} error={errors.pan}
-            hint={panVerified ? '✓ Verified with CGPey PAN Service' : form.pan && panValid && form.pan[3] === 'P' ? '✓ Format valid. Click verify.' : 'Required. Format: ABCDE1234F'}>
+            hint={cgpay.panFromAadhaar ? 'Auto-fetched from Aadhaar (locked).' : (panVerified || cgpay.panVerified ? '✓ Verified with CGPey PAN Service' : form.pan && panValid && form.pan[3] === 'P' ? '✓ Format valid.' : 'Required. Format: ABCDE1234F')}>
             <div style={{ display: 'flex', gap: 6, alignItems: 'center' }}>
-              <input id="pan" value={form.pan} onChange={(e) => { setPanVerified(false); setUpper('pan', 10)(e); }} maxLength={10} style={{ flex: 1 }} />
-              {form.pan.length === 10 && panValid && (
+              <input
+                id="pan"
+                value={form.pan}
+                readOnly={cgpay.panFromAadhaar}
+                onChange={(e) => { if (!cgpay.panFromAadhaar) { setPanVerified(false); setUpper('pan', 10)(e); } }}
+                maxLength={10}
+                style={{ flex: 1, background: cgpay.panFromAadhaar ? '#eff6ff' : undefined }}
+              />
+              {form.pan.length === 10 && panValid && !cgpay.panFromAadhaar && (
                 <button
                   type="button"
-                  className={`btn sm ${panVerified ? 'success' : 'secondary'}`}
-                  onClick={handleVerifyPan}
-                  disabled={verifying.pan}
+                  className={`btn sm ${panVerified || cgpay.panVerified ? 'success' : 'secondary'}`}
+                  onClick={() => cgpay.verifyPanNumber(form.pan, true)}
+                  disabled={cgpay.panBusy || verifying.pan}
                   style={{ whiteSpace: 'nowrap' }}
                 >
-                  {verifying.pan ? 'Checking…' : panVerified ? '✓ Verified' : 'Verify PAN'}
+                  {cgpay.panBusy || verifying.pan ? 'Checking…' : panVerified || cgpay.panVerified ? '✓ Verified' : 'Verify PAN'}
                 </button>
               )}
             </div>
+            <PanHolderBadge
+              busy={cgpay.panBusy}
+              holderName={cgpay.panHolderName}
+              lockedFromAadhaar={cgpay.panFromAadhaar}
+              error={cgpay.panError}
+            />
           </FormField>
           <FormField id="voterId" label="Voter ID number" required={!isEdit} error={errors.voterId} hint="Required. Format: ABC1234567">
-            <input id="voterId" value={form.voterId} onChange={setUpper('voterId', 20)} maxLength={20} />
+            <div style={{ display: 'flex', gap: 6, alignItems: 'center' }}>
+              <input id="voterId" value={form.voterId} onChange={setUpper('voterId', 20)} maxLength={20} style={{ flex: 1 }} />
+              {form.voterId.length >= 6 && (
+                <button
+                  type="button"
+                  className={`btn sm ${cgpay.voterVerified ? 'success' : 'secondary'}`}
+                  onClick={() => cgpay.verifyVoter(form.voterId, true)}
+                  disabled={cgpay.voterBusy}
+                  style={{ whiteSpace: 'nowrap' }}
+                >
+                  {cgpay.voterBusy ? 'Checking…' : cgpay.voterVerified ? '✓ Verified' : 'Verify Voter ID'}
+                </button>
+              )}
+            </div>
+            <VoterDetailsCard details={cgpay.voterDetails} busy={cgpay.voterBusy} error={cgpay.voterError} />
           </FormField>
           <FormField id="bankName" label="Bank name" required error={errors.bankName}>
             <input id="bankName" value={form.bankName} onChange={set('bankName')} maxLength={80} />
@@ -659,8 +713,16 @@ export function BorrowerForm({ branches, options, onCancel, onSaved, member = nu
             }>
             <input id="ifsc" value={form.ifsc} onChange={setUpper('ifsc', 11)} maxLength={11} />
           </FormField>
-          <FormField id="accountNumber" label="Account number" required error={errors.accountNumber || accountTaken} hint="9 to 18 digits. One account number can be used for one member only.">
+          <FormField id="accountNumber" label="Account number" required error={errors.accountNumber || accountTaken} hint="9 to 18 digits. Pennyless account verification runs automatically with IFSC.">
             <input id="accountNumber" value={form.accountNumber} onChange={(e) => { setAccountTaken(''); setDigits('accountNumber', 18)(e); }} onBlur={checkAccount} inputMode="numeric" maxLength={18} />
+            <BankHolderCard
+              busy={cgpay.bankBusy}
+              holderName={cgpay.accountHolderName}
+              details={cgpay.bankDetails}
+              error={cgpay.bankError}
+              canVerify={/^\d{9,18}$/.test(form.accountNumber) && /^[A-Z]{4}0[A-Z0-9]{6}$/.test(form.ifsc)}
+              onVerify={() => cgpay.verifyBank(form.accountNumber, form.ifsc, true)}
+            />
           </FormField>
           <div className="span-2" style={{ marginTop: 6 }}>
             <PhotoField
@@ -775,6 +837,7 @@ function MemberDetail({ id, onClose }) {
               ['Nominee', m.nominee ? `${m.nominee.name} (${m.nominee.mobile})` : 'Not added'],
             ]}
           />
+          <MemberVerificationSummary member={m} title="CGPey Backend Verification Details" />
           <div className="stamp-view sign-row" style={{ marginTop: 16 }}>
             {[['Member photo', m.memberPhoto], ['Signature', m.signaturePhoto], ['Aadhaar front', m.aadhaarPhoto], ['Aadhaar back', m.aadhaarBackPhoto], ['PAN', m.panPhoto], ['Voter ID', m.voterPhoto], ['Bank passbook', m.passbookPhoto]].map(([l, src]) => (
               <div key={l}>

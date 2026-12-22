@@ -14,6 +14,7 @@ import { compressImage } from '../utils/image.js';
 import { EmployeeSelect, PhotoField } from './NewBorrower.jsx';
 import { ProductSchemeField } from './ProductSchemeField.jsx';
 import { todayIso } from '../utils/format.js';
+import { GstDetailsCard, InlineAadhaarOkyc, PanDetailsCard } from '../components/CgpayVerifyWidgets.jsx';
 
 const ADMINS = ['super_admin', 'admin'];
 const todayISO = () => todayIso();
@@ -336,6 +337,8 @@ function RequisitionForm({ kind }) {
   const [civilScore, setCivilScore] = useState('');
   const [biz, setBiz] = useState({ loanType: '', businessName: '', gstNumber: '', udgamNumber: '', civilScore: '', shopPhotos: ['', '', ''], bankStatement: '', bankStatementName: '', itr: '', itrName: '', agreement: '', agreementName: '', udyamCertificate: '', udyamCertificateName: '' });
   const [otpId, setOtpId] = useState(''); // business loan: OTP sent to the borrower's registered mobile, verified
+  const [okycVerified, setOkycVerified] = useState(false);
+  const [okycData, setOkycData] = useState(null);
   const [memberForms, setMemberForms] = useState({}); // group loan: form photos of each member { memberId: { front, back } }
   const [picked, setPicked] = useState(null);
   const [gstInfo, setGstInfo] = useState(null); // live check of the GST number
@@ -476,9 +479,17 @@ function RequisitionForm({ kind }) {
   useEffect(() => {
     if (!isBusiness || !picked) {
       setVerif(null);
+      setOkycVerified(false);
+      setOkycData(null);
       return;
     }
-    api.loanRequisitions.verification(picked.id).then(setVerif).catch(() => setVerif(null));
+    api.loanRequisitions.verification(picked.id, { verifyPan: 1 }).then((res) => {
+      setVerif(res);
+      if (res?.aadhaar?.verified && res?.aadhaar?.details) {
+        setOkycVerified(true);
+        setOkycData(res.aadhaar.details);
+      }
+    }).catch(() => setVerif(null));
   }, [isBusiness, picked]);
   useEffect(() => {
     const cs = detail?.borrower?.civilCheck?.score;
@@ -563,7 +574,7 @@ function RequisitionForm({ kind }) {
       if (!biz.bankStatement) found['business.bankStatement'] = 'Upload the bank statement';
       if (biz.loanType === 'msme' && !biz.udyamCertificate) found['business.udyamCertificate'] = 'Upload the Udyam certificate';
       if (verif && !verif.aadhaar.present) found['business.aadhaarNumber'] = 'The borrower has no Aadhaar number on record';
-      if (!otpId) found['business.otp'] = "Verify the OTP sent to the borrower's registered mobile number";
+      if (!otpId && !okycVerified) found['business.otp'] = "Verify the Aadhaar OTP or borrower's registered mobile OTP";
     }
     if (!form.schemeId) found.schemeId = kind === 'product' ? 'Select the product' : 'Select a loan scheme';
     if (scheme?.civilRequired) {
@@ -606,7 +617,7 @@ function RequisitionForm({ kind }) {
         ...(isGroup && extraRows.length ? { additional: extraRows.map((r) => ({ member: r.m.id, stockProduct: r.p.id, quantity: r.qty })) } : {}),
         ...(isGroup ? { group: picked.id, memberIds: effective.map((m) => m.id) } : { member: picked.id }),
         ...(isBusiness
-          ? { business: { loanType: biz.loanType, businessName: biz.businessName.trim(), gstNumber: biz.gstNumber.trim(), udgamNumber: ['business', 'msme'].includes(biz.loanType) ? biz.udgamNumber.trim() : '', civilScore: Number(biz.civilScore), shopPhotos: biz.shopPhotos, bankStatement: biz.bankStatement, itr: biz.itr, agreement: biz.agreement, udyamCertificate: biz.udyamCertificate, otpChallengeId: otpId } }
+          ? { business: { loanType: biz.loanType, businessName: biz.businessName.trim(), gstNumber: biz.gstNumber.trim(), udgamNumber: ['business', 'msme'].includes(biz.loanType) ? biz.udgamNumber.trim() : '', civilScore: Number(biz.civilScore), shopPhotos: biz.shopPhotos, bankStatement: biz.bankStatement, itr: biz.itr, agreement: biz.agreement, udyamCertificate: biz.udyamCertificate, otpChallengeId: otpId || undefined, aadhaarOkycVerified: okycVerified, aadhaarOkycData: okycData || undefined, panDetails: verif?.pan?.details || undefined } }
           : {}),
       };
       const r = await api.loanRequisitions.create(kind, payload);
@@ -883,16 +894,17 @@ function RequisitionForm({ kind }) {
             ) : !verif ? (
               <div className="muted" style={{ marginBottom: 12 }}>Checking…</div>
             ) : (
-              <div className="table-wrap" style={{ marginBottom: 14, maxWidth: 560 }}>
+              <div className="table-wrap" style={{ marginBottom: 14, maxWidth: 680 }}>
                 <table className="data-table">
                   <tbody>
                     <tr>
                       <td>PAN</td>
                       <td>
                         {!verif.pan.present ? <span className="badge danger">PAN missing — add it to the member first</span>
-                          : verif.pan.verified ? <span className="badge green">Verified</span>
-                            : verif.pan.formatOk ? <span className="badge grey">Format valid · holder check not done (PAN service not connected)</span>
+                          : verif.pan.verified ? <span className="badge green">Verified{verif.pan.holderName ? ` — ${verif.pan.holderName}` : ''}</span>
+                            : verif.pan.formatOk ? <span className="badge grey">Format valid</span>
                               : <span className="badge danger">PAN is not valid</span>}
+                        {verif.pan.details && !verif.pan.details.error && <PanDetailsCard details={verif.pan.details} />}
                       </td>
                     </tr>
                     <tr>
@@ -903,18 +915,24 @@ function RequisitionForm({ kind }) {
                       </td>
                     </tr>
                     <tr>
-                      <td>OTP to the registered mobile</td>
+                      <td>Aadhaar Link OTP (CGPey OKYC)</td>
                       <td>
-                        <BorrowerOtp member={picked.id} verified={Boolean(otpId)} onVerified={setOtpId} onReset={() => setOtpId('')} />
+                        <InlineAadhaarOkyc
+                          memberId={picked.id}
+                          buttonLabel="Verify Aadhaar OTP"
+                          onVerified={(aData) => {
+                            setOkycVerified(true);
+                            setOkycData(aData);
+                            setErrors((er) => ({ ...er, 'business.otp': undefined }));
+                          }}
+                        />
                         {errors['business.otp'] && <div className="field-error" role="alert">{errors['business.otp']}</div>}
                       </td>
                     </tr>
                     <tr>
-                      <td>Aadhaar OTP</td>
+                      <td>Mobile OTP (Optional fallback)</td>
                       <td>
-                        {verif.aadhaar.otpServiceConnected
-                          ? <span className="badge grey">Aadhaar OTP service is connected</span>
-                          : <span className="badge grey">Not done — Aadhaar OTP service is not connected, so it is recorded as not verified</span>}
+                        <BorrowerOtp member={picked.id} verified={Boolean(otpId)} onVerified={setOtpId} onReset={() => setOtpId('')} />
                       </td>
                     </tr>
                   </tbody>
@@ -938,6 +956,7 @@ function RequisitionForm({ kind }) {
               <FormField id="gstNumber" label="GST number" required error={errors['business.gstNumber'] || (gstInfo && gstInfo.ok === false ? gstInfo.message : '')}
                 hint={gstInfo?.ok ? `✓ Valid GST number (${gstInfo.gstStatus || 'Active'})${gstInfo.businessName ? ` — ${gstInfo.businessName}` : ''}${gstInfo.panMatched ? ', PAN matches the borrower' : ''}` : 'Required: 15 characters, e.g. 27ABCPD1234F1ZC'}>
                 <input id="gstNumber" value={biz.gstNumber} onChange={(e) => { setBiz((x) => ({ ...x, gstNumber: e.target.value.toUpperCase().slice(0, 15) })); setErrors((er) => ({ ...er, 'business.gstNumber': undefined })); }} maxLength={15} />
+                {gstInfo?.ok && <GstDetailsCard details={gstInfo.details || gstInfo} />}
               </FormField>
               {[0, 1, 2].map((i) => (
                 <PhotoField key={i} id={`shopPhoto${i + 1}`} label={i === 2 ? 'Staff + shop photo' : `Shop photo ${i + 1}`} cameraOnly required value={biz.shopPhotos[i]} error={i === 0 ? errors['business.shopPhoto'] : undefined}

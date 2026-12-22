@@ -8,8 +8,9 @@ import useDebounce from '../hooks/useDebounce.js';
 import { useAuth } from '../context/AuthContext.jsx';
 import { EmployeeSelect, OtpVerify, PhotoField } from './NewBorrower.jsx';
 import { downloadMemberPdf } from '../utils/memberPdf.js';
+import { MemberVerificationSummary, PanHolderBadge, VoterDetailsCard, useCgpayKyc } from '../components/CgpayVerifyWidgets.jsx';
 
-const EMPTY = { employeeCode: '', name: '', mobile: '', aadhaar: '', pan: '', photo: '', signature: '', aadhaarPhoto: '', aadhaarBackPhoto: '', panPhoto: '', jointPhoto: '' };
+const EMPTY = { employeeCode: '', name: '', mobile: '', aadhaar: '', pan: '', voterId: '', photo: '', signature: '', aadhaarPhoto: '', aadhaarBackPhoto: '', panPhoto: '', voterPhoto: '', jointPhoto: '' };
 
 const fromPerson = (p) => ({
   employeeCode: p?.employeeCode || '',
@@ -17,11 +18,13 @@ const fromPerson = (p) => ({
   mobile: p?.mobile || '',
   aadhaar: '',
   pan: '',
+  voterId: p?.voterId || '',
   photo: p?.photo || '',
   signature: p?.signature || '',
   aadhaarPhoto: p?.aadhaarPhoto || '',
   aadhaarBackPhoto: p?.aadhaarBackPhoto || '',
   panPhoto: p?.panPhoto || '',
+  voterPhoto: p?.voterPhoto || '',
   jointPhoto: p?.jointPhoto || '',
 });
 
@@ -38,6 +41,19 @@ function PartySection({ kind, member, onSaved }) {
   const [challenge, setChallenge] = useState('');
   const [same, setSame] = useState(Boolean(kind === 'nominee' && existing?.sameAsGuarantor));
   const [saving, setSaving] = useState(false);
+
+  const cgpay = useCgpayKyc({
+    aadhaar: form.aadhaar,
+    pan: form.pan,
+    voterId: form.voterId,
+    initialPanHolderName: existing?.panHolderName || '',
+    initialPanFromAadhaar: Boolean(existing?.panFromAadhaar),
+    initialVoterDetails: existing?.voterDetails || null,
+    onPanFromAadhaar: (panVal, holder) => {
+      setForm((f) => ({ ...f, pan: panVal, ...(holder && !f.name ? { name: holder } : {}) }));
+      setErrors((er) => ({ ...er, pan: undefined }));
+    },
+  });
 
   // A different member (or fresh data after a save) resets the form.
   useEffect(() => {
@@ -92,7 +108,7 @@ function PartySection({ kind, member, onSaved }) {
       if (!form.aadhaarBackPhoto) found.aadhaarBackPhoto = 'Aadhaar back photo is required';
       if (form.pan && !form.panPhoto) found.panPhoto = 'PAN photo is required when a PAN is given';
       if (kind === 'guarantor' && !form.jointPhoto) found.jointPhoto = 'The joint photo of the member and the guarantor is required';
-      payload = { ...form, mobileChallengeId: challenge || undefined };
+      payload = { ...form, ...cgpay.submissionMeta, mobileChallengeId: challenge || undefined };
     }
     setErrors(found);
     if (Object.keys(found).length) return toast.error('Please correct the highlighted fields');
@@ -158,16 +174,38 @@ function PartySection({ kind, member, onSaved }) {
                 )}
               </FormField>
               <FormField id={`${kind}-aadhaar`} label="Aadhaar number" required error={errors.aadhaar}
-                hint={existing ? `Saved: ${existing.aadhaar}. Enter it again to save changes.` : undefined}>
+                hint={cgpay.aadhaarBusy ? 'Checking Aadhaar-linked PAN…' : (cgpay.aadhaarPanMsg || (existing ? `Saved: ${existing.aadhaar}. Enter it again to save changes.` : undefined))}>
                 <input id={`${kind}-aadhaar`} value={form.aadhaar} onChange={setDigits('aadhaar', 12)} inputMode="numeric" maxLength={12} />
               </FormField>
               <FormField id={`${kind}-pan`} label="PAN number" error={errors.pan} hint={
-                  /^[A-Z]{5}\d{4}[A-Z]$/.test(form.pan)
-                    ? (form.pan[3] === 'P' ? '✓ PAN format is valid' : 'A PAN of an individual has P as the 4th letter')
-                    : existing?.pan ? `Saved: ${existing.pan}${existing.panVerified ? ' (verified)' : ''}. Enter it again to keep it.` : 'Optional. Format: ABCDE1234F'
+                  cgpay.panFromAadhaar ? 'Auto-fetched from Aadhaar (locked).'
+                    : /^[A-Z]{5}\d{4}[A-Z]$/.test(form.pan)
+                      ? (form.pan[3] === 'P' ? '✓ PAN format is valid' : 'A PAN of an individual has P as the 4th letter')
+                      : existing?.pan ? `Saved: ${existing.pan}${existing.panVerified ? ' (verified)' : ''}. Enter it again to keep it.` : 'Optional. Format: ABCDE1234F'
                 }>
-                <input id={`${kind}-pan`} value={form.pan} maxLength={10}
-                  onChange={(e) => setForm((f) => ({ ...f, pan: e.target.value.toUpperCase().replace(/[^A-Z0-9]/g, '').slice(0, 10) }))} />
+                <div style={{ display: 'flex', gap: 6, alignItems: 'center' }}>
+                  <input id={`${kind}-pan`} value={form.pan} maxLength={10} readOnly={cgpay.panFromAadhaar}
+                    style={{ flex: 1, background: cgpay.panFromAadhaar ? '#eff6ff' : undefined }}
+                    onChange={(e) => { if (!cgpay.panFromAadhaar) setForm((f) => ({ ...f, pan: e.target.value.toUpperCase().replace(/[^A-Z0-9]/g, '').slice(0, 10) })); }} />
+                  {/^[A-Z]{5}\d{4}[A-Z]$/.test(form.pan) && !cgpay.panFromAadhaar && (
+                    <button type="button" className="btn sm secondary" disabled={cgpay.panBusy} onClick={() => cgpay.verifyPanNumber(form.pan, true)}>
+                      {cgpay.panBusy ? '…' : cgpay.panVerified ? '✓ Verified' : 'Verify PAN'}
+                    </button>
+                  )}
+                </div>
+                <PanHolderBadge busy={cgpay.panBusy} holderName={cgpay.panHolderName} lockedFromAadhaar={cgpay.panFromAadhaar} error={cgpay.panError} />
+              </FormField>
+              <FormField id={`${kind}-voter`} label="Voter ID number" error={errors.voterId} hint="Optional. Verify to load Election Registry details.">
+                <div style={{ display: 'flex', gap: 6, alignItems: 'center' }}>
+                  <input id={`${kind}-voter`} value={form.voterId} maxLength={20} style={{ flex: 1 }}
+                    onChange={(e) => setForm((f) => ({ ...f, voterId: e.target.value.toUpperCase().replace(/[^A-Z0-9/-]/g, '').slice(0, 20) }))} />
+                  {form.voterId.length >= 6 && (
+                    <button type="button" className="btn sm secondary" disabled={cgpay.voterBusy} onClick={() => cgpay.verifyVoter(form.voterId, true)}>
+                      {cgpay.voterBusy ? '…' : cgpay.voterVerified ? '✓ Verified' : 'Verify Voter ID'}
+                    </button>
+                  )}
+                </div>
+                <VoterDetailsCard details={cgpay.voterDetails} busy={cgpay.voterBusy} error={cgpay.voterError} />
               </FormField>
             </>
           )}
@@ -182,6 +220,7 @@ function PartySection({ kind, member, onSaved }) {
               <PhotoField id={`${kind}-aadhaarPhoto`} label="Aadhaar front photo" required value={form.aadhaarPhoto} error={errors.aadhaarPhoto} onChange={setPhoto('aadhaarPhoto')} />
               <PhotoField id={`${kind}-aadhaarBackPhoto`} label="Aadhaar back photo" required value={form.aadhaarBackPhoto} error={errors.aadhaarBackPhoto} onChange={setPhoto('aadhaarBackPhoto')} />
               <PhotoField id={`${kind}-panPhoto`} label="PAN photo" required={Boolean(form.pan)} value={form.panPhoto} error={errors.panPhoto} onChange={setPhoto('panPhoto')} />
+              <PhotoField id={`${kind}-voterPhoto`} label="Voter ID photo" value={form.voterPhoto} error={errors.voterPhoto} onChange={setPhoto('voterPhoto')} />
               <PhotoField id={`${kind}-jointPhoto`} label={`Member & ${label.toLowerCase()} joint photo${kind === 'guarantor' ? '' : ' (optional)'}`} required={kind === 'guarantor'} value={form.jointPhoto} error={errors.jointPhoto} onChange={setPhoto('jointPhoto')} />
             </div>
           </>
@@ -194,6 +233,7 @@ function PartySection({ kind, member, onSaved }) {
             {saving ? 'Saving…' : same ? 'Save nominee (same as guarantor)' : `Save ${label.toLowerCase()}`}
           </button>
         </div>
+        {existing && <MemberVerificationSummary member={existing} title={`Saved ${label} Verification Summary`} />}
       </div>
     </form>
   );

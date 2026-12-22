@@ -21,6 +21,7 @@ export default function EmployeeCivilCheck() {
   const [gender, setGender] = useState('female');
   const [address, setAddress] = useState('');
   const [bureau, setBureau] = useState('CIBIL');
+  const [fullReport, setFullReport] = useState(false);
   const [autoAdd, setAutoAdd] = useState(true);
 
   // Results & status
@@ -115,6 +116,7 @@ export default function EmployeeCivilCheck() {
         gender,
         address: address.trim(),
         bureau,
+        fullReport,
         autoAddMember: mode === 'new' && autoAdd,
       };
 
@@ -392,11 +394,24 @@ export default function EmployeeCivilCheck() {
               </label>
               <select value={bureau} onChange={(e) => setBureau(e.target.value)} className="emp-input" style={{ width: '100%' }}>
                 <option value="CIBIL">CIBIL</option>
-                <option value="EXPERIAN">EXPERIAN</option>
-                <option value="EQUIFAX">EQUIFAX</option>
-                <option value="CRIF">CRIF High Mark</option>
+                <option value="Experian">EXPERIAN</option>
+                <option value="Equifax">EQUIFAX</option>
+                <option value="CRIF High Mark">CRIF High Mark</option>
               </select>
             </div>
+          </div>
+
+          <div style={{ background: '#f8fafc', padding: 10, borderRadius: 8, border: '1px solid var(--emp-border)', display: 'flex', alignItems: 'center', gap: 8 }}>
+            <input
+              type="checkbox"
+              id="full-report-check"
+              checked={fullReport}
+              onChange={(e) => setFullReport(e.target.checked)}
+              style={{ width: 18, height: 18, cursor: 'pointer' }}
+            />
+            <label htmlFor="full-report-check" style={{ fontSize: '0.82rem', fontWeight: 600, color: 'var(--emp-text)', cursor: 'pointer' }}>
+              Fetch full CGPey credit report (requires Name + Mobile + PAN)
+            </label>
           </div>
 
           {mode === 'new' && (
@@ -414,6 +429,19 @@ export default function EmployeeCivilCheck() {
               />
             </div>
           )}
+
+          <div style={{ background: '#f8fafc', padding: 10, borderRadius: 8, border: '1px solid var(--emp-border)', display: 'flex', alignItems: 'center', gap: 8 }}>
+            <input
+              type="checkbox"
+              id="full-report-check"
+              checked={fullReport}
+              onChange={(e) => setFullReport(e.target.checked)}
+              style={{ width: 18, height: 18, cursor: 'pointer' }}
+            />
+            <label htmlFor="full-report-check" style={{ fontSize: '0.82rem', fontWeight: 600, color: 'var(--emp-text)', cursor: 'pointer' }}>
+              Fetch full CGPey credit report (requires Name + Mobile + PAN)
+            </label>
+          </div>
 
           {mode === 'new' && (
             <div style={{ background: '#f8fafc', padding: 10, borderRadius: 8, border: '1px solid var(--emp-border)', display: 'flex', alignItems: 'center', gap: 8 }}>

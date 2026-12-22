@@ -9,6 +9,7 @@ import { useToast } from '../components/ui/Toast.jsx';
 import Pagination from '../components/ui/Pagination.jsx';
 import { DetailList, EmptyState, ErrorState, PageHeader, Spinner } from '../components/ui/Feedback.jsx';
 import useDebounce from '../hooks/useDebounce.js';
+import { AadhaarOkycCard, GstDetailsCard, PanDetailsCard } from '../components/CgpayVerifyWidgets.jsx';
 
 const LIMIT = 25;
 const CREATORS = ['super_admin', 'admin', 'branch_manager', 'loan_officer', 'field_officer'];
@@ -92,7 +93,7 @@ export function Detail({ id, onClose, onChanged }) {
                 : []),
               ...(r.product ? [['Stock product', `${r.product.code} — ${r.product.name}`], ['Units × price', `${r.product.quantity} × ${inr(r.product.unitPrice)}`]] : []),
               ...(r.civilCheck ? [['Civil check', `${r.civilCheck.score} (${r.civilCheck.bureau}, ${r.civilCheck.reportDate})`]] : []),
-              ...(r.verification ? [['PAN', r.verification.panVerified ? 'Verified' : r.verification.panFormatOk ? 'Format valid, holder check not done' : 'Not valid'], ['Aadhaar number', r.verification.aadhaarMatched ? 'Entered and matches the member record' : 'Not matched'], ['OTP to registered mobile', r.verification.otpVerifiedAt ? `Verified ${new Date(r.verification.otpVerifiedAt).toLocaleString('en-IN')}` : 'Not done'], ['Aadhaar e-KYC (UIDAI)', r.verification.aadhaarOtp === 'verified' ? 'Verified' : 'Not done (service not connected)']] : []),
+              ...(r.verification ? [['PAN', r.verification.panVerified ? 'Verified' : r.verification.panFormatOk ? 'Format valid, holder check not done' : 'Not valid'], ['Aadhaar number', r.verification.aadhaarMatched ? 'Entered and matches the member record' : 'Not matched'], ['OTP to registered mobile', r.verification.otpVerifiedAt ? `Verified ${new Date(r.verification.otpVerifiedAt).toLocaleString('en-IN')}` : 'Not done'], ['Aadhaar e-KYC (OKYC)', r.verification.aadhaarOtp === 'verified' ? '✓ Verified' : 'Not done']] : []),
               ['Scheme', `${r.schemeCode} — ${r.schemeName}`],
               [r.group ? 'Amount per member' : 'Request amount', inr(r.amount)],
               ...(r.group ? [['Group total', inr(r.totalAmount)]] : []),
@@ -104,6 +105,9 @@ export function Detail({ id, onClose, onChanged }) {
               ['Staff name', r.employeeName ? `${r.employeeName} (${r.employeeCode})` : r.employeeCode || '—'],
             ]}
           />
+          {r.business?.gstDetails && <GstDetailsCard details={r.business.gstDetails} />}
+          {r.verification?.panDetails && <PanDetailsCard details={r.verification.panDetails} />}
+          {r.verification?.aadhaarOkycData && <AadhaarOkycCard data={r.verification.aadhaarOkycData} />}
           {r.additionalProducts?.length > 0 && (
             <div className="table-wrap" style={{ marginTop: 12 }}>
               <table className="data-table">

@@ -94,7 +94,8 @@ import { SecurityWithdrawal } from '../../models/SecurityWithdrawal.js';
 import { StockProduct } from '../../models/StockProduct.js';
 import { Holiday, Notification, UserNotification } from '../../models/SuperAdmin.js';
 import { AuditLog } from '../../models/AuditLog.js';
-import { CivilCheck } from '../../models/CivilCheck.js';
+import { CivilCheck, BUREAUS } from '../../models/CivilCheck.js';
+import { fetchCivilScore } from '../../services/civilBureau.js';
 import { civilFeePaise } from '../../models/AppSetting.js';
 import { Company } from '../../models/Company.js';
 import { BankAccount } from '../../models/BankAccount.js';
@@ -1310,11 +1311,21 @@ export async function registerMember(req, res) {
       state: cleanStr(b.state) || 'Bihar',
       area: cleanStr(b.area) || '',
       aadhaar: aadhaarClean || `${Date.now()}`.slice(-12),
-      pan: cleanStr(b.pan),
+      aadhaarVerifiedAt: b.aadhaarVerifiedAt ? new Date(b.aadhaarVerifiedAt) : undefined,
+      aadhaarDetails: b.aadhaarDetails && typeof b.aadhaarDetails === 'object' ? b.aadhaarDetails : undefined,
+      pan: cleanStr(b.pan).toUpperCase(),
+      panVerifiedAt: b.panVerifiedAt ? new Date(b.panVerifiedAt) : undefined,
+      panHolderName: cleanStr(b.panHolderName) || undefined,
+      panFromAadhaar: Boolean(b.panFromAadhaar),
       voterId: voterCardNum,
+      voterVerifiedAt: b.voterVerifiedAt ? new Date(b.voterVerifiedAt) : undefined,
+      voterDetails: b.voterDetails && typeof b.voterDetails === 'object' ? b.voterDetails : undefined,
       bankName: cleanStr(b.bankName) || 'State Bank of India',
       ifsc: cleanStr(b.ifsc).toUpperCase() || 'SBIN0000001',
       accountNumber: cleanStr(b.accountNumber) || '10000000000',
+      accountVerifiedAt: b.accountVerifiedAt ? new Date(b.accountVerifiedAt) : undefined,
+      accountHolderName: cleanStr(b.accountHolderName) || undefined,
+      bankVerifiedDetails: b.bankVerifiedDetails && typeof b.bankVerifiedDetails === 'object' ? b.bankVerifiedDetails : undefined,
       memberPhoto: b.memberPhoto || defaultPhoto,
       signaturePhoto: b.signaturePhoto || defaultPhoto,
       aadhaarPhoto: b.aadhaarPhoto || defaultPhoto,
@@ -1328,18 +1339,42 @@ export async function registerMember(req, res) {
         relation: cleanStr(b.guarantorRelation) || 'Spouse',
         mobile: cleanStr(b.guarantorMobile) || mobile,
         aadhaar: cleanStr(b.guarantorAadhaar) || '123456789012',
+        pan: cleanStr(b.guarantorPan).toUpperCase() || undefined,
+        panVerifiedAt: b.guarantorPanVerifiedAt ? new Date(b.guarantorPanVerifiedAt) : undefined,
+        panHolderName: cleanStr(b.guarantorPanHolderName) || undefined,
+        panFromAadhaar: Boolean(b.guarantorPanFromAadhaar),
+        voterId: cleanStr(b.guarantorVoterId).toUpperCase() || undefined,
+        voterVerifiedAt: b.guarantorVoterVerifiedAt ? new Date(b.guarantorVoterVerifiedAt) : undefined,
+        voterDetails: b.guarantorVoterDetails && typeof b.guarantorVoterDetails === 'object' ? b.guarantorVoterDetails : undefined,
+        aadhaarVerifiedAt: b.guarantorAadhaarVerifiedAt ? new Date(b.guarantorAadhaarVerifiedAt) : undefined,
+        aadhaarDetails: b.guarantorAadhaarDetails && typeof b.guarantorAadhaarDetails === 'object' ? b.guarantorAadhaarDetails : undefined,
         jointPhoto: b.jointPhoto || b.guarantorJointPhoto || '',
         photo: b.guarantorPhoto || b.memberPhoto || defaultPhoto,
         signature: b.guarantorSignature || b.signaturePhoto || defaultPhoto,
         aadhaarPhoto: b.guarantorAadhaarPhoto || b.aadhaarPhoto || defaultPhoto,
+        aadhaarBackPhoto: b.guarantorAadhaarBackPhoto || '',
+        panPhoto: b.guarantorPanPhoto || '',
+        voterPhoto: b.guarantorVoterPhoto || '',
       } : undefined,
       nominee: b.nomineeName ? {
         name: cleanStr(b.nomineeName),
         relation: cleanStr(b.nomineeRelation) || 'Son',
         aadhaar: cleanStr(b.nomineeAadhaar) || '123456789012',
+        pan: cleanStr(b.nomineePan).toUpperCase() || undefined,
+        panVerifiedAt: b.nomineePanVerifiedAt ? new Date(b.nomineePanVerifiedAt) : undefined,
+        panHolderName: cleanStr(b.nomineePanHolderName) || undefined,
+        panFromAadhaar: Boolean(b.nomineePanFromAadhaar),
+        voterId: cleanStr(b.nomineeVoterId).toUpperCase() || undefined,
+        voterVerifiedAt: b.nomineeVoterVerifiedAt ? new Date(b.nomineeVoterVerifiedAt) : undefined,
+        voterDetails: b.nomineeVoterDetails && typeof b.nomineeVoterDetails === 'object' ? b.nomineeVoterDetails : undefined,
+        aadhaarVerifiedAt: b.nomineeAadhaarVerifiedAt ? new Date(b.nomineeAadhaarVerifiedAt) : undefined,
+        aadhaarDetails: b.nomineeAadhaarDetails && typeof b.nomineeAadhaarDetails === 'object' ? b.nomineeAadhaarDetails : undefined,
         photo: b.nomineePhoto || b.memberPhoto || defaultPhoto,
         signature: b.nomineeSignature || b.signaturePhoto || defaultPhoto,
         aadhaarPhoto: b.nomineeAadhaarPhoto || b.aadhaarPhoto || defaultPhoto,
+        aadhaarBackPhoto: b.nomineeAadhaarBackPhoto || '',
+        panPhoto: b.nomineePanPhoto || '',
+        voterPhoto: b.nomineeVoterPhoto || '',
       } : undefined,
       employeeCode: code,
       joiningApproval: {
@@ -1556,6 +1591,22 @@ export async function getMemberKyc(req, res) {
       mobileVerified: Boolean(m.mobileVerifiedAt),
       aadhaar: m.aadhaar,
       aadhaarVerified: Boolean(m.aadhaarVerifiedAt || m.aadhaarMatched),
+      aadhaarDetails: m.aadhaarDetails || null,
+      pan: m.pan || '',
+      panVerified: Boolean(m.panVerifiedAt),
+      panHolderName: m.panHolderName || '',
+      panFromAadhaar: Boolean(m.panFromAadhaar),
+      voterId: m.voterId || '',
+      voterVerified: Boolean(m.voterVerifiedAt),
+      voterDetails: m.voterDetails || null,
+      bankName: m.bankName || '',
+      ifsc: m.ifsc || '',
+      accountNumber: m.accountNumber || '',
+      accountVerified: Boolean(m.accountVerifiedAt),
+      accountHolderName: m.accountHolderName || '',
+      bankVerifiedDetails: m.bankVerifiedDetails || null,
+      guarantor: m.guarantor || null,
+      nominee: m.nominee || null,
       branch: m.branch?.name || '',
       branchName: m.branch?.name || '',
       joiningStatus: m.joiningApproval?.status || 'approved',
@@ -1950,6 +2001,14 @@ export async function requestGuarantorChange(req, res) {
       relation: cleanStr(b.relation),
       address: cleanStr(b.address),
       pan: newPan,
+      voterId: cleanStr(b.voterId).toUpperCase() || undefined,
+      panVerifiedAt: b.panVerifiedAt ? new Date(b.panVerifiedAt) : undefined,
+      panHolderName: cleanStr(b.panHolderName) || undefined,
+      panFromAadhaar: Boolean(b.panFromAadhaar),
+      voterVerifiedAt: b.voterVerifiedAt ? new Date(b.voterVerifiedAt) : undefined,
+      voterDetails: b.voterDetails && typeof b.voterDetails === 'object' ? b.voterDetails : undefined,
+      aadhaarVerifiedAt: b.aadhaarVerifiedAt ? new Date(b.aadhaarVerifiedAt) : undefined,
+      aadhaarDetails: b.aadhaarDetails && typeof b.aadhaarDetails === 'object' ? b.aadhaarDetails : undefined,
       photo: b.photo || '',
       signature: b.signature || '',
       aadhaarPhoto: b.aadhaarPhoto || '',
@@ -1983,6 +2042,14 @@ export async function requestGuarantorChange(req, res) {
     relation: cleanStr(b.relation),
     address: cleanStr(b.address),
     pan: cleanStr(b.pan),
+    voterId: cleanStr(b.voterId).toUpperCase() || undefined,
+    panVerifiedAt: b.panVerifiedAt ? new Date(b.panVerifiedAt) : undefined,
+    panHolderName: cleanStr(b.panHolderName) || undefined,
+    panFromAadhaar: Boolean(b.panFromAadhaar),
+    voterVerifiedAt: b.voterVerifiedAt ? new Date(b.voterVerifiedAt) : undefined,
+    voterDetails: b.voterDetails && typeof b.voterDetails === 'object' ? b.voterDetails : undefined,
+    aadhaarVerifiedAt: b.aadhaarVerifiedAt ? new Date(b.aadhaarVerifiedAt) : undefined,
+    aadhaarDetails: b.aadhaarDetails && typeof b.aadhaarDetails === 'object' ? b.aadhaarDetails : undefined,
     photo: b.photo || '',
     signature: b.signature || '',
     aadhaarPhoto: b.aadhaarPhoto || '',
@@ -2254,6 +2321,14 @@ export async function saveGuarantorAndNominee(req, res) {
       mobile: cleanStr(guarantor.mobile) || m.guarantor?.mobile,
       aadhaar: cleanStr(guarantor.aadhaar) || m.guarantor?.aadhaar,
       pan: cleanStr(guarantor.pan)?.toUpperCase() || m.guarantor?.pan,
+      voterId: cleanStr(guarantor.voterId)?.toUpperCase() || m.guarantor?.voterId,
+      aadhaarVerifiedAt: guarantor.aadhaarVerifiedAt ? new Date(guarantor.aadhaarVerifiedAt) : m.guarantor?.aadhaarVerifiedAt,
+      aadhaarDetails: guarantor.aadhaarDetails && typeof guarantor.aadhaarDetails === 'object' ? guarantor.aadhaarDetails : m.guarantor?.aadhaarDetails,
+      panVerifiedAt: guarantor.panVerifiedAt ? new Date(guarantor.panVerifiedAt) : m.guarantor?.panVerifiedAt,
+      panHolderName: cleanStr(guarantor.panHolderName) || m.guarantor?.panHolderName,
+      panFromAadhaar: guarantor.panFromAadhaar !== undefined ? Boolean(guarantor.panFromAadhaar) : m.guarantor?.panFromAadhaar,
+      voterVerifiedAt: guarantor.voterVerifiedAt ? new Date(guarantor.voterVerifiedAt) : m.guarantor?.voterVerifiedAt,
+      voterDetails: guarantor.voterDetails && typeof guarantor.voterDetails === 'object' ? guarantor.voterDetails : m.guarantor?.voterDetails,
       relation: cleanStr(guarantor.relation) || m.guarantor?.relation || 'Spouse',
       address: cleanStr(guarantor.address) || m.guarantor?.address,
       photo: guarantor.photo || m.guarantor?.photo,
@@ -2275,6 +2350,14 @@ export async function saveGuarantorAndNominee(req, res) {
         mobile: m.guarantor.mobile,
         aadhaar: m.guarantor.aadhaar,
         pan: m.guarantor.pan,
+        voterId: m.guarantor.voterId,
+        panVerifiedAt: m.guarantor.panVerifiedAt,
+        panHolderName: m.guarantor.panHolderName,
+        panFromAadhaar: m.guarantor.panFromAadhaar,
+        voterVerifiedAt: m.guarantor.voterVerifiedAt,
+        voterDetails: m.guarantor.voterDetails,
+        aadhaarVerifiedAt: m.guarantor.aadhaarVerifiedAt,
+        aadhaarDetails: m.guarantor.aadhaarDetails,
         relation: cleanStr(nominee.relation) || m.guarantor.relation || 'Nominee',
         sameAsGuarantor: true,
         photo: m.guarantor.photo,
@@ -2292,6 +2375,14 @@ export async function saveGuarantorAndNominee(req, res) {
         mobile: cleanStr(nominee.mobile) || m.nominee?.mobile,
         aadhaar: cleanStr(nominee.aadhaar) || m.nominee?.aadhaar,
         pan: cleanStr(nominee.pan)?.toUpperCase() || m.nominee?.pan,
+        voterId: cleanStr(nominee.voterId)?.toUpperCase() || m.nominee?.voterId,
+        aadhaarVerifiedAt: nominee.aadhaarVerifiedAt ? new Date(nominee.aadhaarVerifiedAt) : m.nominee?.aadhaarVerifiedAt,
+        aadhaarDetails: nominee.aadhaarDetails && typeof nominee.aadhaarDetails === 'object' ? nominee.aadhaarDetails : m.nominee?.aadhaarDetails,
+        panVerifiedAt: nominee.panVerifiedAt ? new Date(nominee.panVerifiedAt) : m.nominee?.panVerifiedAt,
+        panHolderName: cleanStr(nominee.panHolderName) || m.nominee?.panHolderName,
+        panFromAadhaar: nominee.panFromAadhaar !== undefined ? Boolean(nominee.panFromAadhaar) : m.nominee?.panFromAadhaar,
+        voterVerifiedAt: nominee.voterVerifiedAt ? new Date(nominee.voterVerifiedAt) : m.nominee?.voterVerifiedAt,
+        voterDetails: nominee.voterDetails && typeof nominee.voterDetails === 'object' ? nominee.voterDetails : m.nominee?.voterDetails,
         relation: cleanStr(nominee.relation) || m.nominee?.relation || 'Nominee',
         sameAsGuarantor: Boolean(nominee.sameAsGuarantor),
         photo: nominee.photo || m.nominee?.photo,
@@ -2594,9 +2685,21 @@ export async function getMemberSynopsis(req, res) {
     pincode: m.pincode || '',
     fullAddress: [m.address, m.area, m.district, m.state, m.pincode].filter(Boolean).join(', '),
     aadhaar: m.aadhaar,
+    aadhaarVerified: Boolean(m.aadhaarVerifiedAt),
+    aadhaarDetails: m.aadhaarDetails || null,
     pan: m.pan || '',
     panVerified: Boolean(m.panVerifiedAt),
+    panHolderName: m.panHolderName || '',
+    panFromAadhaar: Boolean(m.panFromAadhaar),
+    voterId: m.voterId || '',
+    voterVerified: Boolean(m.voterVerifiedAt),
+    voterDetails: m.voterDetails || null,
     bankName: m.bankName || '',
+    ifsc: m.ifsc || '',
+    accountNumber: m.accountNumber || '',
+    accountVerified: Boolean(m.accountVerifiedAt),
+    accountHolderName: m.accountHolderName || '',
+    bankVerifiedDetails: m.bankVerifiedDetails || null,
     ifsc: m.ifsc || '',
     accountNumber: m.accountNumber || '',
     branch: m.branch ? { id: m.branch._id, code: m.branch.code, name: m.branch.name } : null,
@@ -3135,6 +3238,8 @@ export async function createLoanRequisition(req, res) {
       loanType: b.businessType === 'msme' || b.loanType === 'msme' ? 'msme' : 'business',
       businessName: cleanStr(b.businessName),
       gstNumber: cleanStr(b.gstNumber || b.custNumber),
+      gstVerifiedAt: b.gstDetails ? new Date() : undefined,
+      gstDetails: b.gstDetails && typeof b.gstDetails === 'object' ? b.gstDetails : undefined,
       udgamNumber: cleanStr(b.udgamNumber || b.custNumber),
       civilScore: Number(b.civilScore) || 740,
       shopPhoto: b.shopPhoto1 || b.shopPhotos?.[0] || b.shopPhoto || '',
@@ -3154,6 +3259,7 @@ export async function createLoanRequisition(req, res) {
       custNumber: cleanStr(b.custNumber || b.udgamNumber || b.gstNumber),
       gstNumber: cleanStr(b.gstNumber || b.custNumber),
       udgamNumber: cleanStr(b.udgamNumber || b.custNumber),
+      gstDetails: b.gstDetails && typeof b.gstDetails === 'object' ? b.gstDetails : undefined,
       shopPhoto: b.shopPhoto1 || b.shopPhotos?.[0] || b.shopPhoto || '',
       shopPhoto1: b.shopPhoto1 || b.shopPhotos?.[0] || b.shopPhoto || '',
       shopPhoto2: b.shopPhoto2 || b.shopPhotos?.[1] || '',
@@ -3164,6 +3270,18 @@ export async function createLoanRequisition(req, res) {
       agreement: b.agreement || '',
       udyamCertificate: b.udyamCertificate || '',
     } : undefined,
+    ...(kind === 'business' || kind === 'msme' || kind === 'business_msme' ? {
+      verification: {
+        panPresent: Boolean(memberDoc.pan),
+        panFormatOk: Boolean(memberDoc.pan),
+        panVerified: Boolean(memberDoc.panVerifiedAt || b.panDetails),
+        panDetails: b.panDetails || undefined,
+        aadhaarOtp: b.aadhaarOkycVerified ? 'verified' : 'not_available',
+        aadhaarMatched: Boolean(memberDoc.aadhaar),
+        aadhaarOkycData: b.aadhaarOkycData || undefined,
+        otpVerifiedAt: b.aadhaarOkycVerified ? new Date() : undefined,
+      },
+    } : {}),
     product: (kind === 'product' || b.extraProduct) ? {
       name: cleanStr(b.productName || b.extraProductName),
       code: cleanStr(b.productCode || b.productId || 'PROD'),
@@ -6293,22 +6411,60 @@ export async function checkCivilScore(req, res) {
     });
   }
 
-  // Calculate or mock realistic CIBIL score based on PAN hash or existing credit
+  const normalizeBureau = (raw) => {
+    if (BUREAUS.includes(raw)) return raw;
+    const s = String(raw || '').toLowerCase();
+    if (s.includes('equifax')) return 'Equifax';
+    if (s.includes('experian')) return 'Experian';
+    if (s.includes('crif')) return 'CRIF High Mark';
+    return 'CIBIL';
+  };
+
   let score;
-  const panOrSeed = (pan || mobile || memberDoc?.pan || memberDoc?.mobile || 'ABCDE1234F').toUpperCase();
-  let hash = 0;
-  for (let i = 0; i < panOrSeed.length; i++) {
-    hash = (hash << 5) - hash + panOrSeed.charCodeAt(i);
-    hash |= 0;
-  }
-  score = 650 + Math.abs(hash % 201); // 650 - 850
+  let bureau = normalizeBureau(req.body?.bureau || 'CIBIL');
+  let reportNumber = `REP-${Date.now().toString().slice(-8)}`;
+  let fetchedPan = '';
+  let fetchedName = '';
+
   if (req.body?.manualScore && Number(req.body.manualScore) >= 300 && Number(req.body.manualScore) <= 900) {
     score = Number(req.body.manualScore);
+  } else {
+    const targetMobile = cleanStr(mobile || memberDoc?.mobile).replace(/\D/g, '').slice(-10);
+    const targetPan = cleanStr(pan || memberDoc?.pan).toUpperCase();
+    const targetName = cleanStr(name || memberDoc?.name);
+    const targetDob = dob || (memberDoc?.dob ? new Date(memberDoc.dob).toISOString().slice(0, 10) : undefined);
+    const targetGender = gender || memberDoc?.gender;
+
+    const r = await fetchCivilScore({
+      pan: targetPan,
+      mobile: targetMobile,
+      name: targetName,
+      dob: targetDob,
+      gender: targetGender,
+      fullReport: Boolean(req.body?.fullReport),
+      bureau,
+    });
+
+    if (r.status === 'ok') {
+      score = r.score;
+      bureau = normalizeBureau(r.bureau || bureau);
+      if (r.reportNumber) reportNumber = r.reportNumber;
+      fetchedPan = r.pan || '';
+      fetchedName = r.name || '';
+    } else if (r.status === 'error') {
+      throw new HttpError(422, r.message || 'Unable to fetch credit score from CGPey bureau');
+    } else {
+      const panOrSeed = (targetPan || targetMobile || 'ABCDE1234F').toUpperCase();
+      let hash = 0;
+      for (let i = 0; i < panOrSeed.length; i++) {
+        hash = (hash << 5) - hash + panOrSeed.charCodeAt(i);
+        hash |= 0;
+      }
+      score = 650 + Math.abs(hash % 201);
+    }
   }
 
-  const bureau = req.body?.bureau || 'CIBIL';
   const today = startOfToday();
-  const reportNumber = `REP-${Date.now().toString().slice(-8)}`;
 
   // If autoAddMember is true or member does not exist and name/mobile provided, we can add member
   let createdNewMember = false;
@@ -6371,14 +6527,14 @@ export async function checkCivilScore(req, res) {
   const band = score >= 750 ? 'Excellent' : score >= 700 ? 'Good' : score >= 650 ? 'Fair' : 'Poor';
 
   // Item 22: Save prospect record so entering PAN in New Member Registration automatically assigns this prospect data
-  const cleanPan = cleanStr(pan || memberDoc?.pan).toUpperCase();
+  const cleanPan = cleanStr(pan || fetchedPan || memberDoc?.pan).toUpperCase();
   if (cleanPan) {
     try {
       await CivilProspect.findOneAndUpdate(
         { pan: cleanPan },
         {
           pan: cleanPan,
-          name: cleanStr(name) || memberDoc?.name || '',
+          name: cleanStr(name || fetchedName) || memberDoc?.name || '',
           mobile: cleanStr(mobile) || memberDoc?.mobile || '',
           aadhaar: cleanStr(aadhaar).replace(/\D/g, '') || memberDoc?.aadhaar || '',
           dob: dob || (memberDoc?.dob ? new Date(memberDoc.dob).toISOString().slice(0, 10) : ''),

@@ -34,9 +34,10 @@ function BureauBox({ member, info, onDone }) {
   const [sent, setSent] = useState(null);
   const [verified, setVerified] = useState(false);
   const [otp, setOtp] = useState('');
+  const [fullReport, setFullReport] = useState(false);
   const [error, setError] = useState('');
   const [busy, setBusy] = useState(false);
-  useEffect(() => { setSent(null); setVerified(false); setOtp(''); setError(''); }, [member.id]);
+  useEffect(() => { setSent(null); setVerified(false); setOtp(''); setFullReport(false); setError(''); }, [member.id]);
   if (!info) return null;
   if (!info.connected) {
     return <div className="notice" style={{ margin: '12px 0' }}>The civil check service (bought with the PAN number) is not connected on the server yet, so the score is recorded by hand below. Once it is connected here, the score comes from the bureau with the PAN number and an OTP to the member's phone.</div>;
@@ -74,7 +75,13 @@ function BureauBox({ member, info, onDone }) {
           <div className="muted small" style={{ marginTop: 4 }}>OTP sent to {sent.sentTo}</div>
         </div>
       ) : (
-        <button className="btn primary" disabled={busy} onClick={() => run(async () => { const r = await api.civilChecks.bureauFetch(member.id, sent.challengeId); setSent(null); setVerified(false); setOtp(''); await onDone(); toast.success(`Civil score ${r.check.score} recorded`); })}>{busy ? 'Asking the bureau…' : 'Get the civil score'}</button>
+        <div style={{ display: 'flex', flexDirection: 'column', gap: 10, alignItems: 'flex-start' }}>
+          <label style={{ display: 'inline-flex', alignItems: 'center', gap: 8, fontSize: '0.85rem', cursor: 'pointer' }}>
+            <input type="checkbox" checked={fullReport} disabled={busy} onChange={(e) => setFullReport(e.target.checked)} />
+            <span>Fetch full credit bureau report (PAN + Mobile)</span>
+          </label>
+          <button className="btn primary" disabled={busy} onClick={() => run(async () => { const r = await api.civilChecks.bureauFetch(member.id, sent.challengeId, fullReport); setSent(null); setVerified(false); setOtp(''); await onDone(); toast.success(`Civil score ${r.check.score} recorded`); })}>{busy ? 'Asking the bureau…' : 'Get the civil score'}</button>
+        </div>
       )}
     </div>
   );

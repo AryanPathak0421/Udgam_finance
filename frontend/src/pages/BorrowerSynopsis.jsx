@@ -9,6 +9,7 @@ import { downloadMemberPdf } from '../utils/memberPdf.js';
 import { useAuth } from '../context/AuthContext.jsx';
 import { BorrowerForm } from './NewBorrower.jsx';
 import CompleteDetails from './CompleteDetails.jsx';
+import { MemberVerificationSummary } from '../components/CgpayVerifyWidgets.jsx';
 
 const cap = (s) => (s ? s[0].toUpperCase() + s.slice(1) : '');
 const fmtDate = (d) => (d ? new Date(d).toLocaleDateString('en-IN') : '—');
@@ -79,13 +80,15 @@ function Person({ p, oldPhone }) {
             ) : '',
           ],
           ['Aadhaar', p.aadhaar],
-          ['PAN', p.pan ? `${p.pan}${p.panVerified ? ' ✓ verified' : ''}` : ''],
+          ['PAN', p.pan ? `${p.pan}${p.panVerified ? ' ✓ verified' : ''}${p.panHolderName ? ` (${p.panHolderName})` : ''}` : ''],
+          ['Voter ID', p.voterId ? `${p.voterId}${p.voterVerified ? ' ✓ verified' : ''}` : ''],
           ['Employee ID', p.employeeCode],
           ...(p.sameAsGuarantor ? [['Note', 'Same person as the guarantor']] : []),
         ]}
       />
+      <MemberVerificationSummary member={p} title="Saved Backend Verification Details" />
       <div style={{ marginTop: 10 }}>
-        <Photos items={[['Photo', p.photo], ['Signature', p.signature], ['Aadhaar front', p.aadhaarPhoto], ['Aadhaar back', p.aadhaarBackPhoto], ['PAN', p.panPhoto], ['Joint photo with member', p.jointPhoto]]} />
+        <Photos items={[['Photo', p.photo], ['Signature', p.signature], ['Aadhaar front', p.aadhaarPhoto], ['Aadhaar back', p.aadhaarBackPhoto], ['PAN', p.panPhoto], ['Voter ID', p.voterPhoto], ['Joint photo with member', p.jointPhoto]]} />
       </div>
     </>
   );
@@ -511,10 +514,15 @@ export default function BorrowerSynopsis() {
       <Section title="KYC & bank">
         <DetailList
           items={[
-            ['Aadhaar number', m.aadhaar], ['PAN number', m.pan ? `${m.pan}${m.panVerified ? ' ✓ verified' : ''}` : ''],
-            ['Bank name', m.bankName], ['IFSC code', m.ifsc], ['Account number', m.accountNumber],
+            ['Aadhaar number', m.aadhaar],
+            ['PAN number', m.pan ? `${m.pan}${m.panVerified ? ' ✓ verified' : ''}${m.panHolderName ? ` · Holder: ${m.panHolderName}` : ''}${m.panFromAadhaar ? ' (Aadhaar-linked)' : ''}` : ''],
+            ['Voter ID', m.voterId ? `${m.voterId}${m.voterVerified ? ' ✓ verified' : ''}` : ''],
+            ['Bank name', m.bankName],
+            ['IFSC code', m.ifsc],
+            ['Account number', m.accountNumber ? `${m.accountNumber}${m.accountVerified ? ' ✓ verified' : ''}${m.accountHolderName ? ` · Holder: ${m.accountHolderName}` : ''}` : ''],
           ]}
         />
+        <MemberVerificationSummary member={m} title="CGPey Verification Snapshot" />
       </Section>
 
       <Section title={`Documents (${kyc.approved}/${kyc.total} approved)`}>

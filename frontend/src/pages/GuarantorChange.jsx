@@ -6,8 +6,9 @@ import { useToast } from '../components/ui/Toast.jsx';
 import useDebounce from '../hooks/useDebounce.js';
 import { EmployeeSelect, OtpVerify, PhotoField } from './NewBorrower.jsx';
 import { downloadMemberPdf } from '../utils/memberPdf.js';
+import { MemberVerificationSummary, PanHolderBadge, VoterDetailsCard, useCgpayKyc } from '../components/CgpayVerifyWidgets.jsx';
 
-const EMPTY = { employeeCode: '', name: '', mobile: '', aadhaar: '', pan: '', photo: '', signature: '', aadhaarPhoto: '', aadhaarBackPhoto: '', panPhoto: '', jointPhoto: '', reason: '' };
+const EMPTY = { employeeCode: '', name: '', mobile: '', aadhaar: '', pan: '', voterId: '', photo: '', signature: '', aadhaarPhoto: '', aadhaarBackPhoto: '', panPhoto: '', voterPhoto: '', jointPhoto: '', reason: '' };
 const fmtTime = (d) => (d ? new Date(d).toLocaleString('en-IN') : '—');
 
 function PersonCard({ title, p, note }) {
@@ -15,9 +16,10 @@ function PersonCard({ title, p, note }) {
     <div className="panel" style={{ padding: 16 }}>
       <h3 className="section-title">{title}</h3>
       {note && <div className="field-hint" style={{ marginBottom: 8 }}>{note}</div>}
-      <DetailList items={[['Name', p.name], ['Phone', p.mobile ? `${p.mobile}${p.mobileVerified ? ' ✓' : ''}` : ''], ['Aadhaar', p.aadhaar], ['PAN', p.pan ? `${p.pan}${p.panVerified ? ' ✓ verified' : ''}` : ''], ['Employee ID', p.employeeCode]]} />
+      <DetailList items={[['Name', p.name], ['Phone', p.mobile ? `${p.mobile}${p.mobileVerified ? ' ✓' : ''}` : ''], ['Aadhaar', p.aadhaar], ['PAN', p.pan ? `${p.pan}${p.panVerified ? ' ✓ verified' : ''}${p.panHolderName ? ` (${p.panHolderName})` : ''}` : ''], ['Voter ID', p.voterId || ''], ['Employee ID', p.employeeCode]]} />
+      <MemberVerificationSummary member={p} title="Saved Verification Details" />
       <div className="stamp-view sign-row" style={{ marginTop: 12 }}>
-        {[['Photo', p.photo], ['Signature', p.signature], ['Aadhaar front', p.aadhaarPhoto], ['Aadhaar back', p.aadhaarBackPhoto], ['PAN', p.panPhoto], ['Joint photo', p.jointPhoto]].map(([l, src]) => (
+        {[['Photo', p.photo], ['Signature', p.signature], ['Aadhaar front', p.aadhaarPhoto], ['Aadhaar back', p.aadhaarBackPhoto], ['PAN', p.panPhoto], ['Voter ID', p.voterPhoto], ['Joint photo', p.jointPhoto]].map(([l, src]) => (
           <div key={l}>
             <div className="detail-label">{l}</div>
             {src ? <img src={src} alt={l} className="stamp-img" /> : <span className="muted">—</span>}
@@ -40,6 +42,16 @@ export default function GuarantorChange() {
   const [saving, setSaving] = useState(false);
   const [changed, setChanged] = useState(false);
   const q = useDebounce(search);
+
+  const cgpay = useCgpayKyc({
+    aadhaar: form.aadhaar,
+    pan: form.pan,
+    voterId: form.voterId,
+    onPanFromAadhaar: (panVal, holder) => {
+      setForm((f) => ({ ...f, pan: panVal, ...(holder && !f.name ? { name: holder } : {}) }));
+      setErrors((er) => ({ ...er, pan: undefined }));
+    },
+  });
 
   useEffect(() => {
     if (member) return undefined;
@@ -105,7 +117,7 @@ export default function GuarantorChange() {
 
     setSaving(true);
     try {
-      await api.members.changeGuarantor(member.id, { ...form, reason: form.reason.trim(), mobileChallengeId: challenge || undefined });
+      await api.members.changeGuarantor(member.id, { ...form, ...cgpay.submissionMeta, reason: form.reason.trim(), mobileChallengeId: challenge || undefined });
       toast.success('Guarantor changed');
       const r = await api.members.get(member.id);
       setMember(r.member);
@@ -224,12 +236,34 @@ export default function GuarantorChange() {
                       verified={Boolean(challenge)} onVerified={setChallenge} onReset={resetChallenge} />
                   )}
                 </FormField>
-                <FormField id="aadhaar" label="Aadhaar number" required error={errors.aadhaar}>
+                <FormField id="aadhaar" label="Aadhaar number" required error={errors.aadhaar}
+                  hint={cgpay.aadhaarBusy ? 'Checking Aadhaar-linked PAN…' : (cgpay.aadhaarPanMsg || undefined)}>
                   <input id="aadhaar" value={form.aadhaar} onChange={setDigits('aadhaar', 12)} inputMode="numeric" maxLength={12} />
                 </FormField>
-                <FormField id="pan" label="PAN number" error={errors.pan} hint={/^[A-Z]{5}\d{4}[A-Z]$/.test(form.pan) && form.pan[3] === 'P' ? '✓ PAN format is valid' : 'Optional. Format: ABCDE1234F'}>
-                  <input id="pan" value={form.pan} maxLength={10}
-                    onChange={(e) => setForm((f) => ({ ...f, pan: e.target.value.toUpperCase().replace(/[^A-Z0-9]/g, '').slice(0, 10) }))} />
+                <FormField id="pan" label="PAN number" error={errors.pan} hint={cgpay.panFromAadhaar ? 'Auto-fetched from Aadhaar (locked).' : /^[A-Z]{5}\d{4}[A-Z]$/.test(form.pan) && form.pan[3] === 'P' ? '✓ PAN format is valid' : 'Optional. Format: ABCDE1234F'}>
+                  <div style={{ display: 'flex', gap: 6, alignItems: 'center' }}>
+                    <input id="pan" value={form.pan} maxLength={10} readOnly={cgpay.panFromAadhaar}
+                      style={{ flex: 1, background: cgpay.panFromAadhaar ? '#eff6ff' : undefined }}
+                      onChange={(e) => { if (!cgpay.panFromAadhaar) setForm((f) => ({ ...f, pan: e.target.value.toUpperCase().replace(/[^A-Z0-9]/g, '').slice(0, 10) })); }} />
+                    {/^[A-Z]{5}\d{4}[A-Z]$/.test(form.pan) && !cgpay.panFromAadhaar && (
+                      <button type="button" className="btn sm secondary" disabled={cgpay.panBusy} onClick={() => cgpay.verifyPanNumber(form.pan, true)}>
+                        {cgpay.panBusy ? '…' : cgpay.panVerified ? '✓ Verified' : 'Verify PAN'}
+                      </button>
+                    )}
+                  </div>
+                  <PanHolderBadge busy={cgpay.panBusy} holderName={cgpay.panHolderName} lockedFromAadhaar={cgpay.panFromAadhaar} error={cgpay.panError} />
+                </FormField>
+                <FormField id="voterId" label="Voter ID number" error={errors.voterId} hint="Optional. Verify to load backend Voter details.">
+                  <div style={{ display: 'flex', gap: 6, alignItems: 'center' }}>
+                    <input id="voterId" value={form.voterId} maxLength={20} style={{ flex: 1 }}
+                      onChange={(e) => setForm((f) => ({ ...f, voterId: e.target.value.toUpperCase().replace(/[^A-Z0-9/-]/g, '').slice(0, 20) }))} />
+                    {form.voterId.length >= 6 && (
+                      <button type="button" className="btn sm secondary" disabled={cgpay.voterBusy} onClick={() => cgpay.verifyVoter(form.voterId, true)}>
+                        {cgpay.voterBusy ? '…' : cgpay.voterVerified ? '✓ Verified' : 'Verify Voter ID'}
+                      </button>
+                    )}
+                  </div>
+                  <VoterDetailsCard details={cgpay.voterDetails} busy={cgpay.voterBusy} error={cgpay.voterError} />
                 </FormField>
                 <FormField id="reason" label="Reason for change" required error={errors.reason} className="span-2">
                   <input id="reason" value={form.reason} onChange={set('reason')} maxLength={200} />
@@ -243,6 +277,7 @@ export default function GuarantorChange() {
                 <PhotoField id="aadhaarPhoto" label="Aadhaar front photo *" required value={form.aadhaarPhoto} error={errors.aadhaarPhoto} onChange={setPhoto('aadhaarPhoto')} />
                 <PhotoField id="aadhaarBackPhoto" label="Aadhaar back photo *" required value={form.aadhaarBackPhoto} error={errors.aadhaarBackPhoto} onChange={setPhoto('aadhaarBackPhoto')} />
                 <PhotoField id="panPhoto" label="PAN photo" required={Boolean(form.pan)} value={form.panPhoto} error={errors.panPhoto} onChange={setPhoto('panPhoto')} />
+                <PhotoField id="voterPhoto" label="Voter ID photo" value={form.voterPhoto} error={errors.voterPhoto} onChange={setPhoto('voterPhoto')} />
               </div>
             </div>
             <div style={{ display: 'flex', justifyContent: 'flex-end' }}>

@@ -3,6 +3,7 @@ import { useNavigate } from 'react-router-dom';
 import { api } from '../../../api/client.js';
 import Icon from '../../../components/Icon.jsx';
 import { compressImage } from '../../../utils/image.js';
+import { BankHolderCard, PanHolderBadge, VoterDetailsCard, useCgpayKyc } from '../../../components/CgpayVerifyWidgets.jsx';
 
 const OCCUPATIONS = ['Agriculture', 'Business', 'Daily Wage', 'Housewife', 'Salaried', 'Self-employed', 'Other'];
 const EDUCATIONS = ['Illiterate', 'Primary', 'Secondary', 'Higher Secondary', 'Graduate', 'Postgraduate', 'Other'];
@@ -40,6 +41,7 @@ export default function SupervisorNewMember() {
     area: '',
     aadhaar: '',
     pan: '',
+    voterId: '',
     bankName: '',
     ifsc: '',
     accountNumber: '',
@@ -79,6 +81,23 @@ export default function SupervisorNewMember() {
   const [bankVerified, setBankVerified] = useState(false);
   const [verifying, setVerifying] = useState({ pan: false, aadhaar: false, okycOtp: false, bank: false });
   const [okycSession, setOkycSession] = useState({ open: false, sessionId: '', otp: '' });
+
+  const cgpay = useCgpayKyc({
+    aadhaar: form.aadhaar,
+    pan: form.pan,
+    voterId: form.voterId,
+    accountNumber: form.accountNumber,
+    ifsc: form.ifsc,
+    checkDuplicate: true,
+    onPanFromAadhaar: (panVal, holder) => {
+      setForm((f) => ({ ...f, pan: panVal, ...(holder && !f.name ? { name: holder } : {}) }));
+      setPanVerified(true);
+    },
+    onBankHolderFound: (_holder, bankName) => {
+      setBankVerified(true);
+      if (bankName) setForm((f) => ({ ...f, bankName: f.bankName || bankName }));
+    },
+  });
 
   useEffect(() => {
     loadMetadata();
@@ -265,18 +284,20 @@ export default function SupervisorNewMember() {
         aadhaarNumber: form.aadhaar,
       });
       if (res.success || res.status === 'VERIFIED') {
+        const aData = res.data?.aadhaarData || res.aadhaarData || res.data || {};
+        cgpay.setOkycData(aData);
         setAadhaarVerified(true);
         setOkycSession({ open: false, sessionId: '', otp: '' });
-        if (res.data?.name && !form.name) {
-          setForm((prev) => ({ ...prev, name: res.data.name }));
+        if (aData?.name && !form.name) {
+          setForm((prev) => ({ ...prev, name: aData.name }));
         }
-        if (res.data?.address && !form.address) {
-          setForm((prev) => ({ ...prev, address: res.data.address }));
+        if (aData?.address && !form.address) {
+          setForm((prev) => ({ ...prev, address: aData.address }));
         }
-        if (res.data?.dob && !form.dob) {
-          setForm((prev) => ({ ...prev, dob: res.data.dob }));
+        if (aData?.dob && !form.dob) {
+          setForm((prev) => ({ ...prev, dob: aData.dob }));
         }
-        setSuccess(`✓ Aadhaar OKYC verified: ${res.data?.name || form.name}`);
+        setSuccess(`✓ Aadhaar OKYC verified: ${aData?.name || form.name}`);
       } else {
         setError(res.message || 'Aadhaar OTP verification failed');
       }
@@ -284,42 +305,6 @@ export default function SupervisorNewMember() {
       setError(err.message || 'Aadhaar verification error');
     } finally {
       setVerifying((prev) => ({ ...prev, okycOtp: false }));
-    }
-  };
-
-  const handleVerifyBank = async () => {
-    const cleanIfsc = (form.ifsc || '').trim().toUpperCase();
-    const cleanAccount = (form.accountNumber || '').trim();
-    if (!cleanIfsc || cleanIfsc.length !== 11) {
-      setError('Enter a valid 11-character IFSC code');
-      return;
-    }
-    if (!cleanAccount || cleanAccount.length < 9) {
-      setError('Enter a valid Bank Account Number (9–18 digits)');
-      return;
-    }
-    setVerifying((prev) => ({ ...prev, bank: true }));
-    setError('');
-    try {
-      const res = await api.verify.bank({
-        accountNumber: cleanAccount,
-        ifsc: cleanIfsc,
-        name: form.name || undefined,
-      });
-      if (res.success || res.status === 'VERIFIED') {
-        setBankVerified(true);
-        const holder = res.data?.beneficiaryName || res.data?.accountHolderName || res.accountHolderName;
-        if (holder && !form.name) {
-          setForm((prev) => ({ ...prev, name: holder }));
-        }
-        setSuccess(`✓ Bank account verified: ${holder || 'Active Account'}`);
-      } else {
-        setError(res.message || 'Bank account verification failed');
-      }
-    } catch (err) {
-      setError(err.message || 'Bank verification error');
-    } finally {
-      setVerifying((prev) => ({ ...prev, bank: false }));
     }
   };
 
@@ -343,8 +328,10 @@ export default function SupervisorNewMember() {
     try {
       const payload = {
         ...form,
+        ...cgpay.submissionMeta,
         aadhaar: form.aadhaar.replace(/\D/g, ''),
         pan: form.pan.trim().toUpperCase(),
+        voterId: (form.voterId || '').trim().toUpperCase(),
         ifsc: form.ifsc.trim().toUpperCase(),
         accountNumber: form.accountNumber.trim(),
       };
@@ -743,13 +730,19 @@ export default function SupervisorNewMember() {
                       color: bankVerified ? '#166534' : undefined,
                       border: bankVerified ? '1px solid #86efac' : undefined,
                     }}
-                    disabled={verifying.bank}
-                    onClick={handleVerifyBank}
+                    disabled={cgpay.bankBusy || verifying.bank}
+                    onClick={() => cgpay.verifyBank(form.accountNumber, form.ifsc, true)}
                   >
-                    {verifying.bank ? 'Verifying…' : bankVerified ? '✓ Verified' : 'Verify Bank'}
+                    {cgpay.bankBusy ? 'Verifying…' : cgpay.bankVerified || bankVerified ? '✓ Verified' : 'Verify Bank'}
                   </button>
                 )}
               </div>
+              <BankHolderCard
+                busy={cgpay.bankBusy}
+                holderName={cgpay.accountHolderName}
+                details={cgpay.bankDetails}
+                error={cgpay.bankError}
+              />
             </div>
 
             <div style={{ display: 'flex', gap: 10, marginTop: 14 }}>
@@ -821,12 +814,14 @@ export default function SupervisorNewMember() {
                     {verifying.aadhaar ? 'Sending…' : aadhaarVerified ? '✓ OKYC' : 'Verify OKYC'}
                   </button>
                 </div>
+                {cgpay.aadhaarBusy && <div style={{ fontSize: '0.7rem', color: '#2563eb', marginTop: 3 }}>Fetching Aadhaar-linked PAN…</div>}
+                {cgpay.aadhaarPanMsg && <div style={{ fontSize: '0.7rem', color: '#0369a1', marginTop: 3 }}>{cgpay.aadhaarPanMsg}</div>}
               </div>
 
               <div className="sup-input-group">
                 <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: 4 }}>
-                  <label className="sup-label" style={{ margin: 0 }}>PAN Number (Optional)</label>
-                  {panVerified && (
+                  <label className="sup-label" style={{ margin: 0 }}>PAN Number {cgpay.panFromAadhaar ? '(Locked)' : '(Optional)'}</label>
+                  {(panVerified || cgpay.panVerified) && (
                     <span style={{ fontSize: '0.7rem', color: 'var(--sup-success)', fontWeight: 700 }}>
                       ✓ Verified
                     </span>
@@ -836,16 +831,18 @@ export default function SupervisorNewMember() {
                   <input
                     type="text"
                     maxLength={10}
+                    readOnly={cgpay.panFromAadhaar}
                     className="sup-input"
                     placeholder="ABCDE1234F"
                     value={form.pan}
                     onChange={(e) => {
+                      if (cgpay.panFromAadhaar) return;
                       setPanVerified(false);
                       setForm({ ...form, pan: e.target.value.toUpperCase() });
                     }}
-                    style={{ flex: 1, borderColor: panVerified ? '#10b981' : undefined }}
+                    style={{ flex: 1, borderColor: panVerified || cgpay.panVerified ? '#10b981' : undefined, background: cgpay.panFromAadhaar ? '#eff6ff' : undefined }}
                   />
-                  {form.pan.length === 10 && (
+                  {form.pan.length === 10 && !cgpay.panFromAadhaar && (
                     <button
                       type="button"
                       className="sup-btn sm"
@@ -854,18 +851,45 @@ export default function SupervisorNewMember() {
                         padding: '4px 8px',
                         fontSize: '0.72rem',
                         whiteSpace: 'nowrap',
-                        background: panVerified ? '#dcfce7' : undefined,
-                        color: panVerified ? '#166534' : undefined,
-                        border: panVerified ? '1px solid #86efac' : undefined,
+                        background: panVerified || cgpay.panVerified ? '#dcfce7' : undefined,
+                        color: panVerified || cgpay.panVerified ? '#166534' : undefined,
+                        border: panVerified || cgpay.panVerified ? '1px solid #86efac' : undefined,
                       }}
-                      disabled={verifying.pan}
-                      onClick={handleVerifyPan}
+                      disabled={cgpay.panBusy || verifying.pan}
+                      onClick={() => cgpay.verifyPanNumber(form.pan, true)}
                     >
-                      {verifying.pan ? '…' : panVerified ? '✓ Verified' : 'Verify'}
+                      {cgpay.panBusy ? '…' : panVerified || cgpay.panVerified ? '✓ Verified' : 'Verify'}
                     </button>
                   )}
                 </div>
+                <PanHolderBadge busy={cgpay.panBusy} holderName={cgpay.panHolderName} lockedFromAadhaar={cgpay.panFromAadhaar} error={cgpay.panError} />
               </div>
+            </div>
+
+            <div className="sup-input-group">
+              <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: 4 }}>
+                <label className="sup-label" style={{ margin: 0 }}>Voter ID Number (Optional)</label>
+                {form.voterId.length >= 6 && (
+                  <button
+                    type="button"
+                    className="sup-btn sm"
+                    style={{ width: 'auto', padding: '4px 8px', fontSize: '0.72rem' }}
+                    disabled={cgpay.voterBusy}
+                    onClick={() => cgpay.verifyVoter(form.voterId, true)}
+                  >
+                    {cgpay.voterBusy ? '…' : cgpay.voterVerified ? '✓ Verified' : 'Verify Voter ID'}
+                  </button>
+                )}
+              </div>
+              <input
+                type="text"
+                maxLength={20}
+                className="sup-input"
+                placeholder="ABC1234567"
+                value={form.voterId}
+                onChange={(e) => setForm({ ...form, voterId: e.target.value.toUpperCase().replace(/[^A-Z0-9/-]/g, '') })}
+              />
+              <VoterDetailsCard details={cgpay.voterDetails} busy={cgpay.voterBusy} error={cgpay.voterError} />
             </div>
 
             <div style={{ borderTop: '1px solid var(--sup-border)', margin: '14px 0 10px 0', paddingTop: 10 }}>

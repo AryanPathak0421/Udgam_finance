@@ -18,7 +18,8 @@ import { checkGstin, verifyGstin } from '../services/gstVerify.js';
 import { StockProduct } from '../models/StockProduct.js';
 import { CivilCheck } from '../models/CivilCheck.js';
 import { civilFeePaise } from '../models/AppSetting.js';
-import { checkPanFormat, kycProviderConfigured } from '../services/kycVerify.js';
+import { checkPanFormat, kycProviderConfigured, verifyPan } from '../services/kycVerify.js';
+import { verifyPanDetailedWithCgpay } from '../services/cgpayService.js';
 import { takeVerified, consumeChallenge, issueOtp } from '../services/otpChallenges.js';
 import { sendSms } from '../services/sms.js';
 import { verhoeff } from './memberController.js';
@@ -104,12 +105,52 @@ export async function stockProducts(req, res) {
 /** What can be verified for a business / MSME requisition: the borrower's PAN and the Aadhaar OTP service. */
 export async function verificationStatus(req, res) {
   if (!mongoose.isValidObjectId(req.params.memberId)) throw new HttpError(404, 'Borrower not found');
-  const m = await Member.findOne({ _id: req.params.memberId, isDeleted: false, ...branchFilter(req.user) }).select('pan panVerifiedAt name aadhaar');
+  const m = await Member.findOne({ _id: req.params.memberId, isDeleted: false, ...branchFilter(req.user) }).select('pan panVerifiedAt panHolderName panDetails name aadhaar aadhaarVerifiedAt aadhaarDetails voterId voterVerifiedAt voterDetails');
   if (!m) throw new HttpError(404, 'Borrower not found');
   const fmt = m.pan ? checkPanFormat(m.pan) : { ok: false };
+  let panDetails = m.panDetails || null;
+  const shouldFetchLivePan = req.query.verifyPan === '1' && m.pan && fmt.ok && (req.query.force === '1' || !m.panVerifiedAt || !m.panDetails);
+  if (shouldFetchLivePan) {
+    try {
+      const detailed = await verifyPanDetailedWithCgpay(m.pan);
+      if (detailed?.success || String(detailed?.status).toLowerCase() === 'verified') {
+        panDetails = detailed.data;
+        const panHolder = detailed.data?.fullName || detailed.data?.name || detailed.fullName || '';
+        m.panVerifiedAt = m.panVerifiedAt || new Date();
+        if (panHolder && !m.panHolderName) m.panHolderName = panHolder;
+        m.panDetails = panDetails;
+        await m.save();
+      } else {
+        const basic = await verifyPan(m.pan);
+        if (basic?.status === 'verified') {
+          panDetails = basic.data || { pan: m.pan, fullName: basic.fullName || basic.holderName || basic.name };
+          const panHolder = basic.fullName || basic.holderName || basic.name || '';
+          m.panVerifiedAt = m.panVerifiedAt || new Date();
+          if (panHolder && !m.panHolderName) m.panHolderName = panHolder;
+          m.panDetails = panDetails;
+          await m.save();
+        }
+      }
+    } catch (e) {
+      if (!panDetails) panDetails = { error: e.message };
+    }
+  }
   res.json({
-    pan: { present: Boolean(m.pan), formatOk: Boolean(fmt.ok), verified: Boolean(m.panVerifiedAt) },
-    aadhaar: { present: Boolean(m.aadhaar), masked: m.aadhaar ? `XXXX XXXX ${String(m.aadhaar).slice(-4)}` : '', otpServiceConnected: kycProviderConfigured() },
+    pan: {
+      present: Boolean(m.pan),
+      panNumber: m.pan || '',
+      formatOk: Boolean(fmt.ok),
+      verified: Boolean(m.panVerifiedAt || (panDetails && !panDetails.error)),
+      holderName: panDetails?.fullName || m.panHolderName || '',
+      details: panDetails,
+    },
+    aadhaar: {
+      present: Boolean(m.aadhaar),
+      masked: m.aadhaar ? `XXXX XXXX ${String(m.aadhaar).slice(-4)}` : '',
+      verified: Boolean(m.aadhaarVerifiedAt),
+      details: m.aadhaarDetails || null,
+      otpServiceConnected: kycProviderConfigured(),
+    },
   });
 }
 
@@ -837,6 +878,7 @@ const present = (r, user, { detail = false } = {}) => {
             businessName: r.business.businessName || '',
             gstNumber: r.business.gstNumber || '',
             gstVerified: Boolean(r.business.gstVerifiedAt),
+            gstDetails: r.business.gstDetails || null,
             udgamNumber: r.business.udgamNumber || '',
             civilScore: r.business.civilScore ?? null,
             shopPhoto: r.business.shopPhoto || null,
@@ -912,7 +954,19 @@ async function readBusiness(b, errors, member, req) {
     else {
       out.gstStateCode = c.stateCode;
       const v = await verifyGstin(out.gstNumber);
-      if (v.status === 'verified') out.gstVerifiedAt = new Date();
+      if (v.status === 'verified') {
+        out.gstVerifiedAt = new Date();
+        out.gstDetails = v.data || {
+          legalName: v.legalName || v.businessName || '',
+          tradeName: v.tradeName || '',
+          registrationStatus: v.gstStatus || '',
+          registrationDate: v.registrationDate || '',
+          constitutionOfBusiness: v.constitutionOfBusiness || '',
+          taxpayerType: v.taxpayerType || '',
+          natureOfBusiness: v.natureOfBusiness || [],
+          addressText: v.address || '',
+        };
+      }
       else if (v.status === 'not_found') errors.gstNumber = 'This GST number was not found';
     }
   }
@@ -958,8 +1012,11 @@ async function readBusiness(b, errors, member, req) {
   // The Aadhaar number is the one filled in at registration (fetched from the member record, never typed here).
   out.aadhaarMatched = Boolean(member?.aadhaar);
   if (!member?.aadhaar) errors.aadhaarNumber = 'The borrower has no Aadhaar number on record';
-  out.otpChallenge = member ? await takeVerified(x.otpChallengeId, req.user, 'member_mobile', member.mobile) : null;
-  if (!out.otpChallenge) errors.otp = "Verify the OTP sent to the borrower's registered mobile number";
+  out.aadhaarOkycVerified = Boolean(x.aadhaarOkycVerified || member?.aadhaarVerifiedAt);
+  out.aadhaarOkycData = (x.aadhaarOkycData && typeof x.aadhaarOkycData === 'object') ? x.aadhaarOkycData : (member?.aadhaarDetails || null);
+  out.panDetails = (x.panDetails && typeof x.panDetails === 'object') ? x.panDetails : null;
+  out.otpChallenge = member && x.otpChallengeId ? await takeVerified(x.otpChallengeId, req.user, 'member_mobile', member.mobile) : null;
+  if (!out.otpChallenge && !x.aadhaarOkycVerified) errors.otp = "Verify the Aadhaar OTP or borrower's registered mobile OTP";
   return out;
 }
 
@@ -1051,7 +1108,14 @@ export function createRequisition(kind) {
       const errors = {};
       business = await readBusiness(b, errors, m, req);
       otpCh = business.otpChallenge;
+      const panDetails = business.panDetails;
+      const aadhaarOkycVerified = business.aadhaarOkycVerified;
+      const aadhaarOkycData = business.aadhaarOkycData;
       delete business.otpChallenge;
+      delete business.panDetails;
+      delete business.aadhaarOkycVerified;
+      delete business.aadhaarOkycData;
+      req._bizVerification = { panDetails, aadhaarOkycVerified, aadhaarOkycData };
       if (!m.pan) {
         throw new HttpError(409, 'The borrower has no PAN. Add the PAN (Borrower Synopsis → Edit details) before a business or MSME loan.', { member: 'The borrower has no PAN' });
       }
@@ -1221,11 +1285,12 @@ export function createRequisition(kind) {
             verification: {
               panPresent: true,
               panFormatOk: checkPanFormat(m.pan).ok,
-              panVerified: Boolean(m.panVerifiedAt),
-              // The Aadhaar OTP check needs a licensed KYC service; it is recorded as not done until one is connected.
-              aadhaarOtp: 'not_available',
+              panVerified: Boolean(m.panVerifiedAt || req._bizVerification?.panDetails),
+              panDetails: req._bizVerification?.panDetails || undefined,
+              aadhaarOtp: req._bizVerification?.aadhaarOkycVerified ? 'verified' : (otpCh ? 'verified' : 'not_available'),
               aadhaarMatched: Boolean(business.aadhaarMatched),
-              otpVerifiedAt: otpCh?.verifiedAt,
+              aadhaarOkycData: req._bizVerification?.aadhaarOkycData || undefined,
+              otpVerifiedAt: otpCh?.verifiedAt || (req._bizVerification?.aadhaarOkycVerified ? new Date() : undefined),
             },
           }
         : {}),
@@ -1391,8 +1456,15 @@ export async function gstCheck(req, res) {
     panMatched: Boolean(pan),
     registryChecked: v.status === 'verified',
     businessName: v.businessName || '',
+    legalName: v.legalName || v.businessName || '',
     tradeName: v.tradeName || '',
     gstStatus: v.gstStatus || 'Active',
+    registrationDate: v.registrationDate || '',
+    constitutionOfBusiness: v.constitutionOfBusiness || '',
+    taxpayerType: v.taxpayerType || '',
+    natureOfBusiness: v.natureOfBusiness || [],
+    address: v.address || '',
+    details: v.data || null,
   });
 }
 

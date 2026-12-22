@@ -11,6 +11,7 @@ import { useToast } from '../components/ui/Toast.jsx';
 import useDebounce from '../hooks/useDebounce.js';
 import { PhotoField } from './NewBorrower.jsx';
 import { todayIso } from '../utils/format.js';
+import { AadhaarOkycCard, BankHolderCard, DrivingLicenceCard, InlineAadhaarOkyc, PanDetailsCard, VehicleRcCard, VoterDetailsCard } from '../components/CgpayVerifyWidgets.jsx';
 
 const inr = (n) => (n === null || n === undefined || Number.isNaN(n) ? '—' : `₹${Number(n).toLocaleString('en-IN', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`);
 const dmy = (s) => (s ? new Date(`${String(s).slice(0, 10)}T00:00:00`).toLocaleDateString('en-IN') : '—');
@@ -187,10 +188,18 @@ function EmployeeForm({ item, onClose, onSaved }) {
     branch: item?.branch?.id || '', supervisedBranches: (item?.supervisedBranches || []).map((b) => b.id), joiningDate: item?.joiningDate || today(), monthlySalary: item ? String(item.monthlySalary || '') : '', bankName: item?.bankName || '', ifsc: item?.ifsc || '', accountNumber: item?.accountNumber?.startsWith('X') ? '' : item?.accountNumber || '',
     mobileChallengeId: '', emailChallengeId: '', homeTownPincode: '', aadhaarBackCopy: '',
     photo: '', homeTown: '', originalMarksheet: false, originalMarksheetTypes: [], originalMarksheetOther: '', supervisor: item?.supervisor?.id || '', pfDeduction: false, esiDeduction: false, pfNumber: item?.pfNumber || '', uanNumber: item?.uanNumber || '', esiNumber: item?.esiNumber || '',
-    aadhaarNo: '', aadhaarCopy: '', panNo: '', panCopy: '', drivingLicenceNo: '', drivingLicenceCopy: '', voterIdNo: '', voterIdCopy: '',
+    aadhaarNo: '', aadhaarCopy: '', panNo: '', panCopy: '', drivingLicenceNo: '', drivingLicenceCopy: '', voterIdNo: '', voterIdCopy: '', vehicleNumber: item?.vehicleNumber || '', vehicleCopy: '', dob: item?.dob || '',
+    aadhaarVerifiedAt: item?.aadhaarVerifiedAt || '', aadhaarVerifiedData: item?.aadhaarVerifiedData || null,
+    panVerifiedAt: item?.panVerifiedAt || '', panVerifiedData: item?.panVerifiedData || null,
+    dlVerifiedAt: item?.dlVerifiedAt || '', dlVerifiedData: item?.dlVerifiedData || null,
+    voterVerifiedAt: item?.voterVerifiedAt || '', voterVerifiedData: item?.voterVerifiedData || null,
+    vehicleVerifiedAt: item?.vehicleVerifiedAt || '', vehicleVerifiedData: item?.vehicleVerifiedData || null,
+    bankVerifiedAt: item?.bankVerifiedAt || '', bankVerifiedData: item?.bankVerifiedData || null,
     pincode: '', state: '', district: '', area: '', fatherName: '', fatherMobile: '', motherName: '', maritalStatus: '',
     hasExperience: false, previousCompany: '', previousPost: '', relievingLetter: '', salarySlipCopy: '',
   });
+  const [vBusy, setVBusy] = useState({});
+  const [vErr, setVErr] = useState({});
   const [errors, setErrors] = useState({});
   const [busy, setBusy] = useState(false);
   const [areas, setAreas] = useState([]);
@@ -208,7 +217,7 @@ function EmployeeForm({ item, onClose, onSaved }) {
       api.hr.employee(item.id).then((r) => {
         const e = r.item;
         setF((x) => ({
-          ...x, ...Object.fromEntries(['photo', 'homeTown', 'homeTownPincode', 'aadhaarBackCopy', 'originalMarksheet', 'originalMarksheetTypes', 'originalMarksheetOther', 'pfDeduction', 'esiDeduction', 'pfNumber', 'uanNumber', 'esiNumber', 'aadhaarNo', 'aadhaarCopy', 'panNo', 'panCopy', 'drivingLicenceNo', 'drivingLicenceCopy', 'voterIdNo', 'voterIdCopy', 'pincode', 'state', 'district', 'area', 'fatherName', 'fatherMobile', 'motherName', 'maritalStatus', 'hasExperience', 'previousCompany', 'previousPost', 'relievingLetter', 'salarySlipCopy'].map((k) => [k, e[k] ?? x[k]])),
+          ...x, ...Object.fromEntries(['photo', 'homeTown', 'homeTownPincode', 'aadhaarBackCopy', 'originalMarksheet', 'originalMarksheetTypes', 'originalMarksheetOther', 'pfDeduction', 'esiDeduction', 'pfNumber', 'uanNumber', 'esiNumber', 'aadhaarNo', 'aadhaarCopy', 'panNo', 'panCopy', 'drivingLicenceNo', 'drivingLicenceCopy', 'voterIdNo', 'voterIdCopy', 'vehicleNumber', 'vehicleCopy', 'dob', 'aadhaarVerifiedAt', 'aadhaarVerifiedData', 'panVerifiedAt', 'panVerifiedData', 'dlVerifiedAt', 'dlVerifiedData', 'voterVerifiedAt', 'voterVerifiedData', 'vehicleVerifiedAt', 'vehicleVerifiedData', 'bankVerifiedAt', 'bankVerifiedData', 'pincode', 'state', 'district', 'area', 'fatherName', 'fatherMobile', 'motherName', 'maritalStatus', 'hasExperience', 'previousCompany', 'previousPost', 'relievingLetter', 'salarySlipCopy'].map((k) => [k, e[k] ?? x[k]])),
           fatherMobile: e.fatherMobile?.startsWith('X') ? '' : e.fatherMobile || '',
         }));
         setLoadingDetail(false);
@@ -258,6 +267,18 @@ function EmployeeForm({ item, onClose, onSaved }) {
       toast.success(item ? 'Employee updated' : 'Employee registered');
       onSaved();
     } catch (err) { setErrors(err.errors || {}); toast.error(err.message); } finally { setBusy(false); }
+  }
+  async function runVerify(key, fn) {
+    setVBusy((b) => ({ ...b, [key]: true }));
+    setVErr((e) => ({ ...e, [key]: '' }));
+    try {
+      await fn();
+    } catch (err) {
+      setVErr((e) => ({ ...e, [key]: err.message || 'Verification failed' }));
+      toast.error(err.message || 'Verification failed');
+    } finally {
+      setVBusy((b) => ({ ...b, [key]: false }));
+    }
   }
   const Sec = ({ children }) => <h4 className="span-2" style={{ margin: '10px 0 0', paddingBottom: 4, borderBottom: '1px solid var(--border)' }}>{children}</h4>;
   return (
@@ -342,15 +363,103 @@ function EmployeeForm({ item, onClose, onSaved }) {
         <FormField id="enesin" label="ESI number" hint="Optional, 10 or 17 digits" error={errors.esiNumber}><input id="enesin" inputMode="numeric" value={f.esiNumber} onChange={digits('esiNumber', 17)} /></FormField>
 
         <Sec>Verification (all optional)</Sec>
-        <FormField id="enaad" label="Aadhaar number" error={errors.aadhaarNo}><input id="enaad" inputMode="numeric" value={f.aadhaarNo} onChange={digits('aadhaarNo', 12)} /></FormField>
+        <FormField id="endob" label="Date of birth" error={errors.dob} hint="Required for Driving Licence verification (YYYY-MM-DD)">
+          <input id="endob" type="date" value={f.dob || ''} onChange={set('dob')} />
+        </FormField>
+        <div />
+        <FormField id="enaad" label="Aadhaar number" error={errors.aadhaarNo}>
+          <input id="enaad" inputMode="numeric" value={f.aadhaarNo} onChange={(e) => { digits('aadhaarNo', 12)(e); setF((x) => ({ ...x, aadhaarVerifiedAt: '', aadhaarVerifiedData: null })); }} />
+          <InlineAadhaarOkyc
+            aadhaarNumber={f.aadhaarNo}
+            mobile={f.mobile}
+            buttonLabel="Verify Aadhaar OTP (OKYC)"
+            onVerified={(aData) => {
+              setF((x) => ({
+                ...x,
+                aadhaarVerifiedAt: new Date().toISOString(),
+                aadhaarVerifiedData: aData,
+                ...(aData?.name && !x.name ? { name: aData.name } : {}),
+                ...(aData?.address && !x.address ? { address: aData.address } : {}),
+              }));
+              toast.success('Aadhaar OKYC verified');
+            }}
+          />
+          {f.aadhaarVerifiedData && <AadhaarOkycCard data={f.aadhaarVerifiedData} />}
+        </FormField>
         <PhotoField id="enaadc" label="Aadhaar front" value={f.aadhaarCopy} error={errors.aadhaarCopy} onChange={setV('aadhaarCopy')} />
         <PhotoField id="enaadb" label="Aadhaar back" value={f.aadhaarBackCopy} error={errors.aadhaarBackCopy} onChange={setV('aadhaarBackCopy')} />
-        <FormField id="enpan" label="PAN" error={errors.panNo}><input id="enpan" value={f.panNo} maxLength={10} onChange={(e) => setV('panNo')(e.target.value.toUpperCase())} /></FormField>
+        <FormField id="enpan" label="PAN" error={errors.panNo || vErr.pan}>
+          <div style={{ display: 'flex', gap: 6, alignItems: 'center' }}>
+            <input id="enpan" value={f.panNo} maxLength={10} style={{ flex: 1 }} onChange={(e) => { setV('panNo')(e.target.value.toUpperCase()); setF((x) => ({ ...x, panVerifiedAt: '', panVerifiedData: null })); }} />
+            {/^[A-Z]{5}\d{4}[A-Z]$/.test(f.panNo) && (
+              <button type="button" className="btn sm secondary" disabled={vBusy.pan} onClick={() => runVerify('pan', async () => {
+                let res;
+                try { res = await api.verify.panDetailed(f.panNo); } catch { res = await api.verify.pan(f.panNo); }
+                const d = res?.data || res;
+                setF((x) => ({ ...x, panVerifiedAt: new Date().toISOString(), panVerifiedData: d }));
+                toast.success(`PAN verified: ${d?.fullName || d?.name || f.panNo}`);
+              })}>
+                {vBusy.pan ? 'Checking…' : f.panVerifiedData ? '✓ Verified' : 'Verify PAN'}
+              </button>
+            )}
+          </div>
+          {f.panVerifiedData && <PanDetailsCard details={f.panVerifiedData} />}
+        </FormField>
         <PhotoField id="enpanc" label="PAN copy" value={f.panCopy} error={errors.panCopy} onChange={setV('panCopy')} />
-        <FormField id="endl" label="Driving licence no." error={errors.drivingLicenceNo}><input id="endl" value={f.drivingLicenceNo} maxLength={20} onChange={(e) => setV('drivingLicenceNo')(e.target.value.toUpperCase())} /></FormField>
+        <FormField id="endl" label="Driving licence no." error={errors.drivingLicenceNo || vErr.dl} hint="Enter DL no. + Date of birth above to verify">
+          <div style={{ display: 'flex', gap: 6, alignItems: 'center' }}>
+            <input id="endl" value={f.drivingLicenceNo} maxLength={20} style={{ flex: 1 }} onChange={(e) => { setV('drivingLicenceNo')(e.target.value.toUpperCase()); setF((x) => ({ ...x, dlVerifiedAt: '', dlVerifiedData: null })); }} />
+            {f.drivingLicenceNo.length >= 8 && (
+              <button type="button" className="btn sm secondary" disabled={vBusy.dl} onClick={() => {
+                if (!f.dob) return toast.error('Enter Date of birth above first for Driving Licence verification');
+                return runVerify('dl', async () => {
+                  const res = await api.verify.drivingLicence(f.drivingLicenceNo, f.dob);
+                  const d = res?.data || res;
+                  setF((x) => ({ ...x, dlVerifiedAt: new Date().toISOString(), dlVerifiedData: d }));
+                  toast.success(`Driving Licence verified: ${d?.name || f.drivingLicenceNo}`);
+                });
+              }}>
+                {vBusy.dl ? 'Checking…' : f.dlVerifiedData ? '✓ Verified' : 'Verify DL'}
+              </button>
+            )}
+          </div>
+          {f.dlVerifiedData && <DrivingLicenceCard data={f.dlVerifiedData} />}
+        </FormField>
         <PhotoField id="endlc" label="Driving licence copy" value={f.drivingLicenceCopy} error={errors.drivingLicenceCopy} onChange={setV('drivingLicenceCopy')} />
-        <FormField id="envoter" label="Voter ID no." error={errors.voterIdNo}><input id="envoter" value={f.voterIdNo} maxLength={20} onChange={(e) => setV('voterIdNo')(e.target.value.toUpperCase())} /></FormField>
+        <FormField id="envoter" label="Voter ID no." error={errors.voterIdNo || vErr.voter}>
+          <div style={{ display: 'flex', gap: 6, alignItems: 'center' }}>
+            <input id="envoter" value={f.voterIdNo} maxLength={20} style={{ flex: 1 }} onChange={(e) => { setV('voterIdNo')(e.target.value.toUpperCase()); setF((x) => ({ ...x, voterVerifiedAt: '', voterVerifiedData: null })); }} />
+            {f.voterIdNo.length >= 6 && (
+              <button type="button" className="btn sm secondary" disabled={vBusy.voter} onClick={() => runVerify('voter', async () => {
+                const res = await api.verify.voterId(f.voterIdNo);
+                const d = res?.data || res;
+                setF((x) => ({ ...x, voterVerifiedAt: new Date().toISOString(), voterVerifiedData: d }));
+                toast.success(`Voter ID verified: ${d?.fullName || d?.name || f.voterIdNo}`);
+              })}>
+                {vBusy.voter ? 'Checking…' : f.voterVerifiedData ? '✓ Verified' : 'Verify Voter ID'}
+              </button>
+            )}
+          </div>
+          {f.voterVerifiedData && <VoterDetailsCard details={f.voterVerifiedData} />}
+        </FormField>
         <PhotoField id="envoterc" label="Voter ID copy" value={f.voterIdCopy} error={errors.voterIdCopy} onChange={setV('voterIdCopy')} />
+        <FormField id="enveh" label="Vehicle RC number" error={errors.vehicleNumber || vErr.vehicle}>
+          <div style={{ display: 'flex', gap: 6, alignItems: 'center' }}>
+            <input id="enveh" value={f.vehicleNumber} maxLength={20} placeholder="e.g. BR01AB1234" style={{ flex: 1 }} onChange={(e) => { setV('vehicleNumber')(e.target.value.toUpperCase().replace(/[^A-Z0-9]/g, '')); setF((x) => ({ ...x, vehicleVerifiedAt: '', vehicleVerifiedData: null })); }} />
+            {f.vehicleNumber.length >= 6 && (
+              <button type="button" className="btn sm secondary" disabled={vBusy.vehicle} onClick={() => runVerify('vehicle', async () => {
+                const res = await api.verify.vehicleRc(f.vehicleNumber);
+                const d = res?.data || res;
+                setF((x) => ({ ...x, vehicleVerifiedAt: new Date().toISOString(), vehicleVerifiedData: d }));
+                toast.success(`Vehicle RC verified: ${d?.ownerName || f.vehicleNumber}`);
+              })}>
+                {vBusy.vehicle ? 'Checking…' : f.vehicleVerifiedData ? '✓ Verified' : 'Verify Vehicle'}
+              </button>
+            )}
+          </div>
+          {f.vehicleVerifiedData && <VehicleRcCard data={f.vehicleVerifiedData} />}
+        </FormField>
+        <PhotoField id="envehc" label="Vehicle RC copy" value={f.vehicleCopy} error={errors.vehicleCopy} onChange={setV('vehicleCopy')} />
 
         <Sec>Address</Sec>
         <FormField id="enpin" label="Pincode" error={errors.pincode} hint={pinNote || 'The state, district and area are fetched from the pincode'}><input id="enpin" inputMode="numeric" value={f.pincode} onChange={(e) => { const v = e.target.value.replace(/\D/g, '').slice(0, 6); setV('pincode')(v); fetchPin(v); }} /></FormField>
@@ -360,9 +469,29 @@ function EmployeeForm({ item, onClose, onSaved }) {
         <FormField id="enaddr" label="Address" className="span-2" error={errors.address}><input id="enaddr" value={f.address} maxLength={300} onChange={set('address')} /></FormField>
 
         <Sec>Bank</Sec>
-        <FormField id="enacc" label="Account number" error={errors.accountNumber}><input id="enacc" inputMode="numeric" value={f.accountNumber} onChange={digits('accountNumber', 18)} /></FormField>
+        <FormField id="enacc" label="Account number" error={errors.accountNumber || vErr.bank}>
+          <div style={{ display: 'flex', gap: 6, alignItems: 'center' }}>
+            <input id="enacc" inputMode="numeric" value={f.accountNumber} style={{ flex: 1 }} onChange={(e) => { digits('accountNumber', 18)(e); setF((x) => ({ ...x, bankVerifiedAt: '', bankVerifiedData: null })); }} />
+            {/^\d{9,18}$/.test(f.accountNumber) && /^[A-Z]{4}0[A-Z0-9]{6}$/.test(f.ifsc) && (
+              <button type="button" className="btn sm secondary" disabled={vBusy.bank} onClick={() => runVerify('bank', async () => {
+                const res = await api.verify.bankPennyless(f.accountNumber, f.ifsc);
+                const d = res?.data || res;
+                setF((x) => ({
+                  ...x,
+                  bankName: x.bankName || d?.bankName || '',
+                  bankVerifiedAt: new Date().toISOString(),
+                  bankVerifiedData: d,
+                }));
+                toast.success(`Bank A/c verified: ${d?.accountHolderName || d?.account_holder_name || f.accountNumber}`);
+              })}>
+                {vBusy.bank ? 'Checking…' : f.bankVerifiedData ? '✓ Verified' : 'Verify Bank'}
+              </button>
+            )}
+          </div>
+          {f.bankVerifiedData && <BankHolderCard details={f.bankVerifiedData} />}
+        </FormField>
         <FormField id="enbank" label="Bank name" error={errors.bankName}><input id="enbank" value={f.bankName} maxLength={80} onChange={set('bankName')} /></FormField>
-        <FormField id="enifsc" label="IFSC" error={errors.ifsc}><input id="enifsc" value={f.ifsc} maxLength={11} onChange={(e) => setV('ifsc')(e.target.value.toUpperCase())} /></FormField>
+        <FormField id="enifsc" label="IFSC" error={errors.ifsc}><input id="enifsc" value={f.ifsc} maxLength={11} onChange={(e) => { setV('ifsc')(e.target.value.toUpperCase()); setF((x) => ({ ...x, bankVerifiedAt: '', bankVerifiedData: null })); }} /></FormField>
 
         <Sec>Family</Sec>
         <FormField id="enfather" label="Father's name" error={errors.fatherName}><input id="enfather" value={f.fatherName} maxLength={80} onChange={set('fatherName')} /></FormField>
@@ -758,7 +887,21 @@ function EmployeeProfile({ item, onClose }) {
             {row('Monthly salary (set)', e.monthlySalary ? inr(e.monthlySalary) : 'Not set')}
             {row('Basic salary (current)', e.salarySetup?.basic ? inr(e.salarySetup.basic) : '—', true)}
             {row('Yearly increase of the Basic', `${e.salarySetup?.yearlyIncrementPercent ?? 10}% every year from joining date`)}
+            {row('DOB / Aadhaar / PAN', [e.dob ? dmy(e.dob) : '', e.aadhaarNo ? `Aadhaar: ${e.aadhaarNo}${e.aadhaarVerified ? ' ✓ OKYC' : ''}` : '', e.panNo ? `PAN: ${e.panNo}${e.panVerified ? ' ✓' : ''}` : ''].filter(Boolean).join(' · ') || '—')}
+            {row('DL / Voter / Vehicle / Email', [e.drivingLicenceNo ? `DL: ${e.drivingLicenceNo}${e.dlVerified ? ' ✓' : ''}` : '', e.voterIdNo ? `Voter: ${e.voterIdNo}${e.voterVerified ? ' ✓' : ''}` : '', e.vehicleNumber ? `RC: ${e.vehicleNumber}${e.vehicleVerified ? ' ✓' : ''}` : '', e.email ? `${e.email}${e.emailVerified ? ' ✓' : ''}` : ''].filter(Boolean).join(' · ') || '—')}
+            {row('Bank', [e.bankName, e.ifsc, e.accountNumber ? `${e.accountNumber}${e.bankVerified ? ' ✓' : ''}` : ''].filter(Boolean).join(' · ') || '—')}
           </tbody></table></div>
+          {(e.aadhaarVerifiedData || e.panVerifiedData || e.dlVerifiedData || e.voterVerifiedData || e.vehicleVerifiedData || e.bankVerifiedData) && (
+            <div style={{ marginTop: 14 }}>
+              <h3 className="section-title">CGPey Backend KYC &amp; Document Verifications</h3>
+              {e.aadhaarVerifiedData && <AadhaarOkycCard data={e.aadhaarVerifiedData} />}
+              {e.panVerifiedData && <PanDetailsCard details={e.panVerifiedData} />}
+              {e.dlVerifiedData && <DrivingLicenceCard data={e.dlVerifiedData} />}
+              {e.voterVerifiedData && <VoterDetailsCard details={e.voterVerifiedData} />}
+              {e.vehicleVerifiedData && <VehicleRcCard data={e.vehicleVerifiedData} />}
+              {e.bankVerifiedData && <BankHolderCard details={e.bankVerifiedData} />}
+            </div>
+          )}
           <h3 className="section-title" style={{ marginTop: 14 }}>Security cut from the salary</h3>
           {sec.amount > 0 ? (
             <div className="table-wrap"><table className="data-table"><tbody>
@@ -837,6 +980,15 @@ export function EmployeeRegistration() {
                           ★ {Number(e.averageRating || 5).toFixed(1)}
                         </span>
                         <div className="muted small">{e.mobile || '—'}{e.hasLogin ? ' · has login' : ''}</div>
+                        <div style={{ display: 'flex', gap: 4, flexWrap: 'wrap', marginTop: 2 }}>
+                          {e.aadhaarVerified && <span className="badge green" style={{ fontSize: '0.68rem' }}>Aadhaar ✓</span>}
+                          {e.panVerified && <span className="badge green" style={{ fontSize: '0.68rem' }}>PAN ✓</span>}
+                          {e.dlVerified && <span className="badge green" style={{ fontSize: '0.68rem' }}>DL ✓</span>}
+                          {e.voterVerified && <span className="badge green" style={{ fontSize: '0.68rem' }}>Voter ✓</span>}
+                          {e.vehicleVerified && <span className="badge green" style={{ fontSize: '0.68rem' }}>RC ✓</span>}
+                          {e.bankVerified && <span className="badge green" style={{ fontSize: '0.68rem' }}>Bank ✓</span>}
+                          {e.emailVerified && <span className="badge green" style={{ fontSize: '0.68rem' }}>Email ✓</span>}
+                        </div>
                         {e.supervisedBranches?.length > 0 && <div className="muted small">Supervises: {e.supervisedBranches.map((b) => b.code).join(', ')}</div>}
                       </td>
                       <td data-label="Department">{e.department?.name || '—'}<div className="muted small">{e.designation?.name || '—'}</div></td>

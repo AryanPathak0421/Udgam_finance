@@ -9,6 +9,7 @@ import { DetailList, EmptyState, ErrorState, PageHeader, Spinner } from '../comp
 import { useToast } from '../components/ui/Toast.jsx';
 import useDebounce from '../hooks/useDebounce.js';
 import { Detail } from './RequisitionList.jsx';
+import { AadhaarOkycCard, GstDetailsCard, PanDetailsCard } from '../components/CgpayVerifyWidgets.jsx';
 
 const LIMIT = 25;
 const APPROVERS = ['super_admin', 'admin', 'branch_manager'];
@@ -145,6 +146,9 @@ function ReviewDialog({ id, onClose, onDone }) {
                   ...(r.business.loanType === 'msme' ? [['Udyam number', r.business.udgamNumber || '—']] : []),
                   ['Civil score', String(r.business.civilScore ?? '—')],
                 ]} />
+                {r.business.gstDetails && <GstDetailsCard details={r.business.gstDetails} />}
+                {r.verification?.panDetails && <PanDetailsCard details={r.verification.panDetails} />}
+                {r.verification?.aadhaarOkycData && <AadhaarOkycCard data={r.verification.aadhaarOkycData} />}
                 <div className="stamp-view sign-row" style={{ marginTop: 10 }}>
                   {(r.business.shopPhotos?.length ? r.business.shopPhotos : [r.business.shopPhoto]).map((p, i) => (
                     <div key={`shop${i}`}><div className="detail-label">{i === 2 ? 'Staff + shop photo' : `Shop photo ${i + 1}`}</div><Img src={p} alt={i === 2 ? 'Staff + shop photo' : `Shop photo ${i + 1}`} /></div>

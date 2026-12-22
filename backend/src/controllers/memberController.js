@@ -113,10 +113,18 @@ const present = (m, user, { detail = false } = {}) => {
       education: m.education,
       address: m.address,
       pincode: m.pincode,
+      aadhaarVerified: Boolean(m.aadhaarVerifiedAt),
+      aadhaarDetails: m.aadhaarDetails || null,
       panVerified: Boolean(m.panVerifiedAt),
+      panHolderName: m.panHolderName || '',
+      panFromAadhaar: Boolean(m.panFromAadhaar),
+      voterVerified: Boolean(m.voterVerifiedAt),
+      voterDetails: m.voterDetails || null,
       pincodeVerified: Boolean(m.pincodeVerified),
       ifscVerified: Boolean(m.ifscVerified),
       accountVerified: Boolean(m.accountVerifiedAt),
+      accountHolderName: m.accountHolderName || '',
+      bankVerifiedDetails: m.bankVerifiedDetails || null,
       bankName: m.bankName,
       ifsc: m.ifsc,
       accountNumber: full ? m.accountNumber : m.accountNumber ? `XXXXX${m.accountNumber.slice(-4)}` : '',
@@ -164,6 +172,12 @@ const presentPerson = (p, full) =>
         aadhaar: full ? p.aadhaar : maskAadhaar(p.aadhaar),
         pan: p.pan ? (full ? p.pan : maskPan(p.pan)) : '',
         panVerified: Boolean(p.panVerifiedAt),
+        panHolderName: p.panHolderName || '',
+        panFromAadhaar: Boolean(p.panFromAadhaar),
+        aadhaarVerified: Boolean(p.aadhaarVerifiedAt),
+        aadhaarDetails: p.aadhaarDetails || null,
+        voterVerified: Boolean(p.voterVerifiedAt),
+        voterDetails: p.voterDetails || null,
         photo: p.photo || null,
         signature: p.signature || null,
         aadhaarPhoto: p.aadhaarPhoto || null,
@@ -689,10 +703,18 @@ export async function createMember(req, res) {
       formId,
       joiningDate: startOfToday(),
       mobileVerifiedAt: mobileCh.verifiedAt,
+      aadhaarVerifiedAt: b.aadhaarVerifiedAt ? new Date(b.aadhaarVerifiedAt) : undefined,
+      aadhaarDetails: b.aadhaarDetails && typeof b.aadhaarDetails === 'object' ? b.aadhaarDetails : undefined,
       panVerifiedAt: panCheck.status === 'verified' ? new Date() : undefined,
+      panHolderName: panCheck.fullName || panCheck.name || asString(b.panHolderName) || undefined,
+      panFromAadhaar: Boolean(b.panFromAadhaar),
+      voterVerifiedAt: b.voterVerifiedAt ? new Date(b.voterVerifiedAt) : undefined,
+      voterDetails: b.voterDetails && typeof b.voterDetails === 'object' ? b.voterDetails : undefined,
       pincodeVerified: pin.status === 'ok',
       ifscVerified: bank.status === 'ok',
       accountVerifiedAt: acctCheck.status === 'verified' ? new Date() : undefined,
+      accountHolderName: acctCheck.accountHolderName || asString(b.accountHolderName) || undefined,
+      bankVerifiedDetails: acctCheck.data || (b.bankVerifiedDetails && typeof b.bankVerifiedDetails === 'object' ? b.bankVerifiedDetails : undefined),
       employeeCode,
       ...(fromApp ? { joiningApproval: { source: 'app', status: 'pending' } } : {}),
       kycKeys: ['memberPhoto', 'signaturePhoto', 'aadhaarPhoto', 'aadhaarBackPhoto', ...(d.panPhoto ? ['panPhoto'] : []), ...(d.voterPhoto ? ['voterPhoto'] : []), ...(d.passbookPhoto ? ['passbookPhoto'] : [])],
@@ -827,6 +849,7 @@ async function readPerson(req, kind, m, existing) {
     if (!pc.ok) v.add('pan', pc.message);
     else if (kind === 'guarantor' && d.pan === m.pan) v.add('pan', 'The guarantor cannot be the borrower');
   }
+  d.voterId = asString(b.voterId).toUpperCase().replace(/\s/g, '').slice(0, 20);
 
   d.photo = readImage(b.photo, 'photo', `${label} photo`, v, { required: true });
   d.signature = readImage(b.signature, 'signature', 'Signature', v, { required: true });
@@ -867,7 +890,14 @@ async function readPerson(req, kind, m, existing) {
     ...d,
     mobile: d.mobile || undefined,
     pan: d.pan || undefined,
+    voterId: d.voterId || undefined,
+    aadhaarVerifiedAt: b.aadhaarVerifiedAt ? new Date(b.aadhaarVerifiedAt) : undefined,
+    aadhaarDetails: b.aadhaarDetails && typeof b.aadhaarDetails === 'object' ? b.aadhaarDetails : undefined,
     panVerifiedAt: panCheck.status === 'verified' ? new Date() : undefined,
+    panHolderName: panCheck.fullName || panCheck.name || asString(b.panHolderName) || undefined,
+    panFromAadhaar: Boolean(b.panFromAadhaar),
+    voterVerifiedAt: b.voterVerifiedAt ? new Date(b.voterVerifiedAt) : undefined,
+    voterDetails: b.voterDetails && typeof b.voterDetails === 'object' ? b.voterDetails : undefined,
     mobileVerifiedAt: verifiedAt,
     sameAsGuarantor: false,
     employeeCode,
@@ -1201,7 +1231,33 @@ export async function getKyc(req, res) {
   const full = await Member.findById(m._id).select(`${KYC_PROJECTION} ${PARTY_PHOTOS}`).populate(POPULATE);
   const keys = KYC_DOCS.filter((d) => pathOf(full, d.key) && !(d.key.startsWith('nominee.') && full.nominee?.sameAsGuarantor)).map((d) => d.key);
   const docs = docStates(full, keys).map((d) => ({ ...d, image: pathOf(full, d.key) }));
-  res.json({ member: { ...kycSummary(full, keys), guarantor: full.guarantor?.name || '', nominee: full.nominee?.name || '' }, documents: docs });
+  const fullView = MANAGERS.includes(req.user.role);
+  res.json({
+    member: {
+      ...kycSummary(full, keys),
+      guarantor: full.guarantor?.name || '',
+      nominee: full.nominee?.name || '',
+      aadhaar: fullView ? full.aadhaar : maskAadhaar(full.aadhaar),
+      pan: full.pan ? (fullView ? full.pan : maskPan(full.pan)) : '',
+      panVerified: Boolean(full.panVerifiedAt),
+      panHolderName: full.panHolderName || '',
+      panFromAadhaar: Boolean(full.panFromAadhaar),
+      voterId: full.voterId || '',
+      voterVerified: Boolean(full.voterVerifiedAt),
+      voterDetails: full.voterDetails || null,
+      bankName: full.bankName || '',
+      ifsc: full.ifsc || '',
+      accountNumber: fullView ? full.accountNumber : (full.accountNumber ? `XXXXX${full.accountNumber.slice(-4)}` : ''),
+      accountVerified: Boolean(full.accountVerifiedAt),
+      accountHolderName: full.accountHolderName || '',
+      bankVerifiedDetails: full.bankVerifiedDetails || null,
+      aadhaarVerified: Boolean(full.aadhaarVerifiedAt),
+      aadhaarDetails: full.aadhaarDetails || null,
+      guarantorDetails: presentPerson(full.guarantor, fullView),
+      nomineeDetails: presentPerson(full.nominee, fullView),
+    },
+    documents: docs,
+  });
 }
 
 /** Approve or reject one document (rejection needs a reason). */
@@ -1714,16 +1770,27 @@ export async function updateMember(req, res) {
   v.throwIfAny();
 
   let panVerifiedAt = m.panVerifiedAt;
+  let panHolderName = m.panHolderName;
   if ((d.pan || '') !== (m.pan || '')) {
     const pc = d.pan ? await verifyPan(d.pan, d.name) : { status: 'unavailable' };
     if (pc.status === 'mismatch') throw new HttpError(422, 'Please correct the highlighted fields', { pan: 'The PAN does not belong to this person' });
     panVerifiedAt = pc.status === 'verified' ? new Date() : undefined;
+    panHolderName = pc.fullName || pc.name || asString(b.panHolderName) || undefined;
+  } else if (asString(b.panHolderName)) {
+    panHolderName = asString(b.panHolderName);
   }
   let accountVerifiedAt = m.accountVerifiedAt;
+  let accountHolderName = m.accountHolderName;
+  let bankVerifiedDetails = m.bankVerifiedDetails;
   if (d.accountNumber !== m.accountNumber || d.ifsc !== m.ifsc) {
     const ac = await verifyBankAccount(d.accountNumber, d.ifsc, d.name);
     if (ac.status === 'mismatch') throw new HttpError(422, 'Please correct the highlighted fields', { accountNumber: 'The account does not match this person' });
     accountVerifiedAt = ac.status === 'verified' ? new Date() : undefined;
+    accountHolderName = ac.accountHolderName || asString(b.accountHolderName) || undefined;
+    bankVerifiedDetails = ac.data || (b.bankVerifiedDetails && typeof b.bankVerifiedDetails === 'object' ? b.bankVerifiedDetails : undefined);
+  } else if (asString(b.accountHolderName)) {
+    accountHolderName = asString(b.accountHolderName);
+    if (b.bankVerifiedDetails && typeof b.bankVerifiedDetails === 'object') bankVerifiedDetails = b.bankVerifiedDetails;
   }
 
   // Aadhaar / PAN / the account number stay unique.
@@ -1739,7 +1806,7 @@ export async function updateMember(req, res) {
   }
 
   // What is changing (for the history and for KYC).
-  const fields = ['name', 'husbandName', 'dob', 'gender', 'occupation', 'education', 'mobile', 'email', 'address', 'pincode', 'state', 'district', 'area', 'aadhaar', 'pan', 'bankName', 'ifsc', 'accountNumber'];
+  const fields = ['name', 'husbandName', 'dob', 'gender', 'occupation', 'education', 'mobile', 'email', 'address', 'pincode', 'state', 'district', 'area', 'aadhaar', 'pan', 'voterId', 'bankName', 'ifsc', 'accountNumber'];
   const same = (a, c) => String(a instanceof Date ? a.toISOString().slice(0, 10) : a || '') === String(c instanceof Date ? c.toISOString().slice(0, 10) : c || '');
   const changedFields = fields.filter((f) => !same(m[f], d[f]));
   const changedPhotos = MEMBER_PHOTOS.map(([k]) => k).filter((k) => (m[k] || '') !== (photos[k] || ''));
@@ -1767,7 +1834,15 @@ export async function updateMember(req, res) {
   m.pincodeVerified = pincodeVerified;
   m.ifscVerified = ifscVerified;
   m.panVerifiedAt = panVerifiedAt;
+  m.panHolderName = panHolderName;
+  if (b.panFromAadhaar !== undefined) m.panFromAadhaar = Boolean(b.panFromAadhaar);
+  if (b.voterVerifiedAt) m.voterVerifiedAt = new Date(b.voterVerifiedAt);
+  if (b.voterDetails && typeof b.voterDetails === 'object') m.voterDetails = b.voterDetails;
+  if (b.aadhaarVerifiedAt) m.aadhaarVerifiedAt = new Date(b.aadhaarVerifiedAt);
+  if (b.aadhaarDetails && typeof b.aadhaarDetails === 'object') m.aadhaarDetails = b.aadhaarDetails;
   m.accountVerifiedAt = accountVerifiedAt;
+  m.accountHolderName = accountHolderName;
+  m.bankVerifiedDetails = bankVerifiedDetails;
   m.updatedBy = req.user._id;
 
   // KYC: replaced photos (or a new identity) are reviewed again.

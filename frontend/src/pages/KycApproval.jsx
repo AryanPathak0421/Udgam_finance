@@ -9,6 +9,7 @@ import { EmptyState, ErrorState, PageHeader, Spinner } from '../components/ui/Fe
 import { useToast } from '../components/ui/Toast.jsx';
 import useDebounce from '../hooks/useDebounce.js';
 import { compressImage } from '../utils/image.js';
+import { MemberVerificationSummary } from '../components/CgpayVerifyWidgets.jsx';
 
 const LIMIT = 25;
 const APPROVERS = ['super_admin', 'admin']; // only an admin approves or rejects
@@ -124,6 +125,16 @@ function ReviewDialog({ memberId, canApprove, canUpload, isAdmin, onClose, onCha
             Form ID {m.formId} · {m.branch?.name || '—'} · Submitted {fmtDate(m.submittedAt)} · <Badge status={m.status} />
             {m.guarantorChangedAt && <> · Guarantor changed {fmtDate(m.guarantorChangedAt)}</>}
           </p>
+          <div style={{ marginBottom: 12 }}>
+            <div style={{ fontSize: 12, color: '#475569', display: 'flex', flexWrap: 'wrap', gap: 12, marginBottom: 4 }}>
+              {m.pan && <span><strong>PAN:</strong> {m.pan}{m.panHolderName ? ` (${m.panHolderName})` : ''}</span>}
+              {m.voterId && <span><strong>Voter ID:</strong> {m.voterId}</span>}
+              {m.bankName && <span><strong>Bank:</strong> {m.bankName} · {m.ifsc} · {m.accountNumber}{m.accountHolderName ? ` (Holder: ${m.accountHolderName})` : ''}</span>}
+            </div>
+            <MemberVerificationSummary member={m} title="Borrower Backend Verification" />
+            {m.guarantorDetails && <MemberVerificationSummary member={m.guarantorDetails} title="Guarantor Backend Verification" />}
+            {m.nomineeDetails && !m.nomineeDetails.sameAsGuarantor && <MemberVerificationSummary member={m.nomineeDetails} title="Nominee Backend Verification" />}
+          </div>
           {onlyRejected && <p className="muted small">Only rejected documents can be uploaded again. Approved documents cannot be changed.</p>}
           {data.documents.filter((d) => !onlyRejected || d.status === 'rejected').length === 0 ? (
             <EmptyState title={onlyRejected ? 'No rejected documents' : 'No documents uploaded'} />
