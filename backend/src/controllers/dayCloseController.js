@@ -190,10 +190,38 @@ export async function approve(req, res) {
   if (cash.closing !== c.denominationPaise) {
     throw new HttpError(409, `The cash closing of the Cashbook is ₹${cash.closing / 100} but the denomination is ₹${c.denominationPaise / 100}. They must match; reject this close so the branch makes it again.`);
   }
+  c.openingPaise = cash.opening;
+  c.receiptsPaise = cash.receipts;
+  c.paymentsPaise = cash.payments;
+  c.closingPaise = cash.closing;
+  c.differencePaise = c.denominationPaise - cash.closing;
   c.status = 'approved';
   c.decidedByCode = req.user.employeeCode || '';
   c.decidedAt = new Date();
   await c.save();
+
+  // If a revoked back-date day was re-approved with a different closing balance, revoke any later closes whose figures no longer match.
+  const laterCloses = await DayClose.find({
+    branch: c.branch._id,
+    date: { $gt: c.date },
+    status: { $in: ['submitted', 'approved'] },
+  }).sort({ date: 1 });
+  if (laterCloses.length) {
+    const nextCash = await cashOf(req, c.branch._id, laterCloses[0].date);
+    if (nextCash.opening !== laterCloses[0].openingPaise || nextCash.closing !== laterCloses[0].denominationPaise) {
+      await DayClose.updateMany(
+        { _id: { $in: laterCloses.map((x) => x._id) } },
+        {
+          $set: {
+            status: 'revoked',
+            rejectReason: `Back-date close (${iso(c.date)}) changed closing balance; re-submit denomination.`,
+            decidedByCode: req.user.employeeCode || '',
+            decidedAt: new Date(),
+          },
+        },
+      );
+    }
+  }
   await audit(req, { action: 'dayClose.approve', entity: 'DayClose', entityId: c._id, after: { branch: c.branch.code, date: iso(c.date), closing: c.closingPaise / 100 } });
   // notify the branch user who submitted
   if (c.submittedBy) UserNotification.create({ user: c.submittedBy, title: 'Day close approved', message: `${c.branch.code} denomination for ${iso(c.date)} has been approved.` }).catch(() => {});

@@ -5,7 +5,7 @@ import { Ledger } from '../models/Ledger.js';
 import { BankAccount } from '../models/BankAccount.js';
 import { Voucher } from '../models/Voucher.js';
 import { DayClose } from '../models/DayClose.js';
-import { assertDayOpen, defaultWorkDate } from '../services/dayOpen.js';
+import { assertDayOpen, assertDayCloseUnlocked, defaultWorkDate } from '../services/dayOpen.js';
 import { generateCode } from '../services/codeSequence.js';
 import { accountLabel, readBankAccount } from '../services/bankAccountPick.js';
 import { asString, parseDateOnly, startOfToday, HttpError } from '../utils/http.js';
@@ -124,6 +124,8 @@ export const makeEntry = (kind) => async (req, res) => {
     if (!b.date) d.date = await defaultWorkDate(d.branch, req.user);
     // eslint-disable-next-line no-await-in-loop
     await assertDayOpen(d.branch, d.date, req.user);
+    // eslint-disable-next-line no-await-in-loop
+    await assertDayCloseUnlocked(d.branch, d.date);
   }
   // the bill is kept with the first entry (a transfer has two legs)
   const made = await CashEntry.insertMany(docs.map((d, i) => ({ ...d, voucherNo, ...(billData && i === 0 ? billData : {}) })));

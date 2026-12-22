@@ -16,7 +16,7 @@ import { Ledger } from '../models/Ledger.js';
 import { CivilCheck } from '../models/CivilCheck.js';
 import { civilFeePaise } from '../models/AppSetting.js';
 import { DayClose } from '../models/DayClose.js';
-import { assertDayOpen, defaultWorkDate } from '../services/dayOpen.js';
+import { assertDayOpen, assertDayCloseUnlocked, defaultWorkDate } from '../services/dayOpen.js';
 import { asString, parseDateOnly, startOfToday, HttpError } from '../utils/http.js';
 import { toMinor } from '../utils/money.js';
 import { audit } from '../utils/audit.js';
@@ -125,23 +125,7 @@ const settlementKey = (l) => {
 const disbursementKey = (l) => (l.kind === 'group' ? `${groupMode(l)}_disbursement` : `${typeOf(l)}_disbursement`);
 const dueKey = (l) => (l.kind === 'group' ? (l.mode === 'weekly' ? 'weekly_due' : 'daily_due') : typeOf(l) === 'business' ? 'business_due' : typeOf(l) === 'msme' ? 'msme_due' : `${typeOf(l)}_due`);
 
-async function fastOpening(scope, head, from, mode = '') {
-  // If viewing a single branch with DayClose records: opening balance is back date's closing
-  if (scope.branch && mongoose.isValidObjectId(String(scope.branch))) {
-    const prevClose = await DayClose.findOne({
-      branch: scope.branch,
-      date: { $lt: from },
-      status: { $in: ['approved', 'submitted', 'revoked'] },
-    }).sort({ date: -1 }).lean();
-
-    if (prevClose && (!mode || mode === 'cash')) {
-      const nextDay = new Date(prevClose.date.getTime() + DAY);
-      if (nextDay >= from) {
-        return prevClose.closingPaise;
-      }
-    }
-  }
-
+async function aggregateOpeningDelta(scope, head, dateMatch, mode = '') {
   const modeFilter = (field) => (mode ? { [field]: mode } : {});
   const entryScope = head ? { $or: [scope, { branch: null }] } : scope;
 
@@ -158,15 +142,15 @@ async function fastOpening(scope, head, from, mode = '') {
     entrySums,
   ] = await Promise.all([
     EmiPayment.aggregate([
-      { $match: { ...scope, status: 'paid', legacy: { $ne: true }, ...(mode ? { payMode: mode } : { payMode: { $ne: 'security' } }), paidOn: { $lt: from } } },
+      { $match: { ...scope, status: 'paid', legacy: { $ne: true }, ...(mode ? { payMode: mode } : { payMode: { $ne: 'security' } }), paidOn: dateMatch } },
       { $group: { _id: null, total: { $sum: '$amountPaise' } } },
     ]),
     LoanSettlement.aggregate([
-      { $match: { ...scope, kind: 'loan', status: 'active', amountPaise: { $gt: 0 }, ...modeFilter('payMode'), settledOn: { $lt: from } } },
+      { $match: { ...scope, kind: 'loan', status: 'active', amountPaise: { $gt: 0 }, ...modeFilter('payMode'), settledOn: dateMatch } },
       { $group: { _id: null, total: { $sum: '$amountPaise' } } },
     ]),
     LoanPayment.aggregate([
-      { $match: { ...scope, status: 'paid', ...modeFilter('payMode'), paidOn: { $lt: from } } },
+      { $match: { ...scope, status: 'paid', ...modeFilter('payMode'), paidOn: dateMatch } },
       {
         $project: {
           paidAmount: { $ifNull: ['$totalAmountPaise', { $sum: '$lines.amountPaise' }] },
@@ -196,36 +180,36 @@ async function fastOpening(scope, head, from, mode = '') {
       },
     ]),
     SecurityWithdrawal.aggregate([
-      { $match: { ...scope, kind: 'withdraw', status: 'approved', otpRequired: { $ne: true }, ...modeFilter('payMode'), decidedAt: { $lt: from } } },
+      { $match: { ...scope, kind: 'withdraw', status: 'approved', otpRequired: { $ne: true }, ...modeFilter('payMode'), decidedAt: dateMatch } },
       { $group: { _id: null, total: { $sum: { $add: ['$amountPaise', { $ifNull: ['$interestPaise', 0] }] } } } },
     ]),
     SecurityWithdrawal.aggregate([
-      { $match: { ...scope, kind: 'withdraw', status: 'approved', otpRequired: true, ...modeFilter('payMode'), otpVerifiedAt: { $lt: from } } },
+      { $match: { ...scope, kind: 'withdraw', status: 'approved', otpRequired: true, ...modeFilter('payMode'), otpVerifiedAt: dateMatch } },
       { $group: { _id: null, total: { $sum: { $add: ['$amountPaise', { $ifNull: ['$interestPaise', 0] }] } } } },
     ]),
     ProductPayment.aggregate([
-      { $match: { ...scope, isDeleted: false, status: { $ne: 'rejected' }, ...modeFilter('mode'), paidOn: { $lt: from } } },
+      { $match: { ...scope, isDeleted: false, status: { $ne: 'rejected' }, ...modeFilter('mode'), paidOn: dateMatch } },
       { $group: { _id: null, total: { $sum: '$amountPaise' } } },
     ]),
     head
       ? ProductPayment.aggregate([
-          { $match: { isDeleted: false, status: { $nin: ['paid', 'rejected'] }, ...modeFilter('mode'), receivedOn: { $lt: from } } },
+          { $match: { isDeleted: false, status: { $nin: ['paid', 'rejected'] }, ...modeFilter('mode'), receivedOn: dateMatch } },
           { $group: { _id: null, total: { $sum: '$amountPaise' } } },
         ])
       : Promise.resolve([]),
     (!mode || mode === 'cash')
       ? CivilCheck.aggregate([
-          { $match: { ...scope, isDeleted: false, feePaise: { $gt: 0 }, createdAt: { $lt: from } } },
+          { $match: { ...scope, isDeleted: false, feePaise: { $gt: 0 }, createdAt: dateMatch } },
           { $group: { _id: null, total: { $sum: '$feePaise' } } },
         ])
       : Promise.resolve([]),
     // Point 38: Product booking receive in opening balance
     ProductSaleOrder.aggregate([
-      { $match: { ...scope, status: 'approved', isDeleted: false, ...modeFilter('payMode'), approvedAt: { $lt: from } } },
+      { $match: { ...scope, status: 'approved', isDeleted: false, ...modeFilter('payMode'), approvedAt: dateMatch } },
       { $group: { _id: null, total: { $sum: { $ifNull: ['$totalAmountPaise', { $multiply: ['$totalAmount', 100] }] } } } },
     ]),
     CashEntry.aggregate([
-      { $match: { isDeleted: false, ...entryScope, ...modeFilter('mode'), date: { $lt: from } } },
+      { $match: { isDeleted: false, ...entryScope, ...modeFilter('mode'), date: dateMatch } },
       { $group: { _id: '$side', total: { $sum: '$amountPaise' } } },
     ]),
   ]);
@@ -242,6 +226,29 @@ async function fastOpening(scope, head, from, mode = '') {
     + (paySum?.total || 0) + entryPay;
 
   return totalReceive - totalPayment;
+}
+
+async function fastOpening(scope, head, from, mode = '') {
+  // Single branch with valid DayClose records: anchor on the latest approved/submitted DayClose before `from`
+  // (ignoring revoked closes whose balances are under revision) and bridge any gap days (Sundays, holidays, revoked days).
+  if (scope.branch && mongoose.isValidObjectId(String(scope.branch)) && (!mode || mode === 'cash')) {
+    const prevClose = await DayClose.findOne({
+      branch: scope.branch,
+      date: { $lt: from },
+      status: { $in: ['approved', 'submitted'] },
+    }).sort({ date: -1 }).lean();
+
+    if (prevClose) {
+      const afterPrevClose = new Date(prevClose.date.getTime() + DAY);
+      if (afterPrevClose >= from) {
+        return prevClose.closingPaise;
+      }
+      const gapDelta = await aggregateOpeningDelta(scope, head, { $gte: afterPrevClose, $lt: from }, mode);
+      return prevClose.closingPaise + gapDelta;
+    }
+  }
+
+  return aggregateOpeningDelta(scope, head, { $lt: from }, mode);
 }
 
 /**
@@ -601,6 +608,7 @@ export async function addEntry(req, res) {
   // no date given: the working date of the branch (the day it is on after its last approved day close)
   if (!b.date) date = await defaultWorkDate(branch, req.user);
   await assertDayOpen(branch, date, req.user);
+  await assertDayCloseUnlocked(branch, date);
   let kind = undefined;
   let voucherNo = undefined;
   let voucherPeriod = undefined;
@@ -620,6 +628,13 @@ export async function deleteEntry(req, res) {
   if (!mongoose.isValidObjectId(req.params.id)) throw new HttpError(404, 'Entry not found');
   const e = await CashEntry.findOne({ _id: req.params.id, isDeleted: false });
   if (!e) throw new HttpError(404, 'Entry not found');
+  const targets = e.transferId
+    ? await CashEntry.find({ transferId: e.transferId, isDeleted: false }).select('branch date').lean()
+    : [e];
+  for (const t of targets) {
+    // eslint-disable-next-line no-await-in-loop
+    await assertDayCloseUnlocked(t.branch, t.date);
+  }
   e.isDeleted = true;
   await e.save();
   // a branch to branch transfer is two entries: both go

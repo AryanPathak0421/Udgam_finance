@@ -78,6 +78,47 @@ export async function assertDayOpen(branchId, date, user) {
   }
 }
 
+/**
+ * Ensures neither the given date nor a later date is locked by a submitted/approved DayClose
+ * (unless the given date itself has been explicitly revoked by an admin for back-date editing).
+ * Applies to all users including admins so Cashbook entries cannot silently diverge from approved Denomination balances.
+ */
+export async function assertDayCloseUnlocked(branchId, date) {
+  if (!branchId || !date) return;
+  const dIso = iso(date);
+  const dStart = parseDateOnly(dIso);
+  if (!dStart) return;
+  const dEnd = new Date(dStart.getTime() + DAY);
+
+  const onDate = await DayClose.findOne({
+    branch: branchId,
+    date: { $gte: dStart, $lt: dEnd },
+  }).select('date status').lean();
+
+  if (onDate?.status === 'revoked') return;
+  if (onDate && ['submitted', 'approved'].includes(onDate.status)) {
+    throw new HttpError(
+      409,
+      `Day ${dIso} is already ${onDate.status} in Denomination & Cashbook Approval. Cancel or Revoke that Day Close first before modifying entries.`,
+      { date: `Day ${dIso} is ${onDate.status}` },
+    );
+  }
+
+  const laterClosed = await DayClose.findOne({
+    branch: branchId,
+    date: { $gte: dEnd },
+    status: { $in: ['submitted', 'approved'] },
+  }).sort({ date: 1 }).select('date status').lean();
+
+  if (laterClosed) {
+    throw new HttpError(
+      409,
+      `A later day (${iso(laterClosed.date)}) already has a ${laterClosed.status} Day Close. Revoke ${iso(laterClosed.date)} first before modifying ${dIso}.`,
+      { date: `Later day ${iso(laterClosed.date)} is ${laterClosed.status}` },
+    );
+  }
+}
+
 /** The date work is made on when none is given: the working date of the branch for the other users (the admin and branches with no day close: today). */
 export async function defaultWorkDate(branchId, user) {
   const today = startOfToday();

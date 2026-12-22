@@ -17,7 +17,7 @@ import { Branch } from '../models/Branch.js';
 import { Company } from '../models/Company.js';
 import { CashEntry } from '../models/CashEntry.js';
 import { generateCode } from '../services/codeSequence.js';
-import { assertDayOpen, defaultWorkDate } from '../services/dayOpen.js';
+import { assertDayOpen, assertDayCloseUnlocked, defaultWorkDate } from '../services/dayOpen.js';
 import { readBankAccount } from '../services/bankAccountPick.js';
 import { asString, parseDateOnly, HttpError, startOfToday, todayDateString, escapeRegex } from '../utils/http.js';
 import { toMinor } from '../utils/money.js';
@@ -169,6 +169,8 @@ export async function cancelRoomRent(req, res) {
   if (r.status === 'cancelled') throw new HttpError(409, 'This entry is already cancelled');
   const reason = asString(req.body?.reason).slice(0, 200);
   if (reason.length < 3) throw invalid({ reason: 'Enter the reason' });
+  const ce = r.cashEntry ? await CashEntry.findById(r.cashEntry).select('branch date').lean() : null;
+  await assertDayCloseUnlocked(ce?.branch ?? r.branch, ce?.date ?? r.paidOn);
   r.status = 'cancelled';
   r.cancelReason = reason;
   await r.save();
