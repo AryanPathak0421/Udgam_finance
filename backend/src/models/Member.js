@@ -206,9 +206,10 @@ const memberSchema = new mongoose.Schema(
 export function kycFlags(m) {
   const reviewed = new Map((m.kycDocs || []).map((d) => [d.key, d.status]));
   const keys = m.kycKeys || [];
+  const docs = m.kycDocs || [];
   return {
-    kycPending: keys.some((k) => !['approved', 'rejected'].includes(reviewed.get(k))),
-    kycRejected: keys.some((k) => reviewed.get(k) === 'rejected'),
+    kycPending: keys.some((k) => !['approved', 'rejected'].includes(reviewed.get(k))) || docs.some((d) => d.status === 'pending'),
+    kycRejected: keys.some((k) => reviewed.get(k) === 'rejected') || docs.some((d) => d.status === 'rejected'),
   };
 }
 memberSchema.pre('save', function kycFlagsOnSave(next) {

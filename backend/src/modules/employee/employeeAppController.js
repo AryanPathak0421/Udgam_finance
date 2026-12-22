@@ -1498,8 +1498,10 @@ export async function getMemberKyc(req, res) {
     const d = (m.kycDocs || []).find((x) => x.key === key || x.field === key);
     if (d?.status === 'rejected') return { status: 'rejected', reason: d.reason || 'Document rejected by reviewer' };
     if (d?.status === 'approved') return { status: 'approved', reason: '' };
+    if (d?.status === 'pending') return { status: 'pending', reason: '' };
     if (!hasFile) return { status: 'missing', reason: 'Document missing — please upload' };
-    return { status: m.joiningApproval?.status === 'approved' ? 'approved' : 'pending', reason: '' };
+    const legacyApproved = Boolean(m.isKycApproved && !m.kycPending && !m.kycRejected && (!Array.isArray(m.kycDocs) || m.kycDocs.length === 0));
+    return { status: legacyApproved ? 'approved' : 'pending', reason: '' };
   };
 
   const photoDoc = docStatus('memberPhoto', Boolean(m.memberPhoto));
@@ -1559,7 +1561,7 @@ export async function getMemberKyc(req, res) {
   const mandatoryDocs = [photoDoc, signDoc, aadhaarFrontDoc, aadhaarBackDoc];
   const missingCount = mandatoryDocs.filter((d) => d.status === 'missing').length;
   const rejectedCount = documents.filter((d) => d.status === 'rejected').length;
-  const pendingCount = mandatoryDocs.filter((d) => d.status === 'pending').length;
+  const pendingCount = documents.filter((d) => d.status === 'pending').length;
 
   let overallKycStatus = 'verified';
   let overallKycLabel = 'Verified';
@@ -1633,6 +1635,7 @@ export async function reuploadMemberKycDoc(req, res) {
   const q = cleanStr(req.params.id);
   const m = await Member.findOne({
     $or: [{ _id: mongoose.isValidObjectId(q) ? q : null }, { code: q.toUpperCase() }],
+    isDeleted: { $ne: true },
   });
   if (!m) throw new HttpError(404, 'Member not found');
 
@@ -1649,6 +1652,12 @@ export async function reuploadMemberKycDoc(req, res) {
     : docField === 'guarantorAadhaarBack' ? 'guarantor.aadhaarBackPhoto'
     : docField === 'guarantorPan' ? 'guarantor.panPhoto'
     : docField === 'guarantorJoint' ? 'guarantor.jointPhoto'
+    : docField === 'nomineePhoto' ? 'nominee.photo'
+    : docField === 'nomineeSignature' ? 'nominee.signature'
+    : docField === 'nomineeAadhaar' ? 'nominee.aadhaarPhoto'
+    : docField === 'nomineeAadhaarBack' ? 'nominee.aadhaarBackPhoto'
+    : docField === 'nomineePan' ? 'nominee.panPhoto'
+    : docField === 'nomineeJoint' ? 'nominee.jointPhoto'
     : docField;
 
   // Point 12: If document is already approved, re-upload is strictly blocked
@@ -1657,13 +1666,7 @@ export async function reuploadMemberKycDoc(req, res) {
     throw new HttpError(400, 'This document is already verified and approved. Re-upload is locked.');
   }
 
-  if (mappedField.startsWith('guarantor.')) {
-    const sub = mappedField.replace('guarantor.', '');
-    if (!m.guarantor) m.guarantor = {};
-    m.guarantor[sub] = fileData;
-  } else {
-    m[mappedField] = fileData;
-  }
+  m.set(mappedField, fileData);
   if (!Array.isArray(m.kycDocs)) m.kycDocs = [];
   m.kycDocs = m.kycDocs.filter((d) => d.key !== mappedField && d.field !== mappedField);
   m.kycDocs.push({
@@ -1676,8 +1679,7 @@ export async function reuploadMemberKycDoc(req, res) {
   if (!Array.isArray(m.kycKeys)) m.kycKeys = [];
   if (!m.kycKeys.includes(mappedField)) m.kycKeys.push(mappedField);
 
-  m.kycPending = true;
-  m.kycRejected = false;
+  m.isKycApproved = false;
   await m.save();
   res.json({ status: 'ok', message: `Document (${mappedField}) uploaded/updated for verification` });
 }
@@ -2571,6 +2573,7 @@ export async function getMemberSynopsis(req, res) {
     ]),
   ];
 
+  const legacyApproved = Boolean(m.isKycApproved && !m.kycPending && !m.kycRejected && (!Array.isArray(m.kycDocs) || m.kycDocs.length === 0));
   const uploadedKycDocs = KYC_DOC_LIST.filter((d) => Boolean(d.image)).map((d) => {
     const rec = (m.kycDocs || []).find((x) => x.key === d.key || x.field === d.key);
     return {
@@ -2578,7 +2581,7 @@ export async function getMemberSynopsis(req, res) {
       who: d.who,
       label: d.label,
       image: d.image,
-      status: rec?.status || (m.joiningApproval?.status === 'approved' ? 'approved' : 'pending'),
+      status: rec?.status || (legacyApproved ? 'approved' : 'pending'),
       reason: rec?.reason || '',
       reviewedAt: rec?.reviewedAt || null,
       reviewedByCode: rec?.reviewedByCode || '',

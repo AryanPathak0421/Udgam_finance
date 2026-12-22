@@ -330,7 +330,7 @@ export default function KycApproval({ mode = 'approval' } = {}) {
                       </td>
                       <td data-label="Actions" className="actions-col">
                         <button className="btn sm" onClick={() => setOpenId(r.id)}>
-                          {reupload ? 'Upload again' : canApprove && r.status === 'pending' ? 'Review' : 'View'}
+                          {reupload ? 'Upload again' : canApprove && r.hasPending ? 'Review' : 'View'}
                         </button>
                       </td>
                     </tr>

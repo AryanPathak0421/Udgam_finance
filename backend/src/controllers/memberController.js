@@ -937,7 +937,11 @@ function syncPartyKyc(m, prefix, old, person) {
   const changed = new Set(PARTY_FIELDS.filter((f) => (old[f] || '') !== (person[f] || '')).map((f) => prefix + f));
   m.kycDocs = (m.kycDocs || []).filter((x) => !(x.key.startsWith(prefix) && changed.has(x.key)));
   const kept = (m.kycKeys || []).filter((k) => !k.startsWith(prefix));
-  m.kycKeys = [...kept, ...PARTY_FIELDS.filter((f) => person[f]).map((f) => prefix + f)];
+  const nextKeys = [...kept, ...PARTY_FIELDS.filter((f) => person[f]).map((f) => prefix + f)];
+  if (changed.size > 0 || nextKeys.some((k) => k.startsWith(prefix) && !(m.kycDocs || []).some((d) => d.key === k && d.status === 'approved'))) {
+    m.isKycApproved = false;
+  }
+  m.kycKeys = nextKeys;
   return undefined;
 }
 
@@ -947,6 +951,7 @@ function resetKyc(m, prefix, person) {
   const kept = (m.kycKeys || []).filter((k) => !k.startsWith(prefix));
   const added = person ? PARTY_FIELDS.filter((f) => person[f]).map((f) => prefix + f) : [];
   m.kycKeys = [...kept, ...added];
+  if (added.length > 0) m.isKycApproved = false;
 }
 
 export function savePerson(kind) {
@@ -1074,11 +1079,13 @@ export const KYC_DOCS = [
 const KYC_KEYS = new Set(KYC_DOCS.map((d) => d.key));
 const pathOf = (m, key) => key.split('.').reduce((o, p) => (o ? o[p] : undefined), m);
 
-// Review state of the given documents (keys); a document with no review record is pending (or approved if member is already marked KYC approved).
-function docStates(m, keys, isAlreadyApproved = false) {
+// Review state of the given documents (keys); a document with no review record is pending
+// (or approved only for legacy pre-kycDocs members already marked KYC approved with no pending/rejected flags).
+function docStates(m, keys, legacyAlreadyApproved = false) {
+  const hasDocRecords = Array.isArray(m.kycDocs) && m.kycDocs.length > 0;
   return KYC_DOCS.filter((def) => keys.includes(def.key)).map((def) => {
     const rec = (m.kycDocs || []).find((x) => x.key === def.key || x.field === def.key);
-    const defaultStatus = isAlreadyApproved ? 'approved' : 'pending';
+    const defaultStatus = !hasDocRecords && legacyAlreadyApproved ? 'approved' : 'pending';
     return {
       key: def.key,
       who: def.who,
@@ -1092,11 +1099,11 @@ function docStates(m, keys, isAlreadyApproved = false) {
   });
 }
 
-// Pending as long as anything is still waiting for a decision (e.g. 5 of 10 reviewed, 5 pending).
+// Pending as long as anything is still waiting for a decision (e.g. 8 approved, 2 re-uploaded pending).
 // Only when nothing is pending: rejected if any document was rejected, otherwise approved.
-function kycStatusOf(docs, isAlreadyApproved = false) {
-  if (!docs.length) return isAlreadyApproved ? 'approved' : 'none';
-  if (docs.some((d) => d.status === 'pending')) return isAlreadyApproved ? 'approved' : 'pending';
+function kycStatusOf(docs, legacyAlreadyApproved = false) {
+  if (!docs.length) return legacyAlreadyApproved ? 'approved' : 'none';
+  if (docs.some((d) => d.status === 'pending')) return 'pending';
   if (docs.some((d) => d.status === 'rejected')) return 'rejected';
   return 'approved';
 }
@@ -1117,12 +1124,15 @@ const partyState = (docs, who) => {
   };
 };
 
+const isLegacyKycApproved = (m) => Boolean(
+  (m.isKycApproved || m.kycVerified) &&
+  !m.kycPending &&
+  !m.kycRejected &&
+  (!Array.isArray(m.kycDocs) || m.kycDocs.length === 0)
+);
+
 const kycSummary = (m, keys) => {
-  const isAlreadyApproved = Boolean(
-    m.isKycApproved ||
-    m.joiningApproval?.status === 'approved' ||
-    m.kycVerified
-  );
+  const legacyAlreadyApproved = isLegacyKycApproved(m);
   // Only consider documents that were actually registered or reviewed.
   const effectiveKeys = (Array.isArray(keys) && keys.length)
     ? keys
@@ -1132,7 +1142,7 @@ const kycSummary = (m, keys) => {
         ? m.kycDocs.map((d) => d.key)
         : [];
 
-  const docs = docStates(m, effectiveKeys, isAlreadyApproved);
+  const docs = docStates(m, effectiveKeys, legacyAlreadyApproved);
   const count = (st) => docs.filter((d) => d.status === st).length;
   const parties = {
     member: partyState(docs, 'Member'),
@@ -1143,11 +1153,9 @@ const kycSummary = (m, keys) => {
   if (m.nominee?.sameAsGuarantor) parties.nominee = { status: 'same', total: 0, approved: 0, rejected: 0, pending: 0, hasPending: false, hasRejected: false };
   const changes = (m.guarantorHistory || []).map((h) => h.replacedAt).filter(Boolean);
 
-  const hasPendingDocs = docs.length > 0 && count('pending') > 0 && !isAlreadyApproved;
+  const hasPendingDocs = count('pending') > 0;
   const hasRejectedDocs = count('rejected') > 0 || Boolean(m.kycRejected);
-  const overallStatus = isAlreadyApproved && !hasRejectedDocs && !hasPendingDocs
-    ? 'approved'
-    : kycStatusOf(docs, isAlreadyApproved);
+  const overallStatus = kycStatusOf(docs, legacyAlreadyApproved);
 
   return {
     isBlocked: Boolean(m.isBlocked),
@@ -1164,9 +1172,9 @@ const kycSummary = (m, keys) => {
     hasPending: hasPendingDocs,
     hasRejected: hasRejectedDocs,
     total: docs.length,
-    approved: isAlreadyApproved && count('approved') === 0 && docs.length > 0 ? docs.length : count('approved'),
+    approved: legacyAlreadyApproved && count('approved') === 0 && docs.length > 0 ? docs.length : count('approved'),
     rejected: count('rejected'),
-    pending: isAlreadyApproved ? 0 : count('pending'),
+    pending: count('pending'),
   };
 };
 
@@ -1230,7 +1238,7 @@ export async function getKyc(req, res) {
   const m = await loadMemberFor(req);
   const full = await Member.findById(m._id).select(`${KYC_PROJECTION} ${PARTY_PHOTOS}`).populate(POPULATE);
   const keys = KYC_DOCS.filter((d) => pathOf(full, d.key) && !(d.key.startsWith('nominee.') && full.nominee?.sameAsGuarantor)).map((d) => d.key);
-  const docs = docStates(full, keys).map((d) => ({ ...d, image: pathOf(full, d.key) }));
+  const docs = docStates(full, keys, isLegacyKycApproved(full)).map((d) => ({ ...d, image: pathOf(full, d.key) }));
   const fullView = MANAGERS.includes(req.user.role);
   res.json({
     member: {
@@ -1278,12 +1286,9 @@ export async function reviewKyc(req, res) {
       }
     }
     m.kycDocs = Array.from(existing.values());
-    const allApproved = keys.every((k) => existing.get(k)?.status === 'approved');
-    if (allApproved) {
-      m.isKycApproved = true;
-      m.kycPending = false;
-      m.kycRejected = false;
-    }
+    m.kycKeys = keys;
+    const allApproved = keys.length > 0 && keys.every((k) => existing.get(k)?.status === 'approved');
+    m.isKycApproved = allApproved;
     await m.save();
     await audit(req, { action: 'kyc.approve_all', entity: 'Member', entityId: m._id, after: { code: m.code } });
     return res.json({ message: 'All pending documents approved' });
@@ -1302,14 +1307,13 @@ export async function reviewKyc(req, res) {
   const rec = { key, status: action === 'approve' ? 'approved' : 'rejected', reason: action === 'reject' ? reason : '', reviewedAt: new Date(), reviewedBy: req.user._id, reviewedByCode: await staffId(req.user) };
   const list = (m.kycDocs || []).filter((x) => x.key !== key);
   m.kycDocs = [...list, rec];
+  const reviewKeys = [...new Set([...(m.kycKeys || []), ...KYC_DOCS.filter((d) => pathOf(full, d.key) && !(d.key.startsWith('nominee.') && full.nominee?.sameAsGuarantor)).map((d) => d.key)])];
+  m.kycKeys = reviewKeys;
   if (action === 'reject') {
     m.kycRejected = true;
-  }
-  const allApproved = (m.kycKeys || []).length > 0 && m.kycKeys.every((k) => m.kycDocs.some((d) => d.key === k && d.status === 'approved'));
-  if (allApproved) {
-    m.isKycApproved = true;
-    m.kycPending = false;
-    m.kycRejected = false;
+    m.isKycApproved = false;
+  } else {
+    m.isKycApproved = reviewKeys.length > 0 && reviewKeys.every((k) => m.kycDocs.some((d) => d.key === k && d.status === 'approved'));
   }
   await m.save();
   await audit(req, { action: `kyc.${action}`, entity: 'Member', entityId: m._id, after: { code: m.code, document: key, reason: rec.reason } });
@@ -1388,6 +1392,7 @@ export async function reuploadKyc(req, res) {
   const resubmitted = new Date();
   m.kycDocs = (m.kycDocs || []).filter((x) => x.key !== key);
   m.kycDocs.push({ key, status: 'pending', resubmittedAt: resubmitted });
+  m.isKycApproved = false;
   m.updatedBy = req.user._id;
   await m.save();
   await audit(req, { action: 'kyc.reupload', entity: 'Member', entityId: m._id, after: { code: m.code, document: key, previous: rec?.status || 'pending' } });
