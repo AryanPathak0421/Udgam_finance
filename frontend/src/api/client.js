@@ -354,6 +354,7 @@ export const api = {
     bureauSendOtp: (member) => request('/civil-checks/bureau/send-otp', { method: 'POST', body: { member } }),
     bureauVerifyOtp: (challengeId, otp) => request('/civil-checks/bureau/verify-otp', { method: 'POST', body: { challengeId, otp } }),
     bureauFetch: (member, challengeId, fullReport = false) => request('/civil-checks/bureau/fetch', { method: 'POST', body: { member, challengeId, fullReport } }),
+    cgpeyFetch: (data) => request('/civil-checks/cgpey/fetch', { method: 'POST', body: data }),
     saveSettings: (fee) => request('/civil-checks/settings', { method: 'PUT', body: { fee } }),
     remove: (id) => request(`/civil-checks/${id}`, { method: 'DELETE' }),
   },

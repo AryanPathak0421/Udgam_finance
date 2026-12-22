@@ -52,7 +52,17 @@ export async function memberChecks(req, res) {
   const m = await loadMember(req, req.params.memberId);
   const items = await CivilCheck.find({ member: m._id, isDeleted: false }).sort({ reportDate: -1, createdAt: -1 });
   res.json({
-    member: { id: m._id, code: m.code, name: m.name, mobile: m.mobile, branch: m.branch ? { id: m.branch._id, name: m.branch.name } : null, isBlocked: Boolean(m.isBlocked) },
+    member: {
+      id: m._id,
+      code: m.code,
+      name: m.name,
+      mobile: m.mobile,
+      pan: m.pan || '',
+      dob: m.dob ? dateOnly(m.dob) : '',
+      gender: m.gender || '',
+      branch: m.branch ? { id: m.branch._id, name: m.branch.name } : null,
+      isBlocked: Boolean(m.isBlocked),
+    },
     fee: (await civilFeePaise()) / 100,
     // the civil score from the bureau with the PAN number and an OTP to the phone number
     bureau: { connected: civilApiConfigured(), hasPan: Boolean(m.pan), pan: m.pan ? `XXXXX${String(m.pan).slice(5)}` : '', hasMobile: Boolean(m.mobile), mobile: m.mobile ? maskMobile(m.mobile) : '' },
@@ -146,6 +156,61 @@ export async function bureauFetch(req, res) {
   await consumeChallenge(ch);
   await audit(req, { action: 'civilCheck.fetch', entity: 'CivilCheck', entityId: doc._id, after: { member: m.code, score: r.score, bureau: r.bureau } });
   res.status(201).json({ check: present(doc) });
+}
+
+/** Direct CGPey Credit Score / Report lookup for "Record a civil check" (auto-fills score, bureau, report no.). */
+export async function cgpeyFetchScore(req, res) {
+  const m = await loadMember(req, req.body?.member);
+  if (m.isBlocked) throw new HttpError(409, 'This member is blocked.');
+  if (!civilApiConfigured()) {
+    throw new HttpError(409, 'The civil check service is not connected on the server yet.');
+  }
+
+  const targetMobile = String(req.body?.mobile || m.mobile || '').replace(/\D/g, '').slice(-10);
+  const targetPan = String(req.body?.pan || m.pan || '').trim().toUpperCase();
+  const fullReport = Boolean(req.body?.fullReport);
+
+  if (!/^\d{10}$/.test(targetMobile)) {
+    throw new HttpError(422, 'Enter a valid 10-digit mobile number to fetch score from CGPey.');
+  }
+  if (fullReport) {
+    if (!targetPan) throw new HttpError(422, 'Enter a valid 10-character PAN for full credit report.');
+    const pc = checkPanFormat(targetPan);
+    if (!pc.ok) throw new HttpError(422, pc.message);
+  }
+
+  const r = await fetchCivilScore({
+    pan: targetPan,
+    mobile: targetMobile,
+    name: m.name,
+    dob: m.dob ? new Date(m.dob).toISOString().slice(0, 10) : undefined,
+    gender: m.gender,
+    fullReport,
+    bureau: asString(req.body?.bureau) || undefined,
+  });
+
+  if (r.status === 'unavailable') throw new HttpError(409, 'The civil check service is not connected on the server yet.');
+  if (r.status === 'error') throw new HttpError(424, r.message || 'Could not fetch score from CGPey');
+
+  const today = dateOnly(startOfToday());
+  const remark = `Fetched via CGPey (${r.band ? `${r.band} · ` : ''}${r.provider === 'cgpey_report' ? 'Full Report' : 'Credit Score'})`;
+
+  await audit(req, {
+    action: 'civilCheck.cgpeyLookup',
+    entity: 'Member',
+    entityId: m._id,
+    after: { member: m.code, score: r.score, bureau: r.bureau, provider: r.provider },
+  });
+
+  res.json({
+    score: r.score,
+    bureau: r.bureau || 'CIBIL',
+    reportNumber: String(r.reportNumber || '').slice(0, 40),
+    reportDate: today,
+    band: r.band || bandOf(r.score).label,
+    provider: r.provider || 'cgpey',
+    remark: remark.slice(0, 200),
+  });
 }
 
 /** The fee of one civil check. */

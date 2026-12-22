@@ -143,6 +143,12 @@ export default function CivilCheck() {
   const [form, setForm] = useState({ score: '', reportDate: todayISO(), bureau: 'CIBIL', reportNumber: '', remark: '' });
   const [errors, setErrors] = useState({});
   const [saving, setSaving] = useState(false);
+  const [cgpeyMobile, setCgpeyMobile] = useState('');
+  const [cgpeyPan, setCgpeyPan] = useState('');
+  const [cgpeyFullReport, setCgpeyFullReport] = useState(false);
+  const [cgpeyBusy, setCgpeyBusy] = useState(false);
+  const [cgpeyError, setCgpeyError] = useState('');
+  const [cgpeyFetched, setCgpeyFetched] = useState(null);
   const q = useDebounce(search);
 
   useEffect(() => {
@@ -162,11 +168,57 @@ export default function CivilCheck() {
   async function open(id) {
     setError('');
     try {
-      setData(await api.civilChecks.member(id));
+      const res = await api.civilChecks.member(id);
+      setData(res);
       setForm({ score: '', reportDate: todayISO(), bureau: 'CIBIL', reportNumber: '', remark: '' });
       setErrors({});
+      setCgpeyMobile(String(res.member?.mobile || '').replace(/\D/g, '').slice(-10));
+      setCgpeyPan(String(res.member?.pan || '').trim().toUpperCase());
+      setCgpeyFullReport(false);
+      setCgpeyError('');
+      setCgpeyFetched(null);
     } catch (err) {
       setError(err.message);
+    }
+  }
+
+  async function fetchFromCgpey() {
+    setCgpeyError('');
+    const cleanMobile = String(cgpeyMobile || '').replace(/\D/g, '').slice(-10);
+    const cleanPan = String(cgpeyPan || '').trim().toUpperCase();
+    if (!/^\d{10}$/.test(cleanMobile)) {
+      setCgpeyError('Enter a valid 10-digit mobile number to fetch credit score.');
+      return;
+    }
+    if (cgpeyFullReport && !/^[A-Z]{5}\d{4}[A-Z]$/.test(cleanPan)) {
+      setCgpeyError('Enter a valid 10-character PAN for full credit report.');
+      return;
+    }
+    setCgpeyBusy(true);
+    try {
+      const r = await api.civilChecks.cgpeyFetch({
+        member: data.member.id,
+        mobile: cleanMobile,
+        pan: cleanPan,
+        fullReport: cgpeyFullReport,
+        bureau: form.bureau,
+      });
+      setCgpeyFetched(r);
+      setForm((f) => ({
+        ...f,
+        score: String(r.score),
+        reportDate: r.reportDate || todayISO(),
+        bureau: BUREAUS.includes(r.bureau) ? r.bureau : f.bureau,
+        reportNumber: r.reportNumber || f.reportNumber,
+        remark: r.remark || f.remark,
+      }));
+      setErrors({});
+      toast.success(`Fetched score ${r.score} (${r.bureau}) from CGPey — review and click Save civil check`);
+    } catch (err) {
+      setCgpeyFetched(null);
+      setCgpeyError(err.message || 'Could not fetch score from CGPey');
+    } finally {
+      setCgpeyBusy(false);
     }
   }
 
@@ -189,6 +241,7 @@ export default function CivilCheck() {
       toast.success('Civil check saved');
       setData(await api.civilChecks.member(data.member.id));
       setForm((f) => ({ ...f, score: '', reportNumber: '', remark: '' }));
+      setCgpeyFetched(null);
     } catch (err) {
       setErrors(err.errors || {});
       toast.error(err.message);
@@ -262,6 +315,41 @@ export default function CivilCheck() {
       {canAdd && (
         <form onSubmit={submit} noValidate className="panel" style={{ padding: 18, margin: '14px 0' }}>
           <h3 className="section-title">Record a civil check</h3>
+          {data.bureau?.connected && (
+            <div style={{ padding: 12, marginBottom: 14, borderRadius: 8, background: '#f8fafc', border: '1px solid #cbd5e1' }}>
+              <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap', gap: 8, marginBottom: 8 }}>
+                <strong style={{ fontSize: 13 }}>Fetch CIBIL / Credit Score via CGPey API</strong>
+                <label style={{ display: 'inline-flex', alignItems: 'center', gap: 6, fontSize: 12, cursor: 'pointer' }}>
+                  <input type="checkbox" checked={cgpeyFullReport} disabled={cgpeyBusy} onChange={(e) => setCgpeyFullReport(e.target.checked)} />
+                  <span>Full Credit Report (Name + Mobile + PAN)</span>
+                </label>
+              </div>
+              <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap', alignItems: 'flex-end' }}>
+                <div style={{ flex: '1 1 160px' }}>
+                  <label htmlFor="cgpeyMobile" className="muted small" style={{ display: 'block', marginBottom: 4 }}>Mobile (10 digits)</label>
+                  <input id="cgpeyMobile" inputMode="numeric" maxLength={10} value={cgpeyMobile}
+                    onChange={(e) => { setCgpeyMobile(e.target.value.replace(/\D/g, '').slice(0, 10)); setCgpeyError(''); }} />
+                </div>
+                {cgpeyFullReport && (
+                  <div style={{ flex: '1 1 160px' }}>
+                    <label htmlFor="cgpeyPan" className="muted small" style={{ display: 'block', marginBottom: 4 }}>PAN number</label>
+                    <input id="cgpeyPan" maxLength={10} value={cgpeyPan}
+                      onChange={(e) => { setCgpeyPan(e.target.value.toUpperCase().replace(/[^A-Z0-9]/g, '').slice(0, 10)); setCgpeyError(''); }} />
+                  </div>
+                )}
+                <button type="button" className="btn secondary" disabled={cgpeyBusy || m.isBlocked} onClick={fetchFromCgpey}>
+                  {cgpeyBusy ? 'Fetching CIBIL…' : 'Fetch CIBIL Score (CGPey)'}
+                </button>
+              </div>
+              {cgpeyError && <div className="field-error" role="alert" style={{ marginTop: 8 }}>{cgpeyError}</div>}
+              {cgpeyFetched && (
+                <div style={{ marginTop: 8, fontSize: 12, color: '#065f46', fontWeight: 600 }}>
+                  ✓ Fetched Score: {cgpeyFetched.score} ({cgpeyFetched.band}) · {cgpeyFetched.bureau}
+                  {cgpeyFetched.reportNumber ? ` · Report #${cgpeyFetched.reportNumber}` : ''} — fields below auto-filled; click Save civil check to record.
+                </div>
+              )}
+            </div>
+          )}
           <div className="form-grid">
             <FormField id="score" label="Civil score" required error={errors.score} hint="300 to 900">
               <input id="score" inputMode="numeric" maxLength={3} value={form.score}
