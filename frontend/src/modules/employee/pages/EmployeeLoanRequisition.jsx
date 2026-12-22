@@ -128,7 +128,6 @@ function EmpPhotoField({ id, label, required, value, error, onChange, cameraOnly
             ref={ref}
             type="file"
             accept="image/*"
-            capture="environment"
             onChange={pick}
             style={{ display: 'none' }}
           />

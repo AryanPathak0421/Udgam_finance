@@ -1282,7 +1282,16 @@ export function EmpCompleteDetailsModal({ member, options, onClose, onSaved }) {
                       </button>
                       <label className="emp-btn-secondary" style={{ padding: '4px 8px', fontSize: '0.7rem', cursor: 'pointer' }}>
                         📁 File
-                        <input type="file" accept="image/*" capture={facing} onChange={(e) => handlePhotoUpload(k, e.target.files?.[0])} hidden />
+                        <input
+                          type="file"
+                          accept="image/*"
+                          onChange={(e) => {
+                            const f = e.target.files?.[0];
+                            e.target.value = '';
+                            if (f) handlePhotoUpload(k, f);
+                          }}
+                          hidden
+                        />
                       </label>
                     </div>
                     {form[k] && <span style={{ color: '#16a34a', fontSize: '0.7rem' }}>✓ Attached</span>}
@@ -1309,7 +1318,16 @@ export function EmpCompleteDetailsModal({ member, options, onClose, onSaved }) {
                 </button>
                 <label className="emp-btn-secondary" style={{ padding: '4px 10px', fontSize: '0.72rem', cursor: 'pointer' }}>
                   📁 File
-                  <input type="file" accept="image/*" capture="environment" onChange={(e) => handlePhotoUpload('voterPhoto', e.target.files?.[0])} hidden />
+                  <input
+                    type="file"
+                    accept="image/*"
+                    onChange={(e) => {
+                      const f = e.target.files?.[0];
+                      e.target.value = '';
+                      if (f) handlePhotoUpload('voterPhoto', f);
+                    }}
+                    hidden
+                  />
                 </label>
               </div>
               {form.voterPhoto && <span style={{ color: '#16a34a', fontSize: '0.7rem' }}>✓ Attached</span>}

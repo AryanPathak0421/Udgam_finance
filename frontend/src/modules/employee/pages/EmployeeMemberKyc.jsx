@@ -736,9 +736,12 @@ export default function EmployeeMemberKyc() {
                           type="file"
                           id={`file-${doc.field || doc.type}`}
                           accept="image/*,.pdf"
-                          capture="environment"
                           style={{ display: 'none' }}
-                          onChange={(e) => handleReupload(docFieldKey, e.target.files?.[0])}
+                          onChange={(e) => {
+                            const f = e.target.files?.[0];
+                            e.target.value = '';
+                            if (f) handleReupload(docFieldKey, f);
+                          }}
                         />
 
                         {/* Direct Live Camera Capture Button */}
