@@ -25,7 +25,7 @@ import { generateCode } from '../../services/codeSequence.js';
 import { issueOtp, takeVerified, consumeChallenge } from '../../services/otpChallenges.js';
 import { sendSms } from '../../services/sms.js';
 import { notifyEmployee } from '../../services/hrNotify.js';
-import { borrowerState } from '../../controllers/emiController.js';
+import { borrowerState, dueSummary, receivedMap } from '../../controllers/emiController.js';
 import { toMinor } from '../../utils/money.js';
 import { asString, parseDateOnly, HttpError, startOfToday, todayDateString } from '../../utils/http.js';
 import { audit } from '../../utils/audit.js';
@@ -449,6 +449,67 @@ export async function getSupervisorProfile(req, res) {
 // 3. SUPERVISOR DASHBOARD (Staff-wise & Branch-wise overview)
 // -----------------------------------------------------------------------------
 
+/**
+ * Loads active settlements and paid EMI receipts for a list of loans in two batch queries so
+ * Supervisor Dashboard, Today Due, and NPA views exclude settled and already-paid installments.
+ */
+async function loadSupervisorLoanLedgerMaps(loans) {
+  const loanIds = loans.map((l) => l._id);
+  const loanCodes = loans.map((l) => l.loanId).filter(Boolean);
+  if (!loanIds.length) {
+    return { settledSet: new Set(), paysByLine: new Map() };
+  }
+  const [settlements, emis] = await Promise.all([
+    LoanSettlement.find({
+      status: 'active',
+      $or: [
+        { loanPayment: { $in: loanIds } },
+        ...(loanCodes.length ? [{ loanId: { $in: loanCodes } }] : []),
+      ],
+    }).select('loanPayment loanId memberCode').lean(),
+    EmiPayment.find({ loanPayment: { $in: loanIds }, status: 'paid' })
+      .select('loanPayment memberCode items amountPaise receiptNo paidOn type')
+      .lean(),
+  ]);
+
+  const settledSet = new Set();
+  for (const s of settlements) {
+    const mc = String(s.memberCode || '').trim().toUpperCase();
+    if (s.loanPayment && mc) settledSet.add(`${String(s.loanPayment)}|${mc}`);
+    if (s.loanId && mc) settledSet.add(`${s.loanId}|${mc}`);
+    if (s.loanPayment && !mc) settledSet.add(String(s.loanPayment));
+  }
+
+  const paysByLine = new Map();
+  for (const e of emis) {
+    const mc = String(e.memberCode || '').trim().toUpperCase();
+    const k = `${String(e.loanPayment)}|${mc}`;
+    if (!paysByLine.has(k)) paysByLine.set(k, []);
+    paysByLine.get(k).push(e);
+  }
+
+  return { settledSet, paysByLine };
+}
+
+function isSupervisorLineSettled(loan, line, settledSet) {
+  if (!loan || loan.isSettled || loan.status === 'settled' || line?.isSettled) return true;
+  if (settledSet.has(String(loan._id))) return true;
+  const mc = String(line?.code || '').trim().toUpperCase();
+  if (!mc) return false;
+  return settledSet.has(`${String(loan._id)}|${mc}`) || (loan.loanId ? settledSet.has(`${loan.loanId}|${mc}`) : false);
+}
+
+function supervisorLineSnapshot(loan, line, { settledSet, paysByLine }, asOf) {
+  if (isSupervisorLineSettled(loan, line, settledSet)) {
+    return { settled: true, dueCount: 0, duePaise: 0, outstandingPaise: 0, leftCount: 0, overdueDays: 0, nextDue: '' };
+  }
+  const mc = String(line?.code || '').trim().toUpperCase();
+  const pays = paysByLine.get(`${String(loan._id)}|${mc}`) || [];
+  const recv = receivedMap(pays, loan, line);
+  const sum = dueSummary(loan, line, recv, asOf);
+  return { settled: false, ...sum };
+}
+
 export async function getSupervisorDashboard(req, res) {
   const code = req.user?.employeeCode;
   const emp = await Employee.findOne({ employeeCode: code, isDeleted: false })
@@ -465,7 +526,7 @@ export async function getSupervisorDashboard(req, res) {
     .populate('branch', 'code name')
     .populate('designation', 'name');
 
-  // Today Dues from LoanPayment (status: 'paid')
+  // Today Dues from LoanPayment (status: 'paid'), excluding settled & already-paid installments
   const todayEnd = new Date(`${todayDateString()}T23:59:59.999Z`);
   const todayStart = new Date(`${todayDateString()}T00:00:00.000Z`);
 
@@ -473,9 +534,11 @@ export async function getSupervisorDashboard(req, res) {
     branch: { $in: branchIds },
     status: 'paid',
   })
-    .select('loanId formId mode modeLabel group lines schedule branch employeeCode totalAmountPaise')
+    .select('loanId formId mode modeLabel group lines schedule branch employeeCode totalAmountPaise emiEndDate isNpa isSettled status')
     .populate('branch', 'code name')
     .lean();
+
+  const ledgerMaps = await loadSupervisorLoanLedgerMaps(loans);
 
   let totalDueToday = 0;
   let totalDueCount = 0;
@@ -565,7 +628,10 @@ export async function getSupervisorDashboard(req, res) {
     const sCode = l.employeeCode || 'OFFICER';
 
     (l.lines || []).forEach((line) => {
-      const emi = (latest.installmentPaise + (line.extraEmiPaise || 0)) / 100;
+      const snap = supervisorLineSnapshot(l, line, ledgerMaps, todayStart);
+      if (snap.settled || snap.leftCount <= 0 || snap.dueCount <= 0 || snap.duePaise <= 0) return;
+      const regularPaise = latest.installmentPaise + (line.extraEmiPaise || 0);
+      const emi = Math.min(regularPaise, snap.duePaise) / 100;
       totalDueToday += emi;
       totalDueCount += 1;
 
@@ -604,13 +670,20 @@ export async function getSupervisorDashboard(req, res) {
     }
   }
 
-  // NPA loans overview across supervised branches
-  const npaLoans = loans.filter((l) => {
-    if (l.isNpa) return true;
-    const overdueSchedules = (l.schedule || []).filter((s) => s.dueDate && new Date(s.dueDate) < todayStart);
-    return overdueSchedules.length >= 12; // 90+ days weekly
-  });
-  const npaTotalAmount = npaLoans.reduce((sum, l) => sum + (l.totalAmountPaise || 0) / 100, 0);
+  // NPA loans overview across supervised branches (only unsettled borrowers with actual unpaid balance)
+  const npaLoans = [];
+  let npaTotalAmount = 0;
+  for (const l of loans) {
+    const daysPastEnd = l.emiEndDate ? Math.floor((todayStart.getTime() - new Date(l.emiEndDate).getTime()) / (24 * 3600 * 1000)) : 0;
+    for (const line of (l.lines || [])) {
+      const snap = supervisorLineSnapshot(l, line, ledgerMaps, todayStart);
+      if (snap.settled || snap.outstandingPaise <= 0 || snap.leftCount <= 0) continue;
+      if (l.isNpa || daysPastEnd >= 1 || snap.overdueDays >= 90) {
+        npaLoans.push(l);
+        npaTotalAmount += snap.outstandingPaise / 100;
+      }
+    }
+  }
 
   // New members registered this month
   const monthStart = new Date(new Date().getFullYear(), new Date().getMonth(), 1);
@@ -702,9 +775,11 @@ export async function getSupervisorTodayDue(req, res) {
     branch: { $in: filterBranchIds },
     status: 'paid',
   })
-    .select('loanId formId mode modeLabel group lines schedule branch employeeCode')
+    .select('loanId formId mode modeLabel group lines schedule branch employeeCode emiEndDate isNpa isSettled status')
     .populate('branch', 'code name')
     .lean();
+
+  const ledgerMaps = await loadSupervisorLoanLedgerMaps(loans);
 
   const groupCodes = [...new Set(loans.map((l) => l.group?.code).filter(Boolean))];
   const groupDocs = groupCodes.length
@@ -767,8 +842,11 @@ export async function getSupervisorTodayDue(req, res) {
     const bId = String(l.branch?._id || l.branch);
     const sCode = l.employeeCode || 'OFFICER';
 
-    (l.lines || []).forEach((line, idx) => {
-      const emi = (latest.installmentPaise + (line.extraEmiPaise || 0)) / 100;
+    (l.lines || []).forEach((line) => {
+      const snap = supervisorLineSnapshot(l, line, ledgerMaps, targetDate);
+      if (snap.settled || snap.leftCount <= 0 || snap.dueCount <= 0 || snap.duePaise <= 0) return;
+      const regularPaise = latest.installmentPaise + (line.extraEmiPaise || 0);
+      const emi = Math.min(regularPaise, snap.duePaise) / 100;
       const item = {
         loanId: l._id,
         loanNumber: l.loanId || l.formId,
@@ -779,7 +857,7 @@ export async function getSupervisorTodayDue(req, res) {
         emiAmount: emi,
         branchName: branchMap[bId]?.branchName || l.branch?.name || '',
         staffCode: sCode,
-        dueDate: latest.dueDate ? new Date(latest.dueDate).toISOString().slice(0, 10) : dateStr,
+        dueDate: snap.nextDue || (latest.dueDate ? new Date(latest.dueDate).toISOString().slice(0, 10) : dateStr),
       };
 
       if (branchMap[bId]) {
@@ -947,10 +1025,12 @@ export async function getSupervisorNpaOverview(req, res) {
     .populate('branch', 'code name')
     .lean();
 
+  const ledgerMaps = await loadSupervisorLoanLedgerMaps(loans);
   const branchMap = {};
   const centerMap = {};
   const staffMap = {};
-  const today = new Date();
+  const today = new Date(`${todayDateString()}T00:00:00.000Z`);
+  const DAY_MS = 24 * 3600 * 1000;
   const npaList = [];
 
   for (const b of branches) {
@@ -958,14 +1038,15 @@ export async function getSupervisorNpaOverview(req, res) {
   }
 
   for (const l of loans) {
+    const daysPastEnd = l.emiEndDate ? Math.floor((today.getTime() - new Date(l.emiEndDate).getTime()) / DAY_MS) : 0;
     for (const line of (l.lines || [])) {
-      const overdueSchedules = (l.schedule || []).filter((s) => s.dueDate && new Date(s.dueDate) < today);
-      if (overdueSchedules.length < 8 && !l.isNpa) continue; // must have multiple overdue schedules or marked NPA
+      const snap = supervisorLineSnapshot(l, line, ledgerMaps, today);
+      if (snap.settled || snap.outstandingPaise <= 0 || snap.leftCount <= 0) continue;
+      if (!l.isNpa && daysPastEnd < 1 && snap.overdueDays < 90 && snap.dueCount < 8) continue;
 
-      const emi = (overdueSchedules[0]?.installmentPaise || 0) / 100;
       const bId = String(l.branch?._id || l.branch);
       const center = l.group?.code ? `Center ${l.group.code}` : (l.branch?.name ? `${l.branch.name} Center` : 'Main Center');
-      const amount = Math.round(emi * overdueSchedules.length) || (l.totalAmountPaise || 0) / 100;
+      const amount = Math.round(snap.duePaise / 100) || Math.round(snap.outstandingPaise / 100);
       const staffCode = l.employeeCode || 'OFFICER';
 
       const item = {
@@ -979,7 +1060,7 @@ export async function getSupervisorNpaOverview(req, res) {
         branchId: bId,
         branchName: branchMap[bId]?.branchName || l.branch?.name || '',
         staffCode,
-        overdueDays: Math.min(365, overdueSchedules.length * 7 || 90),
+        overdueDays: snap.overdueDays || Math.max(daysPastEnd, 0),
         balanceAmount: amount,
         isSettlement: false,
       };
@@ -1008,18 +1089,20 @@ export async function getSupervisorNpaOverview(req, res) {
     }
   }
 
-  // Point 4: Include active / pending settlement loans in NPA Recovery list
+  // Only include settlement records that still carry an actual unpaid recovery balance (> 0);
+  // fully settled / waived loans (`STL000281`, auto, death, writeoff) have 0 remaining and must not show as NPA.
   const settlements = await LoanSettlement.find({
     branch: { $in: branchIds },
     status: { $in: ['active', 'pending'] },
   }).populate('branch', 'code name').lean();
 
   for (const s of settlements) {
-    const remainingSettlement = Math.max(0, (s.outstandingPaise - (s.amountPaise || 0)) / 100);
+    const settledTotal = (s.amountPaise || 0) + (s.waiverPaise || 0);
+    const balAmt = Math.max(0, (s.outstandingPaise - settledTotal) / 100);
+    if (balAmt <= 0) continue;
     const bId = String(s.branch?._id || s.branch);
     const center = s.group ? `Center ${s.group}` : (s.branch?.name ? `${s.branch.name} Center` : 'Main Center');
     const staffCode = s.createdByCode || 'OFFICER';
-    const balAmt = remainingSettlement > 0 ? remainingSettlement : (s.outstandingPaise / 100);
 
     const item = {
       loanPaymentId: s.loanPayment || s._id,
