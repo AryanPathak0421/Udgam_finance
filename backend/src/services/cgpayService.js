@@ -15,8 +15,9 @@ const getHeaders = () => ({
   'x-secret-key': getSecretKey(),
 });
 
-export const isCgpayConfigured = () => Boolean(getMerchantId() && getApiKey() && getSecretKey());
-const isBypassEnabled = () => process.env.ALLOW_KYC_VERIFICATION_BYPASS === 'true';
+export const isCgpayEnabled = () => String(process.env.CGPEY_ENABLED ?? 'true').trim().toLowerCase() !== 'false';
+export const isCgpayConfigured = () => isCgpayEnabled() && Boolean(getMerchantId() && getApiKey() && getSecretKey());
+const isBypassEnabled = () => isCgpayEnabled() && process.env.ALLOW_KYC_VERIFICATION_BYPASS === 'true';
 
 function extractErrorMessage(val, depth = 0) {
   if (val === undefined || val === null || depth > 4) return '';
@@ -43,6 +44,18 @@ function extractErrorMessage(val, depth = 0) {
 }
 
 async function postJson(endpoint, payload) {
+  if (!isCgpayEnabled()) {
+    const err = new Error('Verification APIs are disabled in server configuration (CGPEY_ENABLED=false).');
+    err.status = 503;
+    err.disabled = true;
+    throw err;
+  }
+  if (!isCgpayConfigured()) {
+    const err = new Error('CGPey verification credentials are not configured on the server.');
+    err.status = 503;
+    err.disabled = true;
+    throw err;
+  }
   const url = `${getBaseUrl()}${endpoint}`;
   const ctl = new AbortController();
   const timer = setTimeout(() => ctl.abort(), 20000);

@@ -627,7 +627,7 @@ export default function SupervisorNewMember() {
                   }}
                   style={{ flex: 1, borderColor: bankVerified ? '#10b981' : undefined }}
                 />
-                {form.accountNumber.length >= 9 && form.ifsc.length === 11 && (
+                {cgpay.enabled && form.accountNumber.length >= 9 && form.ifsc.length === 11 && (
                   <button
                     type="button"
                     className="sup-btn sm"
@@ -704,6 +704,7 @@ export default function SupervisorNewMember() {
                     }}
                     style={{ flex: 1, borderColor: cgpay.panFromAadhaar ? '#10b981' : undefined }}
                   />
+                  {cgpay.enabled && (
                   <button
                     type="button"
                     className="sup-btn sm"
@@ -721,6 +722,7 @@ export default function SupervisorNewMember() {
                   >
                     {cgpay.aadhaarBusy ? 'Fetching…' : cgpay.panFromAadhaar ? '✓ PAN' : 'Fetch PAN'}
                   </button>
+                  )}
                 </div>
                 {cgpay.aadhaarBusy && <div style={{ fontSize: '0.7rem', color: '#2563eb', marginTop: 3 }}>Fetching Aadhaar-linked PAN…</div>}
                 {cgpay.aadhaarPanMsg && <div style={{ fontSize: '0.7rem', color: '#0369a1', marginTop: 3 }}>{cgpay.aadhaarPanMsg}</div>}
@@ -750,7 +752,7 @@ export default function SupervisorNewMember() {
                     }}
                     style={{ flex: 1, borderColor: panVerified || cgpay.panVerified ? '#10b981' : undefined, background: cgpay.panFromAadhaar ? '#eff6ff' : undefined }}
                   />
-                  {form.pan.length === 10 && !cgpay.panFromAadhaar && (
+                  {cgpay.enabled && form.pan.length === 10 && !cgpay.panFromAadhaar && (
                     <button
                       type="button"
                       className="sup-btn sm"
@@ -777,7 +779,7 @@ export default function SupervisorNewMember() {
             <div className="sup-input-group">
               <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: 4 }}>
                 <label className="sup-label" style={{ margin: 0 }}>Voter ID Number (Optional)</label>
-                {form.voterId.length >= 6 && (
+                {cgpay.enabled && form.voterId.length >= 6 && (
                   <button
                     type="button"
                     className="sup-btn sm"

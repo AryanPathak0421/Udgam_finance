@@ -755,6 +755,7 @@ export const api = {
     branchContact: () => request('/member/branch-contact'),
   },
   verify: {
+    status: () => request('/verify/status'),
     pan: (pan, checkDuplicate = false, detailed = false) => request('/verify/pan', { method: 'POST', body: { pan, checkDuplicate, detailed } }),
     panDetailed: (pan) => request('/verify/pan-detailed', { method: 'POST', body: { pan } }),
     aadhaarToPan: (aadhaarNumber, { checkDuplicate = false, fetchPanDetails = true } = {}) =>

@@ -1,6 +1,45 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { api } from '../api/client.js';
 
+let cachedVerifyEnabled = null;
+let inFlightVerifyStatus = null;
+
+/**
+ * Checks whether CGPey Verification / CIBIL APIs are enabled on the server (`CGPEY_ENABLED` in backend `.env`).
+ * Returns `null` while loading, `true` when active, or `false` when disabled in `.env`.
+ */
+export function useCgpayStatus() {
+  const [enabled, setEnabled] = useState(cachedVerifyEnabled);
+
+  useEffect(() => {
+    if (cachedVerifyEnabled !== null) {
+      setEnabled(cachedVerifyEnabled);
+      return undefined;
+    }
+    let active = true;
+    if (!inFlightVerifyStatus) {
+      inFlightVerifyStatus = api.verify.status()
+        .then((res) => {
+          const isOn = Boolean(res?.enabled);
+          cachedVerifyEnabled = isOn;
+          return isOn;
+        })
+        .catch(() => false)
+        .finally(() => {
+          inFlightVerifyStatus = null;
+        });
+    }
+    inFlightVerifyStatus.then((isOn) => {
+      if (active) setEnabled(isOn);
+    });
+    return () => {
+      active = false;
+    };
+  }, []);
+
+  return enabled;
+}
+
 // Verhoeff Aadhaar checksum (matches backend validation)
 const VERHOEFF_D = [
   [0, 1, 2, 3, 4, 5, 6, 7, 8, 9], [1, 2, 3, 4, 0, 6, 7, 8, 9, 5], [2, 3, 4, 0, 1, 7, 8, 9, 5, 6],
@@ -116,6 +155,7 @@ export function useCgpayKyc({
   const [bankError, setBankError] = useState('');
 
   const [okycData, setOkycData] = useState(initialAadhaarDetails || null);
+  const cgpayEnabled = useCgpayStatus();
 
   const cleanAadhaar = String(aadhaar || '').replace(/\D/g, '');
   const cleanPan = String(pan || '').trim().toUpperCase();
@@ -135,6 +175,7 @@ export function useCgpayKyc({
   onBankHolderFoundRef.current = onBankHolderFound;
 
   const verifyAadhaarPan = useCallback(async (numOverride) => {
+    if (cgpayEnabled === false) return null;
     const num = String(numOverride ?? cleanAadhaar).replace(/\D/g, '');
     if (!isValidAadhaar(num)) {
       if (numOverride !== undefined) {
@@ -171,9 +212,10 @@ export function useCgpayKyc({
     } finally {
       setAadhaarBusy(false);
     }
-  }, [cleanAadhaar, checkDuplicate]);
+  }, [cleanAadhaar, checkDuplicate, cgpayEnabled]);
 
   const verifyPanNumber = useCallback(async (panOverride, force = false) => {
+    if (cgpayEnabled === false) return null;
     const p = String(panOverride ?? cleanPan).trim().toUpperCase();
     if (!PAN_REGEX.test(p)) return null;
     if (!force && lastPanRef.current === p) return null;
@@ -197,9 +239,10 @@ export function useCgpayKyc({
     } finally {
       setPanBusy(false);
     }
-  }, [cleanPan, checkDuplicate]);
+  }, [cleanPan, checkDuplicate, cgpayEnabled]);
 
   const verifyVoter = useCallback(async (voterOverride, force = false) => {
+    if (cgpayEnabled === false) return null;
     const v = String(voterOverride ?? cleanVoter).trim().toUpperCase();
     if (!VOTER_REGEX.test(v)) return null;
     if (!force && lastVoterRef.current === v) return null;
@@ -220,9 +263,10 @@ export function useCgpayKyc({
     } finally {
       setVoterBusy(false);
     }
-  }, [cleanVoter]);
+  }, [cleanVoter, cgpayEnabled]);
 
   const verifyBank = useCallback(async (acctOverride, ifscOverride, force = false) => {
+    if (cgpayEnabled === false) return null;
     const a = String(acctOverride ?? cleanAccount).replace(/\D/g, '');
     const i = String(ifscOverride ?? cleanIfsc).trim().toUpperCase();
     if (!/^\d{9,18}$/.test(a) || !IFSC_REGEX.test(i)) return null;
@@ -259,11 +303,11 @@ export function useCgpayKyc({
     } finally {
       setBankBusy(false);
     }
-  }, [cleanAccount, cleanIfsc]);
+  }, [cleanAccount, cleanIfsc, cgpayEnabled]);
 
   // Reset locked PAN if user edits Aadhaar away from matched number
   useEffect(() => {
-    if (!autoLookup) return;
+    if (!autoLookup || cgpayEnabled !== true) return;
     if (cleanAadhaar.length === 12 && isValidAadhaar(cleanAadhaar)) {
       if (lastAadhaarRef.current !== cleanAadhaar) {
         verifyAadhaarPan(cleanAadhaar);
@@ -275,11 +319,11 @@ export function useCgpayKyc({
         setAadhaarPanMsg('');
       }
     }
-  }, [cleanAadhaar, autoLookup, panFromAadhaar, verifyAadhaarPan]);
+  }, [cleanAadhaar, autoLookup, cgpayEnabled, panFromAadhaar, verifyAadhaarPan]);
 
   // Auto-verify manual PAN when valid 10-char PAN entered
   useEffect(() => {
-    if (!autoLookup) return;
+    if (!autoLookup || cgpayEnabled !== true) return;
     if (PAN_REGEX.test(cleanPan) && lastPanRef.current !== cleanPan) {
       verifyPanNumber(cleanPan);
     } else if (!PAN_REGEX.test(cleanPan)) {
@@ -291,11 +335,11 @@ export function useCgpayKyc({
       }
       setPanError('');
     }
-  }, [cleanPan, autoLookup, verifyPanNumber]);
+  }, [cleanPan, autoLookup, cgpayEnabled, verifyPanNumber]);
 
   // Auto-verify Voter ID once standard 10-char EPIC is typed (short 6-9 char IDs use Verify button to avoid partial calls)
   useEffect(() => {
-    if (!autoLookup) return;
+    if (!autoLookup || cgpayEnabled !== true) return;
     if (/^[A-Z]{2,3}\d{7}$/.test(cleanVoter) && lastVoterRef.current !== cleanVoter) {
       verifyVoter(cleanVoter);
     } else if (!cleanVoter) {
@@ -304,11 +348,11 @@ export function useCgpayKyc({
       setVoterVerified(false);
       setVoterError('');
     }
-  }, [cleanVoter, autoLookup, verifyVoter]);
+  }, [cleanVoter, autoLookup, cgpayEnabled, verifyVoter]);
 
   // Auto-verify Bank Pennyless when both 9-18 digit Account & valid IFSC are present (debounced slightly for typing)
   useEffect(() => {
-    if (!autoLookup) return;
+    if (!autoLookup || cgpayEnabled !== true) return;
     if (/^\d{9,18}$/.test(cleanAccount) && IFSC_REGEX.test(cleanIfsc)) {
       const key = `${cleanAccount}:${cleanIfsc}`;
       if (lastBankRef.current !== key) {
@@ -320,9 +364,10 @@ export function useCgpayKyc({
       setBankVerified(false);
     }
     return undefined;
-  }, [cleanAccount, cleanIfsc, autoLookup, verifyBank]);
+  }, [cleanAccount, cleanIfsc, autoLookup, cgpayEnabled, verifyBank]);
 
   return {
+    enabled: cgpayEnabled === true,
     aadhaarBusy,
     aadhaarPanMsg,
     panFromAadhaar,
@@ -362,10 +407,11 @@ export function useCgpayKyc({
 
 /** Inline PAN holder badge displayed right next to/under PAN input */
 export function PanHolderBadge({ busy, holderName, lockedFromAadhaar, error, onVerify }) {
+  const cgpayEnabled = useCgpayStatus();
   if (busy) return <div style={{ fontSize: 11, color: '#2563eb', marginTop: 4 }}>Verifying PAN & fetching name...</div>;
   if (error) return <div style={{ fontSize: 11, color: '#dc2626', marginTop: 4 }}>{error}</div>;
   if (!holderName && !lockedFromAadhaar) {
-    return onVerify ? (
+    return cgpayEnabled === true && onVerify ? (
       <button type="button" onClick={onVerify} style={{ marginTop: 4, fontSize: 11, padding: '2px 8px', borderRadius: 4, border: '1px solid #cbd5e1', background: '#fff', cursor: 'pointer' }}>
         Verify PAN Name
       </button>
@@ -421,10 +467,11 @@ export function VoterDetailsCard({ details, busy, error, title = 'Voter ID Backe
 
 /** Inline Bank Pennyless card displayed beside/under Account Number */
 export function BankHolderCard({ busy, holderName, details, error, onVerify, canVerify }) {
+  const cgpayEnabled = useCgpayStatus();
   if (busy) return <div style={cardStyle}>Verifying bank account (Pennyless)...</div>;
   if (error) return <div style={{ ...cardStyle, background: '#fef2f2', borderColor: '#fca5a5', color: '#b91c1c' }}>{error}</div>;
   if (!holderName && !details) {
-    return canVerify && onVerify ? (
+    return cgpayEnabled === true && canVerify && onVerify ? (
       <button type="button" onClick={onVerify} style={{ marginTop: 4, fontSize: 11, padding: '3px 10px', borderRadius: 4, border: '1px solid #cbd5e1', background: '#fff', cursor: 'pointer' }}>
         Verify Bank Account
       </button>
@@ -571,6 +618,7 @@ export function VehicleRcCard({ data, title = 'Vehicle RC Verified Details' }) {
 
 /** Reusable Aadhaar OKYC inline OTP modal/widget for Aadhaar verification (used by Business Loan, HR, Forms) */
 export function InlineAadhaarOkyc({ aadhaarNumber = '', memberId = '', mobile = '', checkDuplicate = false, onVerified, buttonLabel = 'Verify Aadhaar OTP' }) {
+  const cgpayEnabled = useCgpayStatus();
   const [sessionId, setSessionId] = useState('');
   const [mobileMasked, setMobileMasked] = useState('');
   const [otp, setOtp] = useState('');
@@ -625,6 +673,8 @@ export function InlineAadhaarOkyc({ aadhaarNumber = '', memberId = '', mobile = 
       setBusy(false);
     }
   };
+
+  if (cgpayEnabled !== true) return null;
 
   return (
     <div style={{ marginTop: 6 }}>

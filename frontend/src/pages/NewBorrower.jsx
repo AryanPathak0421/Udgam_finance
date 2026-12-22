@@ -556,10 +556,10 @@ export function BorrowerForm({ branches, options, onCancel, onSaved, member = nu
         <h3 className="section-title">KYC &amp; bank</h3>
         <div className="form-grid">
           <FormField id="aadhaar" label="Aadhaar number" required error={errors.aadhaar}
-            hint={cgpay.aadhaarBusy ? 'Checking Aadhaar-linked PAN…' : (cgpay.aadhaarPanMsg || '12 digits. Linked PAN is auto-fetched & locked.')}>
+            hint={cgpay.aadhaarBusy ? 'Checking Aadhaar-linked PAN…' : (cgpay.aadhaarPanMsg || (cgpay.enabled ? '12 digits. Linked PAN is auto-fetched & locked.' : '12 digits'))}>
             <div style={{ display: 'flex', gap: 6, alignItems: 'center' }}>
               <input id="aadhaar" value={form.aadhaar} onChange={setDigits('aadhaar', 12)} inputMode="numeric" maxLength={12} style={{ flex: 1 }} />
-              {form.aadhaar.length === 12 && (
+              {cgpay.enabled && form.aadhaar.length === 12 && (
                 <button
                   type="button"
                   className={`btn sm ${cgpay.panFromAadhaar ? 'success' : 'secondary'}`}
@@ -583,7 +583,7 @@ export function BorrowerForm({ branches, options, onCancel, onSaved, member = nu
                 maxLength={10}
                 style={{ flex: 1, background: cgpay.panFromAadhaar ? '#eff6ff' : undefined }}
               />
-              {form.pan.length === 10 && panValid && !cgpay.panFromAadhaar && (
+              {cgpay.enabled && form.pan.length === 10 && panValid && !cgpay.panFromAadhaar && (
                 <button
                   type="button"
                   className={`btn sm ${panVerified || cgpay.panVerified ? 'success' : 'secondary'}`}
@@ -605,7 +605,7 @@ export function BorrowerForm({ branches, options, onCancel, onSaved, member = nu
           <FormField id="voterId" label="Voter ID number" required={!isEdit} error={errors.voterId} hint="Required. Format: ABC1234567">
             <div style={{ display: 'flex', gap: 6, alignItems: 'center' }}>
               <input id="voterId" value={form.voterId} onChange={setUpper('voterId', 20)} maxLength={20} style={{ flex: 1 }} />
-              {form.voterId.length >= 6 && (
+              {cgpay.enabled && form.voterId.length >= 6 && (
                 <button
                   type="button"
                   className={`btn sm ${cgpay.voterVerified ? 'success' : 'secondary'}`}

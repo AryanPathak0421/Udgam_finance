@@ -1,5 +1,7 @@
 import mongoose from 'mongoose';
 import {
+  isCgpayEnabled,
+  isCgpayConfigured,
   verifyPanWithCgpay,
   verifyPanDetailedWithCgpay,
   aadhaarToPanWithCgpay,
@@ -15,6 +17,18 @@ import {
   fetchCreditReportWithCgpay,
 } from '../services/cgpayService.js';
 import { Member } from '../models/Member.js';
+
+/**
+ * Check whether CGPey Verification / CIBIL APIs are enabled via .env
+ * GET /api/verify/status
+ */
+export async function verifyStatusController(_req, res) {
+  res.json({
+    success: true,
+    enabled: isCgpayConfigured(),
+    cgpeyEnabled: isCgpayEnabled(),
+  });
+}
 
 /**
  * Verify PAN via CGPey

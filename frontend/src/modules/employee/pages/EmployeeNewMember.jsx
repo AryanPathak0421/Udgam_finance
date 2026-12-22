@@ -1535,7 +1535,7 @@ export default function EmployeeNewMember() {
                       <label style={{ fontSize: '0.8rem', fontWeight: 600, color: 'var(--emp-text)', margin: 0 }}>
                         Aadhaar Number <span style={{ color: '#ef4444' }}>*</span>
                       </label>
-                      {form.aadhaar.length === 12 && (
+                      {cgpay.enabled && form.aadhaar.length === 12 && (
                         <button
                           type="button"
                           onClick={() => cgpay.verifyAadhaarPan(form.aadhaar)}
@@ -1583,7 +1583,7 @@ export default function EmployeeNewMember() {
                       <label style={{ fontSize: '0.8rem', fontWeight: 600, color: 'var(--emp-text)', margin: 0 }}>
                         PAN Number <span style={{ color: '#64748b', fontWeight: 400 }}>(Auto-fetched from Aadhaar or Manual)</span>
                       </label>
-                      {form.pan.length === 10 && panValid && !cgpay.panFromAadhaar && (
+                      {cgpay.enabled && form.pan.length === 10 && panValid && !cgpay.panFromAadhaar && (
                         <button
                           type="button"
                           onClick={() => cgpay.verifyPanNumber(form.pan, true)}
@@ -1639,7 +1639,7 @@ export default function EmployeeNewMember() {
                       <label style={{ fontSize: '0.8rem', fontWeight: 600, color: 'var(--emp-text)', margin: 0 }}>
                         Voter ID Number <span style={{ color: '#64748b', fontSize: '0.75rem' }}>(Optional)</span>
                       </label>
-                      {form.voterId.length >= 6 && (
+                      {cgpay.enabled && form.voterId.length >= 6 && (
                         <button
                           type="button"
                           onClick={() => cgpay.verifyVoter(form.voterId, true)}

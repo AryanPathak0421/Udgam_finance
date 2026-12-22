@@ -3,6 +3,7 @@ import rateLimit from 'express-rate-limit';
 import { requireStaffOrMemberAuth } from '../middleware/auth.js';
 import { asyncHandler as h } from '../utils/http.js';
 import {
+  verifyStatusController,
   verifyPanController,
   verifyPanDetailedController,
   aadhaarToPanController,
@@ -28,6 +29,7 @@ const limiter = rateLimit({
 });
 
 // Require authenticated staff or member session with rate limiting
+router.get('/verify/status', requireStaffOrMemberAuth, limiter, h(verifyStatusController));
 router.post('/verify/pan', requireStaffOrMemberAuth, limiter, h(verifyPanController));
 router.post('/verify/pan-detailed', requireStaffOrMemberAuth, limiter, h(verifyPanDetailedController));
 router.post('/verify/aadhaar-to-pan', requireStaffOrMemberAuth, limiter, h(aadhaarToPanController));
