@@ -29,8 +29,9 @@ import { borrowerState, dueSummary, receivedMap } from '../../controllers/emiCon
 import { toMinor } from '../../utils/money.js';
 import { asString, parseDateOnly, HttpError, startOfToday, todayDateString } from '../../utils/http.js';
 import { audit } from '../../utils/audit.js';
+import { setAuthCookie } from '../../utils/authCookies.js';
 
-const JWT_SECRET = process.env.JWT_SECRET;
+const jwtSecret = () => process.env.JWT_SECRET;
 
 const cleanStr = (s) => String(s || '').trim();
 
@@ -109,7 +110,8 @@ async function findSupervisor(identifier) {
 
 // Ensure supervisor has a linked User account
 async function ensureUserForSupervisor(emp) {
-  let user = await User.findOne({ employeeCode: emp.employeeCode });
+  let user = emp.user ? await User.findById(emp.user) : null;
+  if (!user && emp.employeeCode) user = await User.findOne({ employeeCode: emp.employeeCode });
   if (!user && emp.email) user = await User.findOne({ email: emp.email.toLowerCase() });
   if (!user) {
     user = await User.create({
@@ -306,7 +308,7 @@ export async function loginWithMpin(req, res) {
       branchId: emp.branch?._id || activeUser.branches?.[0] || null,
       isSupervisor: true,
     },
-    JWT_SECRET,
+    jwtSecret(),
     { expiresIn: '30d' }
   );
 
