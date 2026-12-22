@@ -136,7 +136,12 @@ export function useCgpayKyc({
 
   const verifyAadhaarPan = useCallback(async (numOverride) => {
     const num = String(numOverride ?? cleanAadhaar).replace(/\D/g, '');
-    if (!isValidAadhaar(num)) return null;
+    if (!isValidAadhaar(num)) {
+      if (numOverride !== undefined) {
+        setAadhaarPanMsg('Enter a valid 12-digit Aadhaar number (Verhoeff check).');
+      }
+      return null;
+    }
     if (numOverride === undefined && lastAadhaarRef.current === num) return null;
     lastAadhaarRef.current = num;
     setAadhaarBusy(true);

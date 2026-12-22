@@ -76,11 +76,8 @@ export default function SupervisorNewMember() {
   const [step, setStep] = useState(1); // 1: Personal & Branch, 2: Address & Bank, 3: KYC & Guarantor
 
   // Live Verification States (CGPey)
-  const [aadhaarVerified, setAadhaarVerified] = useState(false);
   const [panVerified, setPanVerified] = useState(false);
   const [bankVerified, setBankVerified] = useState(false);
-  const [verifying, setVerifying] = useState({ pan: false, aadhaar: false, okycOtp: false, bank: false });
-  const [okycSession, setOkycSession] = useState({ open: false, sessionId: '', otp: '' });
 
   const cgpay = useCgpayKyc({
     aadhaar: form.aadhaar,
@@ -219,94 +216,6 @@ export default function SupervisorNewMember() {
       setBusy(false);
     }
   }
-
-  const handleVerifyPan = async () => {
-    const cleanPan = (form.pan || '').trim().toUpperCase();
-    if (!cleanPan || !/^[A-Z]{5}\d{4}[A-Z]$/.test(cleanPan)) {
-      setError('Enter a valid 10-character PAN (e.g. ABCDE1234F)');
-      return;
-    }
-    setVerifying((prev) => ({ ...prev, pan: true }));
-    setError('');
-    try {
-      const res = await api.verify.pan(cleanPan, true);
-      if (res.success || res.status === 'VERIFIED') {
-        setPanVerified(true);
-        if (res.data?.name && !form.name) {
-          setForm((prev) => ({ ...prev, name: res.data.name }));
-        }
-        setSuccess(`✓ PAN verified with CGPey: ${res.data?.name || cleanPan}`);
-      } else {
-        setError(res.message || 'PAN verification failed');
-      }
-    } catch (err) {
-      setError(err.message || 'PAN verification error');
-    } finally {
-      setVerifying((prev) => ({ ...prev, pan: false }));
-    }
-  };
-
-  const handleInitiateAadhaarOkyc = async () => {
-    const cleanAadhaar = (form.aadhaar || '').replace(/\D/g, '');
-    if (cleanAadhaar.length !== 12) {
-      setError('Enter a valid 12-digit Aadhaar number');
-      return;
-    }
-    setVerifying((prev) => ({ ...prev, aadhaar: true }));
-    setError('');
-    try {
-      const res = await api.verify.initiateOkyc(cleanAadhaar, true);
-      if (res.success || res.status === 'OTP_SENT') {
-        const sid = res.data?.sessionId || res.sessionId;
-        setOkycSession({ open: true, sessionId: sid, otp: '' });
-        setSuccess('Aadhaar OTP sent to UIDAI-linked mobile');
-      } else {
-        setError(res.message || 'Failed to initiate Aadhaar verification');
-      }
-    } catch (err) {
-      setError(err.message || 'Aadhaar initiation error');
-    } finally {
-      setVerifying((prev) => ({ ...prev, aadhaar: false }));
-    }
-  };
-
-  const handleVerifyAadhaarOtp = async () => {
-    if (!okycSession.otp || okycSession.otp.length < 6) {
-      setError('Enter 6-digit Aadhaar OTP');
-      return;
-    }
-    setVerifying((prev) => ({ ...prev, okycOtp: true }));
-    setError('');
-    try {
-      const res = await api.verify.verifyOkyc({
-        sessionId: okycSession.sessionId,
-        otp: okycSession.otp,
-        aadhaarNumber: form.aadhaar,
-      });
-      if (res.success || res.status === 'VERIFIED') {
-        const aData = res.data?.aadhaarData || res.aadhaarData || res.data || {};
-        cgpay.setOkycData(aData);
-        setAadhaarVerified(true);
-        setOkycSession({ open: false, sessionId: '', otp: '' });
-        if (aData?.name && !form.name) {
-          setForm((prev) => ({ ...prev, name: aData.name }));
-        }
-        if (aData?.address && !form.address) {
-          setForm((prev) => ({ ...prev, address: aData.address }));
-        }
-        if (aData?.dob && !form.dob) {
-          setForm((prev) => ({ ...prev, dob: aData.dob }));
-        }
-        setSuccess(`✓ Aadhaar OKYC verified: ${aData?.name || form.name}`);
-      } else {
-        setError(res.message || 'Aadhaar OTP verification failed');
-      }
-    } catch (err) {
-      setError(err.message || 'Aadhaar verification error');
-    } finally {
-      setVerifying((prev) => ({ ...prev, okycOtp: false }));
-    }
-  };
 
   async function handleSubmit(e) {
     e.preventDefault();
@@ -730,7 +639,7 @@ export default function SupervisorNewMember() {
                       color: bankVerified ? '#166534' : undefined,
                       border: bankVerified ? '1px solid #86efac' : undefined,
                     }}
-                    disabled={cgpay.bankBusy || verifying.bank}
+                    disabled={cgpay.bankBusy}
                     onClick={() => cgpay.verifyBank(form.accountNumber, form.ifsc, true)}
                   >
                     {cgpay.bankBusy ? 'Verifying…' : cgpay.bankVerified || bankVerified ? '✓ Verified' : 'Verify Bank'}
@@ -777,9 +686,9 @@ export default function SupervisorNewMember() {
               <div className="sup-input-group">
                 <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: 4 }}>
                   <label className="sup-label" style={{ margin: 0 }}>Aadhaar (12 Digits) *</label>
-                  {aadhaarVerified && (
+                  {cgpay.panFromAadhaar && (
                     <span style={{ fontSize: '0.7rem', color: 'var(--sup-success)', fontWeight: 700 }}>
-                      ✓ OKYC Verified
+                      ✓ PAN Fetched
                     </span>
                   )}
                 </div>
@@ -791,10 +700,9 @@ export default function SupervisorNewMember() {
                     placeholder="•••• •••• ••••"
                     value={form.aadhaar}
                     onChange={(e) => {
-                      setAadhaarVerified(false);
                       setForm({ ...form, aadhaar: e.target.value.replace(/\D/g, '').slice(0, 12) });
                     }}
-                    style={{ flex: 1, borderColor: aadhaarVerified ? '#10b981' : undefined }}
+                    style={{ flex: 1, borderColor: cgpay.panFromAadhaar ? '#10b981' : undefined }}
                   />
                   <button
                     type="button"
@@ -804,14 +712,14 @@ export default function SupervisorNewMember() {
                       padding: '4px 8px',
                       fontSize: '0.72rem',
                       whiteSpace: 'nowrap',
-                      background: aadhaarVerified ? '#dcfce7' : undefined,
-                      color: aadhaarVerified ? '#166534' : undefined,
-                      border: aadhaarVerified ? '1px solid #86efac' : undefined,
+                      background: cgpay.panFromAadhaar ? '#dcfce7' : undefined,
+                      color: cgpay.panFromAadhaar ? '#166534' : undefined,
+                      border: cgpay.panFromAadhaar ? '1px solid #86efac' : undefined,
                     }}
-                    disabled={verifying.aadhaar || form.aadhaar.length !== 12}
-                    onClick={handleInitiateAadhaarOkyc}
+                    disabled={cgpay.aadhaarBusy || form.aadhaar.length !== 12}
+                    onClick={() => cgpay.verifyAadhaarPan(form.aadhaar)}
                   >
-                    {verifying.aadhaar ? 'Sending…' : aadhaarVerified ? '✓ OKYC' : 'Verify OKYC'}
+                    {cgpay.aadhaarBusy ? 'Fetching…' : cgpay.panFromAadhaar ? '✓ PAN' : 'Fetch PAN'}
                   </button>
                 </div>
                 {cgpay.aadhaarBusy && <div style={{ fontSize: '0.7rem', color: '#2563eb', marginTop: 3 }}>Fetching Aadhaar-linked PAN…</div>}
@@ -855,7 +763,7 @@ export default function SupervisorNewMember() {
                         color: panVerified || cgpay.panVerified ? '#166534' : undefined,
                         border: panVerified || cgpay.panVerified ? '1px solid #86efac' : undefined,
                       }}
-                      disabled={cgpay.panBusy || verifying.pan}
+                      disabled={cgpay.panBusy}
                       onClick={() => cgpay.verifyPanNumber(form.pan, true)}
                     >
                       {cgpay.panBusy ? '…' : panVerified || cgpay.panVerified ? '✓ Verified' : 'Verify'}
@@ -1040,82 +948,6 @@ export default function SupervisorNewMember() {
           </div>
         )}
       </form>
-
-      {/* Aadhaar OKYC OTP Modal */}
-      {okycSession.open && (
-        <div
-          style={{
-            position: 'fixed',
-            inset: 0,
-            background: 'rgba(0,0,0,0.65)',
-            display: 'flex',
-            alignItems: 'center',
-            justifyContent: 'center',
-            zIndex: 9999,
-            padding: 16,
-          }}
-        >
-          <div
-            style={{
-              background: '#fff',
-              borderRadius: 14,
-              padding: '20px 18px',
-              maxWidth: 380,
-              width: '100%',
-              boxShadow: '0 20px 25px -5px rgba(0,0,0,0.2)',
-            }}
-          >
-            <h4 style={{ margin: '0 0 6px 0', fontSize: '1rem', fontWeight: 800, color: 'var(--sup-text)' }}>
-              Verify Aadhaar OTP (CGPey OKYC)
-            </h4>
-            <p style={{ fontSize: '0.82rem', color: '#64748b', margin: '0 0 14px 0' }}>
-              Enter the 6-digit OTP sent to the mobile linked with Aadhaar <strong>XXXX XXXX {form.aadhaar.slice(-4)}</strong>.
-            </p>
-            <input
-              type="text"
-              placeholder="Enter 6-digit OTP"
-              value={okycSession.otp}
-              onChange={(e) => setOkycSession((prev) => ({ ...prev, otp: e.target.value.replace(/\D/g, '').slice(0, 6) }))}
-              maxLength={6}
-              style={{
-                width: '100%',
-                fontSize: '1.25rem',
-                textAlign: 'center',
-                letterSpacing: '4px',
-                padding: '10px',
-                borderRadius: 8,
-                border: '1px solid #cbd5e1',
-                boxSizing: 'border-box',
-                outline: 'none',
-              }}
-              autoFocus
-            />
-            <span style={{ display: 'block', fontSize: '0.72rem', color: '#94a3b8', textAlign: 'center', marginTop: 4 }}>
-              (Dev bypass OTP: 123456)
-            </span>
-            <div style={{ display: 'flex', gap: 10, marginTop: 18 }}>
-              <button
-                type="button"
-                className="sup-btn secondary"
-                style={{ flex: 1, padding: 10, fontSize: '0.84rem' }}
-                onClick={() => setOkycSession({ open: false, sessionId: '', otp: '' })}
-                disabled={verifying.okycOtp}
-              >
-                Cancel
-              </button>
-              <button
-                type="button"
-                className="sup-btn primary"
-                style={{ flex: 1, padding: 10, fontSize: '0.84rem' }}
-                onClick={handleVerifyAadhaarOtp}
-                disabled={verifying.okycOtp || okycSession.otp.length < 6}
-              >
-                {verifying.okycOtp ? 'Verifying…' : 'Submit OTP'}
-              </button>
-            </div>
-          </div>
-        </div>
-      )}
     </div>
   );
 }
