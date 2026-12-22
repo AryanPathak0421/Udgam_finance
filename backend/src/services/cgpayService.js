@@ -18,6 +18,30 @@ const getHeaders = () => ({
 export const isCgpayConfigured = () => Boolean(getMerchantId() && getApiKey() && getSecretKey());
 const isBypassEnabled = () => process.env.ALLOW_KYC_VERIFICATION_BYPASS === 'true';
 
+function extractErrorMessage(val, depth = 0) {
+  if (val === undefined || val === null || depth > 4) return '';
+  if (typeof val === 'string') return val.trim();
+  if (typeof val === 'number' || typeof val === 'boolean') return String(val);
+  if (Array.isArray(val)) {
+    return val.map((item) => extractErrorMessage(item, depth + 1)).filter(Boolean).join('; ');
+  }
+  if (typeof val === 'object') {
+    for (const key of ['message', 'error', 'detail', 'msg', 'reason', 'description', 'errors', 'data']) {
+      if (val[key] !== undefined && val[key] !== null) {
+        const nested = extractErrorMessage(val[key], depth + 1);
+        if (nested) return nested;
+      }
+    }
+    try {
+      const s = JSON.stringify(val);
+      return s === '{}' ? '' : s;
+    } catch {
+      return '';
+    }
+  }
+  return '';
+}
+
 async function postJson(endpoint, payload) {
   const url = `${getBaseUrl()}${endpoint}`;
   const ctl = new AbortController();
@@ -29,9 +53,16 @@ async function postJson(endpoint, payload) {
       body: JSON.stringify(payload),
       signal: ctl.signal,
     });
-    const data = await res.json().catch(() => null);
+    const rawText = await res.text().catch(() => '');
+    let data = null;
+    try {
+      data = rawText ? JSON.parse(rawText) : null;
+    } catch {
+      data = rawText || null;
+    }
     if (!res.ok) {
-      const err = new Error(data?.message || `CGPey verification returned ${res.status}`);
+      const msg = extractErrorMessage(data) || `CGPey verification returned ${res.status}`;
+      const err = new Error(msg);
       err.status = res.status;
       err.data = data;
       throw err;
@@ -149,6 +180,21 @@ export async function aadhaarToPanWithCgpay(aadhaarNumber) {
     };
   } catch (error) {
     console.error('CGPey Aadhaar to PAN Error:', error.message);
+
+    if (
+      error.status === 400
+      && (error.data?.data?.panFound === false
+        || /no\s*pan|not\s*linked|pan\s*not\s*found|record\s*not\s*found/i.test(error.message || ''))
+    ) {
+      return {
+        success: true,
+        panFound: false,
+        pan: '',
+        status: 'NOT_FOUND',
+        data: { ...(error.data?.data || {}), aadhaar: cleanAadhaar, pan: '', panFound: false },
+        message: error.message || 'No PAN linked with this Aadhaar',
+      };
+    }
 
     if (isBypassEnabled()) {
       console.warn(`⚠️ [CGPEY BYPASS] Aadhaar-to-PAN for "${cleanAadhaar}" using dev bypass.`);

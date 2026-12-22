@@ -52,7 +52,13 @@ async function request(path, { method = 'GET', body, headers = {}, retryCount = 
     const fallbackMsg = (res.status >= 502 && res.status <= 504)
       ? 'Backend server is starting up. Please wait a few seconds and try again.'
       : 'Something went wrong';
-    const err = new Error(data.message || fallbackMsg);
+    const rawMsg = data?.message ?? data?.error;
+    const msg = typeof rawMsg === 'string'
+      ? rawMsg
+      : rawMsg && typeof rawMsg === 'object'
+        ? (typeof rawMsg.message === 'string' ? rawMsg.message : typeof rawMsg.error === 'string' ? rawMsg.error : JSON.stringify(rawMsg))
+        : fallbackMsg;
+    const err = new Error(msg || fallbackMsg);
     err.status = res.status;
     err.errors = data.errors || {};
     throw err;
