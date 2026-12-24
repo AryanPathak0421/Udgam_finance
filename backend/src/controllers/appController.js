@@ -945,8 +945,11 @@ export async function rejectProductBooking(req, res) {
 
   // Restore reserved product stock
   try {
+    const stockFilter = order.productId
+      ? { _id: order.productId, isDeleted: false }
+      : { code: order.productCode, branch: order.branch, isDeleted: false };
     await StockProduct.updateOne(
-      { code: order.productCode, branch: order.branch },
+      stockFilter,
       { $inc: { stockQty: order.quantity || 1 } }
     );
   } catch (err) {

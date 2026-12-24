@@ -33,6 +33,7 @@ export const MENU_CATALOGUE = [
   { key: '/loan-requisition/group', label: 'Group Loan Requisition', group: 'Loan Requisition' },
   { key: '/loan-requisition/business', label: 'Business / MSME Loan Requisition', group: 'Loan Requisition' },
   { key: '/loan-requisition/product', label: 'Product Loan Requisition', group: 'Loan Requisition' },
+  { key: '/loan-requisition/product-direct-sell', label: 'Product Direct Sell', group: 'Loan Requisition' },
   { key: '/loan-requisition/list', label: 'Requisition List', group: 'Loan Requisition' },
   { key: '/stock/products', label: 'Product Master', group: 'Product' },
   { key: '/stock/stock-entry', label: 'Product Stock Entry', group: 'Product' },

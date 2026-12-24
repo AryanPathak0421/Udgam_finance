@@ -6184,15 +6184,19 @@ export async function sellStockProduct(req, res) {
   } = req.body || {};
 
   const isDirect = sellType === 'direct_customer';
+  let finalMemberId = undefined;
   let finalMemberCode = 'DIRECT';
   let finalMemberName = customerName?.trim() || 'Direct Customer';
+  let finalHusbandName = '';
 
   if (!isDirect) {
     if (!memberCode?.trim()) throw new HttpError(400, 'Member code is required for Company Member Sell');
     const member = await Member.findOne({ code: new RegExp(`^${memberCode.trim()}$`, 'i'), isDeleted: false });
     if (!member) throw new HttpError(404, `Member with code "${memberCode}" not found`);
+    finalMemberId = member._id;
     finalMemberCode = member.code;
     finalMemberName = member.name;
+    finalHusbandName = member.husbandName || '';
   } else {
     if (!customerName?.trim()) throw new HttpError(400, 'Customer name is required for Direct Customer Sell');
     if (!customerMobile?.trim()) throw new HttpError(400, 'Customer mobile number is required for Direct Customer Sell');
@@ -6203,7 +6207,12 @@ export async function sellStockProduct(req, res) {
     throw new HttpError(400, 'Product booking is only allowed via Company Dynamic QR Payment.');
   }
 
-  let product = await StockProduct.findOne({ code: productCode, isDeleted: false });
+  let product = emp?.branch
+    ? await StockProduct.findOne({ code: productCode, branch: emp.branch, isDeleted: false })
+    : null;
+  if (!product) {
+    product = await StockProduct.findOne({ code: productCode, isDeleted: false });
+  }
   // If product not seeded in DB yet, initialize from standard catalog
   if (!product) {
     const catalog = [
@@ -6228,39 +6237,58 @@ export async function sellStockProduct(req, res) {
   }
 
   const unitPrice = (product.unitPricePaise || 0) / 100;
-  const totalAmount = unitPrice * bookQty;
+  const totalAmountPaise = (product.unitPricePaise || 0) * bookQty;
+  const totalAmount = totalAmountPaise / 100;
 
-  // Reserve/decrement stock for this confirmed booking
-  product.stockQty = Math.max(0, product.stockQty - bookQty);
-  await product.save();
+  // Atomic stock decrement for this confirmed booking
+  const updatedProduct = await StockProduct.findOneAndUpdate(
+    { _id: product._id, isDeleted: false, stockQty: { $gte: bookQty } },
+    { $inc: { stockQty: -bookQty } },
+    { new: true },
+  );
+  if (!updatedProduct) {
+    throw new HttpError(400, `Insufficient stock for "${product.name}".`);
+  }
 
   const receiptNo = `BK${Date.now().toString().slice(-8)}`;
-  const saleDoc = await ProductSaleOrder.create({
-    receiptNo,
-    employeeCode: code,
-    employeeName: emp?.name || code,
-    branch: emp?.branch,
-    sellType: isDirect ? 'direct_customer' : 'company_member',
-    memberCode: finalMemberCode,
-    memberName: finalMemberName,
-    customerMobile: customerMobile?.trim() || '',
-    customerAddress: customerAddress?.trim() || '',
-    productCode: product.code,
-    productName: product.name,
-    quantity: bookQty,
-    unitPrice,
-    totalAmount,
-    payMode: 'upi',
-    utrNumber: utrNumber?.trim() || '',
-    status: 'pending',
-  });
+  let saleDoc;
+  try {
+    saleDoc = await ProductSaleOrder.create({
+      receiptNo,
+      employeeCode: code,
+      employeeName: emp?.name || code,
+      branch: product.branch || emp?.branch,
+      sellType: isDirect ? 'direct_customer' : 'company_member',
+      source: 'app',
+      member: finalMemberId,
+      memberCode: finalMemberCode,
+      memberName: finalMemberName,
+      husbandName: finalHusbandName,
+      customerMobile: customerMobile?.trim() || '',
+      customerAddress: customerAddress?.trim() || '',
+      productId: product._id,
+      productCode: product.code,
+      productName: product.name,
+      quantity: bookQty,
+      unitPrice,
+      totalAmount,
+      totalAmountPaise,
+      payMode: 'upi',
+      utrNumber: utrNumber?.trim() || '',
+      status: 'pending',
+      isDeleted: false,
+    });
+  } catch (err) {
+    await StockProduct.updateOne({ _id: product._id }, { $inc: { stockQty: bookQty } });
+    throw err;
+  }
 
   res.status(201).json({
     success: true,
     receiptNo,
     totalAmount,
     memberName: finalMemberName,
-    message: `Product "${product.name}" (Qty: ${bookQty}) booked successfully (Booking ID: ${receiptNo}) for ${finalMemberName} via QR Payment. Remaining stock: ${product.stockQty} pcs.`,
+    message: `Product "${product.name}" (Qty: ${bookQty}) booked successfully (Booking ID: ${receiptNo}) for ${finalMemberName} via QR Payment. Remaining stock: ${updatedProduct.stockQty} pcs.`,
     item: saleDoc,
   });
 }

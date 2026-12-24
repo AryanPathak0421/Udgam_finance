@@ -181,6 +181,9 @@ export const api = {
     unapprove: (id, reason) => request(`/loan-requisitions/${id}/unapprove`, { method: 'POST', body: { reason } }),
     approveBatch: (batchId, approvalDate) => request(`/loan-requisitions/batch/${batchId}/approve`, { method: 'POST', body: approvalDate ? { approvalDate } : {} }),
     rejectBatch: (batchId, reason) => request(`/loan-requisitions/batch/${batchId}/reject`, { method: 'POST', body: { reason } }),
+    directSales: (params) => request(`/loan-requisitions/product-direct-sell${qs(params)}`),
+    createDirectSale: (data) => request('/loan-requisitions/product-direct-sell', { method: 'POST', body: data }),
+    removeDirectSale: (id, reason) => request(`/loan-requisitions/product-direct-sell/${id}`, { method: 'DELETE', body: reason ? { reason } : {} }),
   },
   superAdmin: {
     notificationPreview: (data) => request('/super-admin/notifications/preview', { method: 'POST', body: data }),

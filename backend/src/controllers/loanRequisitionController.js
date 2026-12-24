@@ -25,8 +25,10 @@ import { sendSms } from '../services/sms.js';
 import { verhoeff } from './memberController.js';
 import { notifyApprovers } from '../services/notify.js';
 import { blockedCodes } from '../services/blockedStaff.js';
-import { defaultWorkDate, assertDayOpen, branchWorkingDate } from '../services/dayOpen.js';
+import { defaultWorkDate, assertDayOpen, assertDayCloseUnlocked, branchWorkingDate } from '../services/dayOpen.js';
 import { assertNotSundayOrHoliday } from '../services/holidays.js';
+import { ProductSaleOrder } from '../modules/employee/employeeAppModel.js';
+import { accountLabel, readBankAccount } from '../services/bankAccountPick.js';
 
 const FULL_MOBILE_ROLES = ['super_admin', 'admin', 'accountant'];
 const POPULATE = [{ path: 'branch', select: 'code name' }];
@@ -192,8 +194,8 @@ export async function borrowers(req, res) {
     const rx = new RegExp(escapeRegex(q), 'i');
     filter.$or = [{ code: rx }, { name: rx }, { mobile: rx }, { aadhar: rx }, { aadhaar: rx }];
   }
-  const items = await Member.find(filter).select('code name mobile').sort({ code: 1 }).limit(30).lean();
-  res.json({ items: items.map((m) => ({ id: m._id, code: m.code, name: m.name, mobile: m.mobile })) });
+  const items = await Member.find(filter).select('code name mobile husbandName').sort({ code: 1 }).limit(30).lean();
+  res.json({ items: items.map((m) => ({ id: m._id, code: m.code, name: m.name, mobile: m.mobile, husbandName: m.husbandName || '' })) });
 }
 
 // A loan is still running while its requisition is pending or approved (there is no loan closing yet).
@@ -448,6 +450,7 @@ export async function borrowerDetail(req, res) {
       id: m._id,
       code: m.code,
       name: m.name,
+      husbandName: m.husbandName || '',
       dob: dateOnly(m.dob),
       age: ageOn(m.dob, new Date()),
       gender: m.gender,
@@ -1997,4 +2000,272 @@ export async function createGroupRequisition(req, res) {
   });
   notifyApprovers({ branch: branchId, exceptUser: req.user._id, title: 'New group loan requisition', message: `Group loan requisition ${base} for ${g.code} ${g.name}: ${created.length} member${created.length === 1 ? '' : 's'}, ₹${created.reduce((t, d) => t + d.amountPaise, 0) / 100}. It waits for approval.` });
   res.status(201).json({ requisitions: created.map((d) => present(d, req.user, { detail: true })), requisition: present(created[0], req.user, { detail: true }), batch: { formId: base, count: created.length } });
+}
+
+// ---- Product Direct Sell (Web Portal — immediate sell & Cashbook Receive entry) --------------------------------
+
+const presentDirectSale = (o, user) => {
+  const fullMob = FULL_MOBILE_ROLES.includes(user?.role);
+  const rawMob = String(o.customerMobile || '');
+  const mobile = fullMob || !rawMob ? rawMob : maskMobile(rawMob);
+  const amtPaise = o.totalAmountPaise ?? Math.round((o.totalAmount || 0) * 100);
+  return {
+    id: o._id,
+    receiptNo: o.receiptNo,
+    saleDate: dateOnly(o.approvedAt || o.createdAt),
+    sellType: o.sellType || 'company_member',
+    branch: o.branch?._id ? { id: o.branch._id, code: o.branch.code, name: o.branch.name } : null,
+    memberId: o.member || null,
+    memberCode: o.memberCode || 'DIRECT',
+    memberName: o.memberName || '',
+    husbandName: o.husbandName || '',
+    customerMobile: mobile,
+    customerAddress: o.customerAddress || '',
+    productId: o.productId || null,
+    productCode: o.productCode,
+    productName: o.productName || o.productCode,
+    quantity: o.quantity || 1,
+    unitPrice: o.unitPrice || 0,
+    totalAmount: amtPaise / 100,
+    payMode: o.payMode || 'cash',
+    bankAccount: o.bankAccount?._id ? { id: o.bankAccount._id, label: accountLabel(o.bankAccount) } : null,
+    utrNumber: o.utrNumber || '',
+    employeeCode: o.employeeCode || '',
+    employeeName: o.employeeName || '',
+    status: o.status || 'approved',
+    createdAt: o.createdAt,
+  };
+};
+
+export async function listDirectProductSales(req, res) {
+  const filter = {
+    isDeleted: { $ne: true },
+    status: 'approved',
+    $or: [{ source: 'web' }, { receiptNo: /^PDS/ }],
+    ...branchFilter(req.user),
+  };
+  if (mongoose.isValidObjectId(asString(req.query.branch))) {
+    await assertBranchAccess(req.user, req.query.branch);
+    filter.branch = new mongoose.Types.ObjectId(asString(req.query.branch));
+  }
+  if (['company_member', 'direct_customer'].includes(asString(req.query.sellType))) {
+    filter.sellType = asString(req.query.sellType);
+  }
+  const from = parseDateOnly(asString(req.query.from));
+  const to = parseDateOnly(asString(req.query.to));
+  if (from || to) {
+    filter.approvedAt = {};
+    if (from) filter.approvedAt.$gte = from;
+    if (to) filter.approvedAt.$lt = new Date(to.getTime() + 24 * 3600 * 1000);
+  }
+  const q = asString(req.query.q).trim().toLowerCase();
+  const rows = await ProductSaleOrder.find(filter)
+    .populate('branch', 'code name')
+    .populate('bankAccount', 'bankName accountHolderName accountNumber')
+    .sort({ approvedAt: -1, createdAt: -1 })
+    .limit(500)
+    .lean();
+
+  const items = rows
+    .map((r) => presentDirectSale(r, req.user))
+    .filter((r) => !q || [r.receiptNo, r.memberCode, r.memberName, r.husbandName, r.customerMobile, r.productName, r.productCode, r.employeeCode, r.employeeName].some((v) => String(v || '').toLowerCase().includes(q)));
+
+  res.json({
+    items,
+    summary: {
+      count: items.length,
+      totalQuantity: items.reduce((s, x) => s + x.quantity, 0),
+      totalAmount: items.reduce((s, x) => s + x.totalAmount, 0),
+      cashAmount: items.filter((x) => x.payMode === 'cash').reduce((s, x) => s + x.totalAmount, 0),
+      onlineAmount: items.filter((x) => ['upi', 'bank'].includes(x.payMode)).reduce((s, x) => s + x.totalAmount, 0),
+    },
+  });
+}
+
+export async function createDirectProductSell(req, res) {
+  const b = req.body || {};
+  const branchId = asString(b.branch);
+  await assertBranchAccess(req.user, branchId);
+  const branchObjId = new mongoose.Types.ObjectId(branchId);
+
+  const today = startOfToday();
+  let saleDate = b.saleDate ? parseDateOnly(asString(b.saleDate)) : null;
+  if (b.saleDate && !saleDate) throw invalid({ saleDate: 'Enter a valid sale date' });
+  if (!saleDate) saleDate = await defaultWorkDate(branchId, req.user);
+  if (saleDate > today) throw invalid({ saleDate: 'Sale date cannot be in the future' });
+  await assertNotSundayOrHoliday(saleDate, branchObjId);
+  await assertDayOpen(branchId, saleDate, req.user);
+  await assertDayCloseUnlocked(branchId, saleDate);
+
+  const sellType = asString(b.sellType);
+  if (!['company_member', 'direct_customer'].includes(sellType)) {
+    throw invalid({ sellType: 'Choose Company Member Sell or Direct Unknown Customer' });
+  }
+
+  let memberDoc = null;
+  let memberCode = 'DIRECT';
+  let memberName = '';
+  let husbandName = '';
+  let customerMobile = '';
+  let customerAddress = '';
+
+  if (sellType === 'company_member') {
+    const memberId = asString(b.memberId);
+    const codeInput = asString(b.memberCode).toUpperCase();
+    if (memberId && mongoose.isValidObjectId(memberId)) {
+      memberDoc = await Member.findOne({ _id: memberId, branch: branchObjId, isDeleted: false }).select('code name mobile husbandName address isBlocked');
+    } else if (codeInput) {
+      memberDoc = await Member.findOne({ code: codeInput, branch: branchObjId, isDeleted: false }).select('code name mobile husbandName address isBlocked');
+    }
+    if (!memberDoc) throw invalid({ memberId: 'Select a valid member from this branch' });
+    if (memberDoc.isBlocked) throw invalid({ memberId: 'This member is blocked' });
+    memberCode = memberDoc.code;
+    memberName = memberDoc.name;
+    husbandName = memberDoc.husbandName || '';
+    customerMobile = memberDoc.mobile || '';
+    customerAddress = memberDoc.address || '';
+  } else {
+    customerNameCheck: {
+      memberName = asString(b.customerName);
+      customerMobile = asString(b.customerMobile).replace(/\D/g, '');
+      customerAddress = asString(b.customerAddress).slice(0, 200);
+      const errs = {};
+      if (memberName.length < 2) errs.customerName = 'Enter the customer name';
+      if (!/^\d{10}$/.test(customerMobile)) errs.customerMobile = 'Enter a valid 10-digit mobile number';
+      if (customerAddress.length < 3) errs.customerAddress = 'Enter the customer address';
+      if (Object.keys(errs).length) throw invalid(errs);
+      break customerNameCheck;
+    }
+  }
+
+  const productId = asString(b.productId);
+  if (!mongoose.isValidObjectId(productId)) throw invalid({ productId: 'Select a product' });
+  const qty = Number(b.quantity);
+  if (!Number.isInteger(qty) || qty < 1 || qty > 10000) throw invalid({ quantity: 'Enter a valid whole number quantity (1 or more)' });
+
+  let payMode = asString(b.payMode).toLowerCase();
+  if (payMode === 'online') payMode = 'upi';
+  if (!['cash', 'upi', 'bank'].includes(payMode)) {
+    throw invalid({ payMode: 'Select Cash or Online payment mode' });
+  }
+  const bankAccount = await readBankAccount(b, payMode);
+  const utrNumber = payMode === 'cash' ? '' : asString(b.utrNumber).slice(0, 60);
+
+  const empCode = asString(b.employeeCode).toUpperCase();
+  if (!empCode) throw invalid({ employeeCode: 'Select the staff member' });
+  const [empDoc, userDoc, blocked] = await Promise.all([
+    Employee.findOne({ employeeCode: empCode, isDeleted: false, isBlocked: { $ne: true }, status: 'active' }).select('name employeeCode').lean(),
+    User.findOne({ employeeCode: empCode, $or: [{ isActive: true }, { legacyImport: true }] }).select('name employeeCode').lean(),
+    blockedCodes(),
+  ]);
+  const staff = empDoc || userDoc;
+  if (!staff || blocked.includes(empCode)) {
+    throw invalid({ employeeCode: 'Select an active, non-blocked staff member' });
+  }
+
+  const prod = await StockProduct.findOne({ _id: productId, branch: branchObjId, isDeleted: false, isActive: true }).lean();
+  if (!prod) throw invalid({ productId: 'This product is not available in this branch' });
+  if (!prod.unitPricePaise || prod.unitPricePaise <= 0) throw invalid({ productId: 'This product has no sale price set' });
+  if (prod.stockQty < qty) throw invalid({ quantity: `Only ${prod.stockQty} pcs available in stock` });
+
+  const updatedProd = await StockProduct.findOneAndUpdate(
+    { _id: prod._id, branch: branchObjId, isDeleted: false, isActive: true, stockQty: { $gte: qty } },
+    { $inc: { stockQty: -qty }, $set: { updatedBy: req.user._id } },
+    { new: true },
+  );
+  if (!updatedProd) throw new HttpError(409, `Insufficient stock for ${prod.name}`, { quantity: 'Not enough stock available' });
+
+  const totalAmountPaise = prod.unitPricePaise * qty;
+  let saleDoc;
+  try {
+    const receiptNo = await generateCode('productDirectSell');
+    saleDoc = await ProductSaleOrder.create({
+      receiptNo,
+      employeeCode: empCode,
+      employeeName: staff.name || empCode,
+      branch: branchObjId,
+      sellType,
+      source: 'web',
+      member: memberDoc?._id,
+      memberCode,
+      memberName,
+      husbandName,
+      customerMobile,
+      customerAddress,
+      productId: prod._id,
+      productCode: prod.code,
+      productName: prod.name,
+      quantity: qty,
+      unitPrice: prod.unitPricePaise / 100,
+      totalAmount: totalAmountPaise / 100,
+      totalAmountPaise,
+      payMode,
+      bankAccount,
+      utrNumber,
+      status: 'approved',
+      approvedByCode: req.user.employeeCode || '',
+      approvedAt: saleDate,
+      isDeleted: false,
+      createdBy: req.user._id,
+    });
+  } catch (err) {
+    await StockProduct.updateOne({ _id: prod._id }, { $inc: { stockQty: qty } });
+    throw err;
+  }
+
+  await saleDoc.populate([
+    { path: 'branch', select: 'code name' },
+    { path: 'bankAccount', select: 'bankName accountHolderName accountNumber' },
+  ]);
+  await audit(req, {
+    action: 'productDirectSell.create',
+    entity: 'ProductSaleOrder',
+    entityId: saleDoc._id,
+    after: {
+      receiptNo: saleDoc.receiptNo,
+      sellType,
+      buyer: memberCode !== 'DIRECT' ? `${memberCode} ${memberName}` : memberName,
+      product: `${prod.code} x${qty}`,
+      amount: totalAmountPaise / 100,
+      payMode,
+      staff: empCode,
+    },
+  });
+
+  res.status(201).json({
+    sale: presentDirectSale(saleDoc.toObject(), req.user),
+    remainingStock: updatedProd.stockQty,
+    message: `Product sold (${saleDoc.receiptNo}) — ₹${totalAmountPaise / 100} recorded in Cashbook`,
+  });
+}
+
+export async function cancelDirectProductSell(req, res) {
+  if (!mongoose.isValidObjectId(req.params.id)) throw new HttpError(404, 'Sale record not found');
+  const order = await ProductSaleOrder.findOne({
+    _id: req.params.id,
+    isDeleted: { $ne: true },
+    $or: [{ source: 'web' }, { receiptNo: /^PDS/ }],
+    ...branchFilter(req.user),
+  });
+  if (!order) throw new HttpError(404, 'Sale record not found');
+
+  await assertDayCloseUnlocked(order.branch, order.approvedAt || order.createdAt);
+
+  order.isDeleted = true;
+  order.status = 'rejected';
+  order.rejectReason = asString(req.body?.reason).slice(0, 200) || 'Removed by admin';
+  await order.save();
+
+  const stockFilter = order.productId
+    ? { _id: order.productId, isDeleted: false }
+    : { code: order.productCode, branch: order.branch, isDeleted: false };
+  await StockProduct.updateOne(stockFilter, { $inc: { stockQty: order.quantity || 1 } });
+
+  await audit(req, {
+    action: 'productDirectSell.delete',
+    entity: 'ProductSaleOrder',
+    entityId: order._id,
+    after: { receiptNo: order.receiptNo, productCode: order.productCode, quantity: order.quantity, amount: order.totalAmount },
+  });
+  res.json({ message: 'Direct sell removed and stock restored' });
 }

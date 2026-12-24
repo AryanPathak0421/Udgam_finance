@@ -3,6 +3,7 @@ import { requireAuth, requireRole } from '../middleware/auth.js';
 import { asyncHandler as h } from '../utils/http.js';
 import {
   schemes, borrowers, borrowerDetail, groups, groupDetail, preview, productLoanPreview, createRequisition, listRequisitions, getRequisition, deleteRequisition, gstCheck, stockProducts, verificationStatus, borrowerOtp, addGroupTopUp, approveRequisition, rejectRequisition, unapproveRequisition, createGroupRequisition, approveBatch, rejectBatch,
+  listDirectProductSales, createDirectProductSell, cancelDirectProductSell,
 } from '../controllers/loanRequisitionController.js';
 
 const router = Router();
@@ -17,6 +18,9 @@ router.get('/loan-requisitions/borrowers/:id', requireAuth, requireRole(...CREAT
 router.get('/loan-requisitions/groups', requireAuth, requireRole(...CREATE), h(groups));
 router.get('/loan-requisitions/groups/:id', requireAuth, requireRole(...CREATE), h(groupDetail));
 router.get('/loan-requisitions/stock-products', requireAuth, requireRole(...CREATE), h(stockProducts));
+router.get('/loan-requisitions/product-direct-sell', requireAuth, requireRole(...READ), h(listDirectProductSales));
+router.post('/loan-requisitions/product-direct-sell', requireAuth, requireRole(...CREATE), h(createDirectProductSell));
+router.delete('/loan-requisitions/product-direct-sell/:id', requireAuth, requireRole('super_admin', 'admin'), h(cancelDirectProductSell));
 router.get('/loan-requisitions/verification/:memberId', requireAuth, requireRole(...CREATE), h(verificationStatus));
 router.get('/loan-requisitions/gst/:gstin', requireAuth, requireRole(...CREATE), h(gstCheck));
 router.post('/loan-requisitions/borrower-otp', requireAuth, requireRole(...CREATE), h(borrowerOtp));

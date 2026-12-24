@@ -67,6 +67,7 @@ const RECEIVE = [
   { key: 'civil_fee', label: 'Civil check fee' },
   { key: 'product_received', label: 'Product payment received from branches (head office)', optional: true },
   { key: 'product_booking', label: 'Product booking receive' },
+  { key: 'product_direct_sell', label: 'Receive product amount', optional: true },
 ];
 const PAYMENT = [
   { key: 'daily_disbursement', label: 'Group daily disbursement' },
@@ -203,9 +204,9 @@ async function aggregateOpeningDelta(scope, head, dateMatch, mode = '') {
           { $group: { _id: null, total: { $sum: '$feePaise' } } },
         ])
       : Promise.resolve([]),
-    // Point 38: Product booking receive in opening balance
+    // Point 38 & Direct Product Sell: Approved product sales/bookings receive in opening balance
     ProductSaleOrder.aggregate([
-      { $match: { ...scope, status: 'approved', isDeleted: false, ...modeFilter('payMode'), approvedAt: dateMatch } },
+      { $match: { ...scope, status: 'approved', isDeleted: { $ne: true }, ...modeFilter('payMode'), approvedAt: dateMatch } },
       { $group: { _id: null, total: { $sum: { $ifNull: ['$totalAmountPaise', { $multiply: ['$totalAmount', 100] }] } } } },
     ]),
     CashEntry.aggregate([
@@ -467,12 +468,12 @@ export async function cashbookData(req, query) {
       });
     }
 
-    // Point 38: Approved product bookings appear on Cashbook Receive side
+    // Point 38 & Direct Product Sell: Approved product sales/bookings appear on Cashbook Receive side
     const pbRange = stampRange('approvedAt', before);
     const productBookings = await ProductSaleOrder.find({
       ...scope,
       status: 'approved',
-      isDeleted: false,
+      isDeleted: { $ne: true },
       ...modeFilter('payMode'),
       ...pbRange,
     }).limit(20000).lean();
@@ -480,11 +481,16 @@ export async function cashbookData(req, query) {
     productBookings.forEach((pb) => {
       const amtPaise = pb.totalAmountPaise || Math.round((pb.totalAmount || 0) * 100);
       if (amtPaise > 0) {
-        add('receive', 'product_booking', {
+        const isWebDirect = pb.source === 'web' || String(pb.receiptNo || '').startsWith('PDS');
+        const buyerLabel = pb.sellType === 'direct_customer'
+          ? `${pb.memberName || 'Customer'}${pb.customerMobile ? ` · ${pb.customerMobile}` : ''}`
+          : `${pb.memberCode || ''} ${pb.memberName || ''}${pb.husbandName ? ` (H/o ${pb.husbandName})` : ''}`.trim();
+        add('receive', isWebDirect ? 'product_direct_sell' : 'product_booking', {
           date: iso(pb.approvedAt || pb.createdAt),
-          particulars: `Product booking — ${pb.productName || pb.productCode || 'Product'} (${pb.memberCode || ''} ${pb.memberName || ''})`.trim(),
-          ref: pb.receiptNo || '',
+          particulars: `${isWebDirect ? 'Product direct sell' : 'Product booking'} — ${pb.productName || pb.productCode || 'Product'}${pb.quantity > 1 ? ` × ${pb.quantity}` : ''} (${buyerLabel})`.trim(),
+          ref: `${pb.receiptNo || ''}${pb.employeeCode ? ` · by ${pb.employeeCode}` : ''}`.replace(/^ · /, ''),
           mode: pb.payMode || 'cash',
+          bank: pb.bankAccount,
           amount: amtPaise,
           branchId: pb.branch,
         });

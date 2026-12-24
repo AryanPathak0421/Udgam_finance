@@ -49,6 +49,7 @@ import DayClose from './pages/DayClose.jsx';
 import DayCloseApproval from './pages/DayCloseApproval.jsx';
 import { TrialBalance, BankBook, DayBook, ProductBranchDue } from './pages/AccountReports.jsx';
 import { PersonalLoanRequisition, BusinessLoanRequisition, ProductLoanRequisition } from './pages/PersonalLoanRequisition.jsx';
+import ProductDirectSell from './pages/ProductDirectSell.jsx';
 import GroupLoanRequisition from './pages/GroupLoanRequisition.jsx';
 import RequisitionList from './pages/RequisitionList.jsx';
 import { PendingLoans, ApprovedLoans, RejectedLoans, GroupLoanApproval, PersonalLoanApproval, ProductLoanApproval, BusinessLoanApproval } from './pages/LoanApproval.jsx';
@@ -156,6 +157,7 @@ const PAGES = {
   '/loan-requisition/group': GroupLoanRequisition,
   '/loan-requisition/business': BusinessLoanRequisition,
   '/loan-requisition/product': ProductLoanRequisition,
+  '/loan-requisition/product-direct-sell': ProductDirectSell,
   '/loan-requisition/list': RequisitionList,
   '/emi/single': SingleLoanEmi,
   '/emi/group': GroupLoanEmi,

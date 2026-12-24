@@ -100,6 +100,7 @@ export const NAV_SECTIONS = [
           { label: 'Group Loan Requisition', path: '/loan-requisition/group', icon: 'group', roles: [...MGMT, 'loan_officer', 'field_officer'] },
           { label: 'Business / MSME Loan', path: '/loan-requisition/business', icon: 'bank', roles: [...MGMT, 'loan_officer', 'field_officer'] },
           { label: 'Product Loan Requisition', path: '/loan-requisition/product', icon: 'product', roles: [...MGMT, 'loan_officer', 'field_officer'] },
+          { label: 'Product Direct Sell', path: '/loan-requisition/product-direct-sell', icon: 'product', roles: [...MGMT, 'loan_officer', 'field_officer', 'collection_officer'] },
           { label: 'Requisition List', path: '/loan-requisition/list', icon: 'ledger' },
         ],
       },
