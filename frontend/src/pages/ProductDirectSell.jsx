@@ -626,7 +626,7 @@ export default function ProductDirectSell() {
                     <td data-label="Actions" className="actions-col">
                       <div className="row-actions">
                         <button type="button" className="btn sm" onClick={() => setViewSale(s)}>Receipt</button>
-                        {isAdmin && <button type="button" className="btn sm danger-outline" onClick={() => setDeleting(s)}>Remove</button>}
+                        {isAdmin && <button type="button" className="btn sm danger-outline" onClick={() => setDeleting(s)}>Delete</button>}
                       </div>
                     </td>
                   </tr>
@@ -706,9 +706,9 @@ export default function ProductDirectSell() {
 
       <ConfirmDialog
         open={Boolean(deleting)}
-        title="Remove Direct Product Sale"
-        message={deleting ? `Remove ${deleting.receiptNo} (${deleting.productName} × ${deleting.quantity}, ${inr(deleting.totalAmount)})? Stock will be restored and Cashbook updated.` : ''}
-        confirmLabel="Remove Sale"
+        title="Delete Direct Product Sale"
+        message={deleting ? `Delete ${deleting.receiptNo} (${deleting.productName} × ${deleting.quantity}, ${inr(deleting.totalAmount)})? Stock will be restored and Cashbook updated.` : ''}
+        confirmLabel="Delete Sale"
         danger
         busy={saving}
         onConfirm={removeSale}

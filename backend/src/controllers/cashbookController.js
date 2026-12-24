@@ -493,6 +493,7 @@ export async function cashbookData(req, query) {
           bank: pb.bankAccount,
           amount: amtPaise,
           branchId: pb.branch,
+          ...(isWebDirect ? { directSaleId: pb._id } : {}),
         });
       }
     });

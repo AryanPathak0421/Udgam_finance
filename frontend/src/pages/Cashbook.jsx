@@ -5,6 +5,7 @@ import { Fragment, useCallback, useEffect, useState } from 'react';
 import { api } from '../api/client.js';
 import { useAuth } from '../context/AuthContext.jsx';
 import FormField from '../components/ui/FormField.jsx';
+import ConfirmDialog from '../components/ui/ConfirmDialog.jsx';
 import Modal from '../components/ui/Modal.jsx';
 import { EmptyState, ErrorState, PageHeader, Spinner } from '../components/ui/Feedback.jsx';
 import { useToast } from '../components/ui/Toast.jsx';
@@ -82,7 +83,7 @@ function Side({ title, lines, rows, total, totalLabel, openRow, closeRow, tone, 
                                 <td data-label="Particulars">{r.particulars || '—'}<div className="muted small">{r.branch}{r.ref ? ` · ${r.ref}` : ''}</div></td>
                                 <td data-label="Mode">{MODE_LABEL[r.mode] || r.mode || '—'}</td>
                                 <td data-label="Amount" className="num">{inr(r.amount)}</td>
-                                {canDelete && <td>{r.manual && <button type="button" className="btn sm danger-outline" onClick={() => onDelete(r)}>Remove</button>}</td>}
+                                {canDelete && <td>{(r.manual || r.directSaleId) && <button type="button" className="btn sm danger-outline" onClick={() => onDelete(r)}>{r.directSaleId ? 'Delete' : 'Remove'}</button>}</td>}
                               </tr>
                             ))}
                           </tbody>
@@ -198,6 +199,8 @@ export default function Cashbook() {
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState('');
   const [adding, setAdding] = useState(false);
+  const [deletingDirectSale, setDeletingDirectSale] = useState(null);
+  const [deletingBusy, setDeletingBusy] = useState(false);
 
   useEffect(() => {
     api.groups.branchOptions().then((r) => {
@@ -224,12 +227,31 @@ export default function Cashbook() {
   }, [load]);
 
   async function remove(r) {
+    if (r.directSaleId) {
+      setDeletingDirectSale(r);
+      return;
+    }
     try {
       await api.cashbookEntryDelete(r.entryId);
       toast.success('Entry removed');
       load();
     } catch (err) {
       toast.error(err.message);
+    }
+  }
+
+  async function confirmDeleteDirectSale() {
+    if (!deletingDirectSale?.directSaleId) return;
+    setDeletingBusy(true);
+    try {
+      await api.loanRequisitions.removeDirectSale(deletingDirectSale.directSaleId, 'Deleted from Cashbook by admin');
+      toast.success('Product direct sell deleted and stock restored');
+      setDeletingDirectSale(null);
+      load();
+    } catch (err) {
+      toast.error(err.message);
+    } finally {
+      setDeletingBusy(false);
     }
   }
 
@@ -309,6 +331,16 @@ export default function Cashbook() {
       {adding && data && (
         <EntryDialog cats={data.entryCategories} ledgers={data.ledgers} branches={branches} isAdmin={isAdmin} defaultBranch={branch && branch !== '' ? branch : branches.length === 1 ? branches[0].id : ''} onClose={() => setAdding(false)} onSaved={() => { setAdding(false); load(); }} />
       )}
+      <ConfirmDialog
+        open={Boolean(deletingDirectSale)}
+        title="Delete Product Direct Sell"
+        message={deletingDirectSale ? `Delete ${deletingDirectSale.particulars} (${inr(deletingDirectSale.amount)})? Branch stock will be restored and Cashbook balance will update.` : ''}
+        confirmLabel="Delete Sale"
+        danger
+        busy={deletingBusy}
+        onConfirm={confirmDeleteDirectSale}
+        onCancel={() => setDeletingDirectSale(null)}
+      />
     </>
   );
 }
