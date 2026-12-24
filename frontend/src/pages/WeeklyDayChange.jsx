@@ -107,7 +107,7 @@ export function DayChangeHistoryModal({ loan, onClose }) {
  * Shared modal for Weekly Collection Day Change (Direct for Admin/Same Branch/Other Branch <=3,
  * and Admin Approval Request submission after 3 Other-Branch changes).
  */
-export function WeeklyDayChangeModal({ loan, branchId, onClose, onUpdated }) {
+export function WeeklyDayChangeModal({ loan, branchId, forceRequest = false, onClose, onUpdated }) {
   const { user } = useAuth();
   const toast = useToast();
   const isAdmin = ['super_admin', 'admin'].includes(user?.role);
@@ -124,6 +124,7 @@ export function WeeklyDayChangeModal({ loan, branchId, onClose, onUpdated }) {
   const used = loan.otherBranchDayChangeCount || 0;
   const limit = loan.otherBranchLimit || 3;
   const hasPending = Boolean(loan.pendingRequest);
+  const requestMode = forceRequest || limitHit;
 
   async function submitDirect() {
     setBusy(true);
@@ -159,11 +160,11 @@ export function WeeklyDayChangeModal({ loan, branchId, onClose, onUpdated }) {
   }
 
   return (
-    <Modal open title={`Weekly Collection Day Change — ${loan.loanId || loan.formId}`} onClose={onClose} busy={busy}
+    <Modal open title={`${forceRequest ? 'Req Admin (Day Change Request)' : 'Weekly Collection Day Change'} — ${loan.loanId || loan.formId}`} onClose={onClose} busy={busy}
       footer={
         <>
           <button className="btn" onClick={onClose} disabled={busy}>Cancel</button>
-          {limitHit ? (
+          {requestMode ? (
             !hasPending && <button className="btn primary" onClick={submitRequest} disabled={busy}>Send for Admin Approval</button>
           ) : (
             <button className="btn primary" onClick={submitDirect} disabled={busy}>Update Collection Day</button>
@@ -248,6 +249,7 @@ export default function WeeklyDayChange() {
   const [loadingReqs, setLoadingReqs] = useState(false);
 
   const [changeLoan, setChangeLoan] = useState(null);
+  const [reqAdminMode, setReqAdminMode] = useState(false);
   const [historyLoan, setHistoryLoan] = useState(null);
   const [rejecting, setRejecting] = useState(null);
   const [rejectReason, setRejectReason] = useState('');
@@ -307,19 +309,6 @@ export default function WeeklyDayChange() {
     await Promise.all([loadPinned(), loadRequests(), runSearch()]);
   }
 
-  async function handlePin(loan) {
-    setBusyId(loan.id);
-    try {
-      await api.loanPayments.pin({ loanPaymentId: loan.id, branch: branch || undefined });
-      toast.success(`Pinned ${loan.loanId || loan.formId} to Branch Panel`);
-      await refreshAll();
-    } catch (e) {
-      toast.error(e.message || 'Pin failed');
-    } finally {
-      setBusyId('');
-    }
-  }
-
   async function handleUnpin(loan) {
     setBusyId(loan.id);
     try {
@@ -367,14 +356,14 @@ export default function WeeklyDayChange() {
   return (
     <>
       <PageHeader
-        title="Weekly Collection Day Change & Loan Pin"
-        description="Pin any Weekly Loan ID (Business, MSME, Personal, Product or Group Weekly) to your Branch Panel and change its collection day. Other branches get 3 direct changes; 4th+ requests require Admin approval."
+        title="Weekly Collection Day Change &amp; Req Admin"
+        description="Search Weekly loans of your branch to change collection day (up to 3 direct changes) or select a day and send a request to Admin (Req Admin)."
       />
       <div className="panel">
         <div className="toolbar" style={{ flexWrap: 'wrap', justifyContent: 'space-between' }}>
           <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap' }}>
             <button type="button" className={`btn sm${tab === 'pinned' ? ' primary' : ''}`} onClick={() => setTab('pinned')}>
-              Search, Pin &amp; Day Change ({pinnedRows.length})
+              Search, Req Admin &amp; Day Change ({pinnedRows.length})
             </button>
             <button type="button" className={`btn sm${tab === 'requests' ? ' primary' : ''}`} onClick={() => setTab('requests')}>
               Admin Approval Requests {reqStatus === 'pending' && pendingCount > 0 ? `(${pendingCount})` : ''}
@@ -391,13 +380,13 @@ export default function WeeklyDayChange() {
         {tab === 'pinned' ? (
           <>
             <div style={{ margin: '12px 0' }}>
-              <FormField id="weekly-pin-search" label="Search Any Weekly Loan ID (Same or Other Branch)">
+              <FormField id="weekly-pin-search" label="Search Weekly Loan ID (Your Branch)">
                 <input
                   id="weekly-pin-search"
                   type="search"
                   value={search}
                   onChange={(e) => setSearch(e.target.value)}
-                  placeholder="Enter Loan ID, Form ID or Receipt No (min 2 chars, e.g. UDGRP or RS1001)"
+                  placeholder="Enter Loan ID, Form ID or Receipt No (min 2 chars, e.g. UDGAMPL or UDGRP)"
                 />
               </FormField>
             </div>
@@ -438,14 +427,17 @@ export default function WeeklyDayChange() {
                             </td>
                             <td className="actions-col">
                               <div className="row-actions">
-                                {!row.pinned ? (
-                                  <button type="button" className="btn sm primary" disabled={busyId === row.id} onClick={() => handlePin(row)}>Pin Loan</button>
-                                ) : (
+                                <button type="button" className="btn sm primary" onClick={() => { setReqAdminMode(true); setChangeLoan(row); }}>
+                                  Req Admin
+                                </button>
+                                {!row.limitReached || isAdmin ? (
+                                  <button type="button" className="btn sm" onClick={() => { setReqAdminMode(false); setChangeLoan(row); }}>
+                                    Change Day
+                                  </button>
+                                ) : null}
+                                {row.pinned && (
                                   <button type="button" className="btn sm" disabled={busyId === row.id} onClick={() => handleUnpin(row)}>Unpin</button>
                                 )}
-                                <button type="button" className="btn sm" onClick={() => setChangeLoan(row)}>
-                                  {row.limitReached && !isAdmin ? 'Request Day Change' : 'Change Day'}
-                                </button>
                                 <button type="button" className="btn sm" onClick={() => setHistoryLoan(row)}>History</button>
                               </div>
                             </td>
@@ -458,9 +450,9 @@ export default function WeeklyDayChange() {
               </div>
             )}
 
-            <h4 style={{ margin: '10px 0 8px' }}>Pinned Loans in Branch Panel ({pinnedRows.length})</h4>
+            <h4 style={{ margin: '10px 0 8px' }}>Pinned / Requested Loans in Branch Panel ({pinnedRows.length})</h4>
             {loadingPinned ? <Spinner label="Loading pinned loans…" /> : errorPinned ? <ErrorState message={errorPinned} onRetry={loadPinned} /> : pinnedRows.length === 0 ? (
-              <EmptyState title="No loans pinned yet" description="Search a Weekly Loan ID above and click 'Pin Loan' to keep it on this branch panel for day changes." />
+              <EmptyState title="No loans requested/pinned yet" description="Search a Weekly Loan ID above and click 'Req Admin' to select a day and send an Admin approval request." />
             ) : (
               <div className="table-wrap">
                 <table className="data-table">
@@ -493,9 +485,12 @@ export default function WeeklyDayChange() {
                         <td>{dmy(row.emiStartDate)} → {dmy(row.emiEndDate)}</td>
                         <td className="actions-col">
                           <div className="row-actions">
-                            <button type="button" className="btn sm primary" onClick={() => setChangeLoan(row)}>
-                              {row.limitReached && !isAdmin ? 'Request Approval' : 'Change Day'}
+                            <button type="button" className="btn sm primary" onClick={() => { setReqAdminMode(row.limitReached && !isAdmin); setChangeLoan(row); }}>
+                              {row.limitReached && !isAdmin ? 'Req Admin' : 'Change Day'}
                             </button>
+                            {!row.limitReached && !isAdmin && !row.pendingRequest && (
+                              <button type="button" className="btn sm" onClick={() => { setReqAdminMode(true); setChangeLoan(row); }}>Req Admin</button>
+                            )}
                             <button type="button" className="btn sm" onClick={() => setHistoryLoan(row)}>History ({row.dayChangeHistory?.length || 0})</button>
                             <button type="button" className="btn sm danger-outline" disabled={busyId === row.id} onClick={() => handleUnpin(row)}>Unpin</button>
                           </div>
@@ -568,11 +563,12 @@ export default function WeeklyDayChange() {
 
       {changeLoan && (
         <WeeklyDayChangeModal
-          key={`${changeLoan.id}-${changeLoan.collectionDay}-${changeLoan.otherBranchDayChangeCount || 0}-${changeLoan.pendingRequest?.id || ''}`}
+          key={`${changeLoan.id}-${reqAdminMode}-${changeLoan.collectionDay}-${changeLoan.otherBranchDayChangeCount || 0}-${changeLoan.pendingRequest?.id || ''}`}
           loan={changeLoan}
           branchId={branch || undefined}
-          onClose={() => setChangeLoan(null)}
-          onUpdated={() => { setChangeLoan(null); refreshAll(); }}
+          forceRequest={reqAdminMode}
+          onClose={() => { setChangeLoan(null); setReqAdminMode(false); }}
+          onUpdated={() => { setChangeLoan(null); setReqAdminMode(false); refreshAll(); }}
         />
       )}
       {historyLoan && <DayChangeHistoryModal loan={historyLoan} onClose={() => setHistoryLoan(null)} />}

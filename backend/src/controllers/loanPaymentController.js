@@ -814,22 +814,26 @@ function presentWeeklyRow(p, actor, pendingReq = null, pinDoc = null) {
   };
 }
 
-/** Searches any Weekly Loan across branches so employees can pin a specific Loan ID to their branch panel. */
+/** Searches Weekly Loans in the caller's allowed branches so staff can change day or request Admin approval. */
 export async function searchWeeklyLoanForPin(req, res) {
   const q = asString(req.query.q);
   if (q.length < 2) return res.json({ items: [] });
   const rx = new RegExp(escapeRegex(q), 'i');
-  const loans = await LoanPayment.find({
-    status: 'paid',
-    $or: [{ mode: /^weekly$/i }, { modeLabel: /^weekly$/i }],
-    $and: [{ $or: [{ loanId: rx }, { formId: rx }, { receiptNo: rx }] }],
-  }).populate(POPULATE).sort({ _id: -1 }).limit(20);
-
   const userBranches = (req.user.branches || []).map(String);
   const reqBranch = String(req.query.branch || '');
   const branchId = (mongoose.isValidObjectId(reqBranch) && (isAdmin(req.user) || userBranches.includes(reqBranch)))
     ? reqBranch
     : (req.user.branches?.[0] || null);
+
+  const loans = await LoanPayment.find({
+    status: 'paid',
+    ...branchFilter(req.user),
+    ...(mongoose.isValidObjectId(reqBranch) && (isAdmin(req.user) || userBranches.includes(reqBranch)) ? { branch: reqBranch } : {}),
+    $and: [
+      { $or: [{ mode: /^weekly$/i }, { modeLabel: /^weekly$/i }] },
+      { $or: [{ loanId: rx }, { formId: rx }, { receiptNo: rx }] },
+    ],
+  }).populate(POPULATE).sort({ _id: -1 }).limit(20);
   const loanIds = loans.map((l) => l._id);
   const [pins, pendingReqs] = await Promise.all([
     branchId && loanIds.length ? PinnedLoan.find({ branch: branchId, loanPayment: { $in: loanIds }, isActive: true }).lean() : [],
@@ -860,7 +864,7 @@ export async function listPinnedLoans(req, res) {
 
   const loanIds = pins.map((x) => x.loanPayment);
   const [loans, pendingReqs] = await Promise.all([
-    LoanPayment.find({ _id: { $in: loanIds }, status: 'paid' }).populate(POPULATE),
+    LoanPayment.find({ _id: { $in: loanIds }, status: 'paid', ...branchFilter(req.user) }).populate(POPULATE),
     DayChangeRequest.find({ loanPayment: { $in: loanIds }, status: 'pending' }).lean(),
   ]);
   const loanMap = new Map(loans.map((l) => [String(l._id), l]));
@@ -880,7 +884,7 @@ export async function listPinnedLoans(req, res) {
 export async function pinLoan(req, res) {
   const loanPaymentId = req.body?.loanPaymentId;
   if (!mongoose.isValidObjectId(String(loanPaymentId || ''))) throw new HttpError(404, 'Loan not found');
-  const p = await LoanPayment.findOne({ _id: loanPaymentId, status: 'paid' });
+  const p = await LoanPayment.findOne({ _id: loanPaymentId, status: 'paid', ...branchFilter(req.user) });
   if (!p) throw new HttpError(404, 'Loan not found');
   if (!isWeeklyLoanDoc(p)) throw new HttpError(422, 'Only Weekly collection loans can be pinned here');
 
@@ -919,7 +923,7 @@ export async function unpinLoan(req, res) {
 /** Direct Weekly Collection Day Change (Admin: unlimited, Branch Staff: max 3 times before Admin approval). */
 export async function changeWeeklyCollectionDay(req, res) {
   if (!mongoose.isValidObjectId(req.params.id)) throw new HttpError(404, 'Loan not found');
-  const p = await LoanPayment.findOne({ _id: req.params.id, status: 'paid' }).populate(POPULATE);
+  const p = await LoanPayment.findOne({ _id: req.params.id, status: 'paid', ...branchFilter(req.user) }).populate(POPULATE);
   if (!p) throw new HttpError(404, 'Loan not found');
 
   const actor = await resolveWeeklyActor(req, p, req.body?.branch);
@@ -940,10 +944,10 @@ export async function changeWeeklyCollectionDay(req, res) {
   });
 }
 
-/** Other Branch 4th+ attempt: submits a request selecting the new day for Admin approval. */
+/** Submits a Weekly Day Change Request to Admin (selecting the new day) and pins the loan to the Branch Panel. */
 export async function requestWeeklyDayChange(req, res) {
   if (!mongoose.isValidObjectId(req.params.id)) throw new HttpError(404, 'Loan not found');
-  const p = await LoanPayment.findOne({ _id: req.params.id, status: 'paid' });
+  const p = await LoanPayment.findOne({ _id: req.params.id, status: 'paid', ...branchFilter(req.user) });
   if (!p) throw new HttpError(404, 'Loan not found');
   if (!isWeeklyLoanDoc(p)) throw new HttpError(422, 'Only Weekly collection loans support collection day change');
   if (await LoanSettlement.exists({ loanPayment: p._id, status: 'active' })) {
@@ -976,6 +980,23 @@ export async function requestWeeklyDayChange(req, res) {
     newDayName: WEEKDAY_NAMES[newDay],
     reason: asString(req.body?.reason).slice(0, 200),
   });
+
+  // Ensure the loan stays pinned on the branch panel while Admin reviews the request
+  if (actor.actorBranchId) {
+    await PinnedLoan.findOneAndUpdate(
+      { branch: actor.actorBranchId, loanPayment: p._id },
+      {
+        $set: {
+          loanId: p.loanId || p.formId,
+          pinnedBy: req.user._id,
+          pinnedByName: actor.actorName,
+          pinnedByCode: actor.actorCode,
+          isActive: true,
+        },
+      },
+      { upsert: true, new: true },
+    ).catch(() => {});
+  }
 
   notifyApprovers({
     branch: p.branch,

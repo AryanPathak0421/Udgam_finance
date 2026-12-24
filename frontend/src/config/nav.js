@@ -137,7 +137,7 @@ export const NAV_SECTIONS = [
         children: [
           { label: 'Pending Payment', path: '/loan-payment/pending', icon: 'calendar', roles: [...MGMT, 'accountant'] },
           { label: 'Paid Loans & Receipts', path: '/loan-payment/paid', icon: 'ledger', roles: [...MGMT, 'accountant', 'loan_officer', 'field_officer', 'collection_officer', 'viewer'] },
-          { label: 'Weekly Day Change & Pin', path: '/loan-payment/weekly-day-change', icon: 'calendar', roles: [...MGMT, 'accountant', 'loan_officer', 'field_officer', 'collection_officer'] },
+          { label: 'Weekly Day Change & Req Admin', path: '/loan-payment/weekly-day-change', icon: 'calendar', roles: [...MGMT, 'accountant', 'loan_officer', 'field_officer', 'collection_officer'] },
         ],
       },
     ],

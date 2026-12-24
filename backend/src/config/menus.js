@@ -49,7 +49,7 @@ export const MENU_CATALOGUE = [
   { key: '/loan-approval/rejected', label: 'Rejected Loans', group: 'Loan Approval' },
   { key: '/loan-payment/pending', label: 'Pending Payment', group: 'Loan Payment' },
   { key: '/loan-payment/paid', label: 'Paid Loans & Receipts', group: 'Loan Payment' },
-  { key: '/loan-payment/weekly-day-change', label: 'Weekly Day Change & Loan Pin', group: 'Loan Payment' },
+  { key: '/loan-payment/weekly-day-change', label: 'Weekly Day Change & Req Admin', group: 'Loan Payment' },
   { key: '/emi/single', label: 'Single Loan EMI', group: 'EMI Payment' },
   { key: '/emi/group', label: 'Group Loan EMI', group: 'EMI Payment' },
   { key: '/emi/payment', label: 'EMI Payment (by Loan ID)', group: 'EMI Payment' },

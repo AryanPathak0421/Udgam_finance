@@ -646,7 +646,7 @@ export function PaidLoans() {
       <PageHeader
         title="Paid Loans & Receipts"
         description="Loans that have been paid out. Open a payment to see the deductions, change dates (Admin) or change weekly collection day."
-        actions={<Link className="btn sm" to="/loan-payment/weekly-day-change">Pin Loan / Weekly Day Change</Link>}
+        actions={<Link className="btn sm" to="/loan-payment/weekly-day-change">Req Admin / Weekly Day Change</Link>}
       />
       <div className="panel">
         <Filters f={f} set={set} branches={branches} groups={[]} showGroup={false} />
