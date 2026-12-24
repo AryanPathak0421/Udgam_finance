@@ -425,7 +425,9 @@ export function ReportPage({ name }) {
   const [revertingWo, setRevertingWo] = useState(null);
   const [mode, setMode] = useState('');
   const [loanType, setLoanType] = useState('');
-  const [weekday, setWeekday] = useState('');
+  const [weekday, setWeekday] = useState('asof');
+  const asOfDayNum = new Date(`${(date || today())}T00:00:00`).getDay();
+  const effectiveWeekday = mode === 'daily' ? '' : (weekday === 'asof' ? String(asOfDayNum) : weekday);
   const [staff, setStaff] = useState('');
   const [groupFilter, setGroupFilter] = useState('');
   const staffQ = useDebounce(staff, 350);
@@ -452,7 +454,7 @@ export function ReportPage({ name }) {
     setLoading(true);
     setError('');
     try {
-      const res = await api.reports.get(name, { branch, q, ...(cfg.sheet ? { mode, weekday } : {}), ...(cfg.typeFilter ? { type: loanType } : {}), ...(cfg.sheet || cfg.staffFilter ? { staff: staffQ } : {}), ...(cfg.range ? { from, to, status: status || undefined } : { date }) });
+      const res = await api.reports.get(name, { branch, q, ...(cfg.sheet ? { mode, weekday: effectiveWeekday } : {}), ...(cfg.typeFilter ? { type: loanType } : {}), ...(cfg.sheet || cfg.staffFilter ? { staff: staffQ } : {}), ...(cfg.range ? { from, to, status: status || undefined } : { date }) });
       if (cfg.sheet || cfg.print) res.rows.forEach((r, i) => { r.sr = i + 1; });
       setData(res);
       setPage(1);
@@ -490,9 +492,15 @@ export function ReportPage({ name }) {
           )}
           {(cfg.sheet || cfg.staffFilter) && (
             <>
-              {cfg.sheet && <select value={mode} onChange={(e) => { setMode(e.target.value); if (e.target.value === 'daily') setWeekday(''); }} aria-label="Repayment mode"><option value="">All modes</option><option value="daily">Daily</option><option value="weekly">Weekly</option><option value="monthly">Monthly</option></select>}
+              {cfg.sheet && <select value={mode} onChange={(e) => { setMode(e.target.value); if (e.target.value === 'daily') setWeekday('asof'); }} aria-label="Repayment mode"><option value="">All modes</option><option value="daily">Daily</option><option value="weekly">Weekly</option><option value="monthly">Monthly</option></select>}
               {cfg.typeFilter && <select value={loanType} onChange={(e) => setLoanType(e.target.value)} aria-label="Kind of loan"><option value="">All loans</option><option value="group">Group</option><option value="personal">Personal</option><option value="business">Business</option><option value="msme">MSME</option><option value="product">Product</option></select>}
-              {cfg.sheet && mode !== 'daily' && <select value={weekday} onChange={(e) => setWeekday(e.target.value)} aria-label="Day of the week"><option value="">All days</option>{[1, 2, 3, 4, 5, 6, 0].map((d) => <option key={d} value={d}>{dayName(d)}</option>)}</select>}
+              {cfg.sheet && mode !== 'daily' && (
+                <select value={weekday} onChange={(e) => setWeekday(e.target.value)} aria-label="Day of the week">
+                  <option value="asof">Collection day ({dayName(asOfDayNum)})</option>
+                  <option value="">All days</option>
+                  {[1, 2, 3, 4, 5, 6, 0].map((d) => <option key={d} value={d}>{dayName(d)}</option>)}
+                </select>
+              )}
               <select value={staff} onChange={(e) => setStaff(e.target.value)} aria-label="Staff" style={{ minWidth: 190 }}>
                 <option value="">All staff</option>
                 {staffList.map((s) => <option key={s.code} value={s.code}>{staffLabel(s)}</option>)}
@@ -513,7 +521,7 @@ export function ReportPage({ name }) {
           <button className="btn" onClick={async () => {
             let company = null;
             try { company = (await api.hr.letterhead()).company; } catch { /* printed without the letterhead */ }
-            const filters = [...(cfg.sheet ? [mode ? cap(mode) : 'Daily and weekly', mode !== 'daily' && weekday !== '' ? dayName(Number(weekday)) : 'All days'] : []), staff ? `Employee ${staff.toUpperCase()}` : 'All employees', branch ? 'One branch' : 'All branches'].join(' · ');
+            const filters = [...(cfg.sheet ? [mode ? cap(mode) : 'Daily and weekly', effectiveWeekday !== '' ? dayName(Number(effectiveWeekday)) : 'All days'] : []), staff ? `Employee ${staff.toUpperCase()}` : 'All employees', branch ? 'One branch' : 'All branches'].join(' · ');
             const columns = !cfg.print ? cols.map(([l, f, n]) => [l, (r) => plain(f(r)), n]) : name === 'npa' ? NPA_PRINT : name === 'msme-collection-sheet' ? SHEET_MSME : name === 'group-collection-sheet' ? SHEET_GROUP : name === 'collection-sheet' ? SHEET_ALL : SHEET;
             const shown = cfg.print ? filters : [branch ? 'One branch' : 'All branches', status ? (cfg.statusLabel?.[status] || cap(status)) : '', search ? `Search “${search}”` : ''].filter(Boolean).join(' · ');
             if (!printSheet({ title: cfg.title, company, rows, asOf: data.asOf || date, filters: shown, columns, grouped: Boolean(cfg.group), noun: cfg.print ? 'borrower' : 'row', period: !cfg.print && cfg.range ? `${dmy(from)} – ${dmy(to)}` : undefined, summaryText: cfg.print ? undefined : Object.entries(data.summary || {}).map(([k, v]) => `${SUMMARY_LABEL[k] || k} ${COUNT_KEYS.includes(k) ? v : inr(v)}`).join(' · ') })) toast.error('Allow pop-ups to print the report');
