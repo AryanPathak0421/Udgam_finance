@@ -165,7 +165,9 @@ function countExpectedPeriods(loan, from, to) {
   if (!firstDue) return startT === endT && new Date(startT).getUTCDay() !== 0 ? 1 : 0;
 
   if (mode === 'weekly' || mode === 'biweekly') {
-    const targetDow = firstDue.getUTCDay();
+    const targetDow = (loan.collectionDay >= 1 && loan.collectionDay <= 7)
+      ? (Number(loan.collectionDay) % 7)
+      : firstDue.getUTCDay();
     let hits = 0;
     for (let t = startT; t <= endT; t += 86400000) {
       if (new Date(t).getUTCDay() === targetDow) hits += 1;

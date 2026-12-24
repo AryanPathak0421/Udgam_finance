@@ -9,7 +9,7 @@ import { BankAccount } from '../models/BankAccount.js';
 import { LoanSettlement } from '../models/LoanSettlement.js';
 import { DayClose } from '../models/DayClose.js';
 import { readBankAccount } from '../services/bankAccountPick.js';
-import { assertDayOpen, defaultWorkDate } from '../services/dayOpen.js';
+import { assertDayOpen, assertDayCloseUnlocked, defaultWorkDate } from '../services/dayOpen.js';
 import { isAppRequest } from '../services/appRequest.js';
 import { queueAppEmi } from './appController.js';
 import { autoSettleLine } from '../services/autoSettle.js';
@@ -681,6 +681,67 @@ export async function cancelEmiPayment(req, res) {
   await e.save();
   await audit(req, { action: 'emi.cancel', entity: 'EmiPayment', entityId: e._id, after: { receiptNo: e.receiptNo, reason } });
   res.json({ message: 'EMI payment cancelled' });
+}
+
+/** Admin changes the received date (`paidOn`) of an EMI receipt, verifying Day Close locks and recalculating regular/advance type. */
+export async function changeEmiPaymentDate(req, res) {
+  if (!mongoose.isValidObjectId(req.params.id)) throw new HttpError(404, 'Payment not found');
+  const e = await EmiPayment.findOne({ _id: req.params.id, status: 'paid' });
+  if (!e) throw new HttpError(404, 'Payment not found');
+
+  const newPaidOn = parseDateOnly(asString(req.body?.paidOn));
+  if (!newPaidOn) throw invalid({ paidOn: 'Enter a valid payment date' });
+  const today = startOfToday();
+  if (newPaidOn > today) throw invalid({ paidOn: 'Payment date cannot be in the future' });
+
+  const oldIso = iso(e.paidOn);
+  const newIso = iso(newPaidOn);
+  const reason = asString(req.body?.reason).slice(0, 200);
+  if (oldIso === newIso) {
+    await e.populate(POPULATE);
+    return res.json({ payment: present(e), message: 'Date is already set to this date' });
+  }
+
+  await assertNotSundayOrHoliday(newPaidOn, e.branch);
+  const lp = e.loanPayment ? await LoanPayment.findById(e.loanPayment).select('paidOn emiEndDate').lean() : null;
+  if (lp?.paidOn) {
+    const disbDay = parseDateOnly(iso(lp.paidOn));
+    if (disbDay && newPaidOn < disbDay) {
+      throw invalid({ paidOn: `EMI payment date cannot be before loan disbursement (${iso(lp.paidOn)})` });
+    }
+  }
+
+  await assertDayCloseUnlocked(e.branch, e.paidOn);
+  await assertDayCloseUnlocked(e.branch, newPaidOn);
+
+  const oldPaidOn = e.paidOn;
+  const oldType = e.type;
+  e.paidOn = newPaidOn;
+  if (Array.isArray(e.items) && e.items.length) {
+    const isAdvance = e.items.some((i) => i.dueDate && parseDateOnly(iso(i.dueDate)) > newPaidOn);
+    e.type = isAdvance ? 'advance' : 'regular';
+  }
+  if (lp?.emiEndDate) {
+    const endDay = parseDateOnly(iso(lp.emiEndDate));
+    if (endDay) e.npa = newPaidOn > endDay;
+  }
+  await e.save();
+
+  // Keep auto-settlement date in sync when this receipt closed the final installment
+  await LoanSettlement.updateOne(
+    { loanPayment: e.loanPayment, memberCode: e.memberCode, kind: 'auto', status: 'active', settledOn: oldPaidOn },
+    { $set: { settledOn: newPaidOn } },
+  ).catch(() => {});
+
+  await e.populate(POPULATE);
+  await audit(req, {
+    action: 'emi.changeDate',
+    entity: 'EmiPayment',
+    entityId: e._id,
+    before: { receiptNo: e.receiptNo, paidOn: oldIso, type: oldType },
+    after: { receiptNo: e.receiptNo, paidOn: newIso, type: e.type, reason },
+  });
+  res.json({ payment: present(e), message: `Receipt ${e.receiptNo} date changed from ${oldIso} to ${newIso}` });
 }
 
 import { createPaymentLink, fetchPaymentLink, razorpayConfigured, razorpayTestMode } from '../services/razorpay.js';

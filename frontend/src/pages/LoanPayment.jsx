@@ -2,7 +2,9 @@ import { workDateOf } from '../utils/workDate.js';
 import BankAccountSelect from '../components/BankAccountSelect.jsx';
 import { MemberCodeCell, MemberNameCell } from '../components/MemberCells.jsx';
 import { useCallback, useEffect, useState } from 'react';
+import { Link } from 'react-router-dom';
 import useOffDays from '../utils/offDays.js';
+import { WeeklyDayChangeModal, DayChangeHistoryModal } from './WeeklyDayChange.jsx';
 import { api } from '../api/client.js';
 import { useAuth } from '../context/AuthContext.jsx';
 import FormField from '../components/ui/FormField.jsx';
@@ -566,6 +568,13 @@ export function PaidLoans() {
   const [cancelling, setCancelling] = useState(null);
   const [reason, setReason] = useState('');
   const [reasonError, setReasonError] = useState('');
+  const [dateEditing, setDateEditing] = useState(null);
+  const [editPaidOn, setEditPaidOn] = useState('');
+  const [editStart, setEditStart] = useState('');
+  const [editReason, setEditReason] = useState('');
+  const [dateError, setDateError] = useState('');
+  const [dayEditing, setDayEditing] = useState(null);
+  const [dayHistoryLoan, setDayHistoryLoan] = useState(null);
   const [busy, setBusy] = useState(false);
   const q = useDebounce(f.search);
 
@@ -601,9 +610,44 @@ export function PaidLoans() {
     }
   }
 
+  function openDateEdit(p) {
+    setDateEditing(p);
+    setEditPaidOn(p.paidOn || '');
+    setEditStart(p.emiStartDate || '');
+    setEditReason('');
+    setDateError('');
+  }
+
+  async function saveDateEdit() {
+    setBusy(true);
+    setDateError('');
+    try {
+      const payload = { reason: editReason.trim() };
+      if (editPaidOn && editPaidOn !== dateEditing.paidOn) payload.paidOn = editPaidOn;
+      if (editStart && editStart !== dateEditing.emiStartDate) payload.emiStartDate = editStart;
+      if (!payload.paidOn && !payload.emiStartDate) {
+        setBusy(false);
+        setDateError('Change Paid on or First installment date before saving');
+        return;
+      }
+      const res = await api.loanPayments.changeDate(dateEditing.id, payload);
+      toast.success(res.message || 'Loan dates updated');
+      setDateEditing(null);
+      load();
+    } catch (err) {
+      setDateError(err.errors?.paidOn || err.errors?.emiStartDate || err.message);
+    } finally {
+      setBusy(false);
+    }
+  }
+
   return (
     <>
-      <PageHeader title="Paid Loans & Receipts" description="Loans that have been paid out. Open a payment to see the deductions and print the receipt." />
+      <PageHeader
+        title="Paid Loans & Receipts"
+        description="Loans that have been paid out. Open a payment to see the deductions, change dates (Admin) or change weekly collection day."
+        actions={<Link className="btn sm" to="/loan-payment/weekly-day-change">Pin Loan / Weekly Day Change</Link>}
+      />
       <div className="panel">
         <Filters f={f} set={set} branches={branches} groups={[]} showGroup={false} />
         {isAdmin && (
@@ -638,6 +682,15 @@ export function PaidLoans() {
                       <td data-label="Actions" className="actions-col">
                         <div className="row-actions">
                           <button className="btn sm" onClick={() => setReceipt(p)}>Receipt</button>
+                          {p.status === 'paid' && p.mode === 'weekly' && (
+                            <button className="btn sm" onClick={() => setDayEditing({ ...p, borrowerName: p.group || p.lines?.[0]?.name || '', borrowerCode: p.group || p.lines?.[0]?.code || '' })}>
+                              Day{p.collectionDayName ? ` (${p.collectionDayName.slice(0, 3)})` : ''}
+                            </button>
+                          )}
+                          {p.dayChangeHistory?.length > 0 && (
+                            <button className="btn sm" onClick={() => setDayHistoryLoan(p)}>Day Log ({p.dayChangeHistory.length})</button>
+                          )}
+                          {isAdmin && p.status === 'paid' && <button className="btn sm" onClick={() => openDateEdit(p)}>Change Date</button>}
                           {isAdmin && p.status === 'paid' && <button className="btn sm danger-outline" onClick={() => { setCancelling(p); setReason(''); setReasonError(''); }}>Cancel</button>}
                         </div>
                       </td>
@@ -660,6 +713,28 @@ export function PaidLoans() {
           </FormField>
         </Modal>
       )}
+      {dateEditing && (
+        <Modal open title={`Change Loan Dates — ${dateEditing.loanId || dateEditing.receiptNo}`} onClose={() => setDateEditing(null)} busy={busy}
+          footer={<><button className="btn" onClick={() => setDateEditing(null)} disabled={busy}>Close</button><button className="btn primary" onClick={saveDateEdit} disabled={busy}>Save Dates</button></>}>
+          {dateError && <p className="field-error" style={{ marginTop: 0 }}>{dateError}</p>}
+          <FormField id="lp-paid-on" label="Disbursement / Paid on date" required>
+            <input id="lp-paid-on" type="date" value={editPaidOn} max={todayIso()} onChange={(e) => { setEditPaidOn(e.target.value); setDateError(''); }} />
+          </FormField>
+          <FormField id="lp-emi-start" label="First installment date (only before 1st EMI is collected)">
+            <input id="lp-emi-start" type="date" value={editStart} onChange={(e) => { setEditStart(e.target.value); setDateError(''); }} />
+          </FormField>
+          <FormField id="lp-date-reason" label="Reason / Remark">
+            <input id="lp-date-reason" value={editReason} maxLength={200} placeholder="e.g. Correcting disbursement entry date" onChange={(e) => setEditReason(e.target.value)} />
+          </FormField>
+          <p className="muted small" style={{ marginBottom: 0 }}>
+            If Day Close is locked for the old or new date, please unlock/approve it first. For Weekly day shifts on active loans with collected EMIs, use Weekly Day Change.
+          </p>
+        </Modal>
+      )}
+      {dayEditing && (
+        <WeeklyDayChangeModal loan={dayEditing} branchId={f.branch || undefined} onClose={() => setDayEditing(null)} onUpdated={() => { setDayEditing(null); load(); }} />
+      )}
+      {dayHistoryLoan && <DayChangeHistoryModal loan={dayHistoryLoan} onClose={() => setDayHistoryLoan(null)} />}
     </>
   );
 }

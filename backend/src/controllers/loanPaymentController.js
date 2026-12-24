@@ -1,16 +1,20 @@
 import { DayClose } from '../models/DayClose.js';
-import { assertDayOpen, defaultWorkDate, branchWorkingDate } from '../services/dayOpen.js';
+import { assertDayOpen, assertDayCloseUnlocked, defaultWorkDate, branchWorkingDate } from '../services/dayOpen.js';
 import { offDaysFor, dailyNext } from '../services/holidays.js';
 import { readBankAccount } from '../services/bankAccountPick.js';
 import mongoose from 'mongoose';
 import { LoanPayment, PAYMENT_MODES } from '../models/LoanPayment.js';
+import { PinnedLoan, DayChangeRequest } from '../models/WeeklyDayChange.js';
 import { LoanRequisition } from '../models/LoanRequisition.js';
+import { LoanSettlement } from '../models/LoanSettlement.js';
 import { StockProduct } from '../models/StockProduct.js';
+import { Branch } from '../models/Branch.js';
 import { generateCode } from '../services/codeSequence.js';
 import { MODES, calculateLoan } from '../services/loanCalculator.js';
 import { LoanScheme } from '../models/LoanScheme.js';
 import { Group } from '../models/Group.js';
 import { EmiPayment } from '../models/EmiPayment.js';
+import { receivedMap } from './emiController.js';
 import { User } from '../models/User.js';
 import { Employee } from '../models/Hr.js';
 import { asString, escapeRegex, parseDateOnly, parsePaging, HttpError, startOfToday } from '../utils/http.js';
@@ -180,39 +184,75 @@ export async function preparePayment(req, res) {
   });
 }
 
-const present = (p) => ({
-  id: p._id,
-  receiptNo: p.receiptNo,
-  loanId: p.loanId || '',
-  requisitionId: p.requisition?._id || p.requisition,
-  formId: p.formId,
-  kind: p.kind,
-  branch: p.branch?._id ? { id: p.branch._id, code: p.branch.code, name: p.branch.name } : null,
-  group: p.group?.code ? `${p.group.code} — ${p.group.name}` : '',
-  paidOn: iso(p.paidOn),
-  emiStartDate: iso(p.emiStartDate),
-  emiEndDate: iso(p.emiEndDate),
-  installments: p.installments,
-  modeLabel: p.modeLabel,
-  schemeName: p.schemeName,
-  rate: (p.annualRateBp || 0) / 100,
-  emi: money(p.installmentPaise),
-  payMode: p.payMode,
-  reference: p.reference || '',
-  status: p.status,
-  cancelReason: p.cancelReason || '',
-  totalAmount: money(p.totalAmountPaise),
-  totalCash: money(p.totalCashPaise),
-  employeeCode: p.employeeCode || '',
-  employeeName: p.employeeName || '',
-  createdByCode: p.createdByCode || '',
-  createdAt: p.createdAt,
-  lines: p.lines.map((l) => ({
-    loanId: p.loanId || '', formId: p.formId, rate: (p.annualRateBp || 0) / 100, schemeName: p.schemeName, installments: p.installments, modeLabel: p.modeLabel, emi: money(p.installmentPaise + (l.extraEmiPaise || 0)), emiStartDate: iso(p.emiStartDate), emiEndDate: iso(p.emiEndDate), receiptNo: p.receiptNo,
-    code: l.code, name: l.name, amount: money(l.amountPaise), processingFee: money(l.processingFeePaise), insuranceFee: money(l.insuranceFeePaise), security: money(l.securityPaise),
-    product: money(l.productPaise), products: (l.products || []).map((x) => ({ name: x.name, quantity: x.quantity, unitPrice: money(x.unitPricePaise) })), cash: money(l.cashPaise),
-  })),
-});
+const WEEKDAY_NAMES = ['', 'Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday', 'Sunday'];
+const OTHER_BRANCH_DAY_CHANGE_LIMIT = 3;
+const isWeeklyLoanDoc = (p) => String(p?.mode || p?.modeLabel || '').toLowerCase() === 'weekly';
+const loanIsoWeekday = (p) => {
+  if (p?.collectionDay >= 1 && p?.collectionDay <= 7) return p.collectionDay;
+  const d = p?.schedule?.[0]?.dueDate || p?.emiStartDate;
+  return d ? isoWeekday(new Date(d)) : 1;
+};
+
+const present = (p) => {
+  const wDay = isWeeklyLoanDoc(p) ? loanIsoWeekday(p) : null;
+  return {
+    id: p._id,
+    receiptNo: p.receiptNo,
+    loanId: p.loanId || '',
+    requisitionId: p.requisition?._id || p.requisition,
+    formId: p.formId,
+    kind: p.kind,
+    loanType: p.loanType || p.kind || '',
+    mode: p.mode || '',
+    branch: p.branch?._id ? { id: p.branch._id, code: p.branch.code, name: p.branch.name } : null,
+    group: p.group?.code ? `${p.group.code} — ${p.group.name}` : '',
+    paidOn: iso(p.paidOn),
+    emiStartDate: iso(p.emiStartDate),
+    emiEndDate: iso(p.emiEndDate),
+    installments: p.installments,
+    modeLabel: p.modeLabel,
+    collectionDay: wDay,
+    collectionDayName: wDay ? WEEKDAY_NAMES[wDay] : '',
+    otherBranchDayChangeCount: p.otherBranchDayChangeCount || 0,
+    dayChangeHistory: (p.dayChangeHistory || []).slice().reverse().map((h) => ({
+      oldDay: h.oldDay,
+      newDay: h.newDay,
+      oldDayName: h.oldDayName || WEEKDAY_NAMES[h.oldDay] || '',
+      newDayName: h.newDayName || WEEKDAY_NAMES[h.newDay] || '',
+      effectiveFromInstallment: h.effectiveFromInstallment,
+      oldEmiStartDate: iso(h.oldEmiStartDate),
+      oldEmiEndDate: iso(h.oldEmiEndDate),
+      newEmiEndDate: iso(h.newEmiEndDate),
+      oldSchedule: (h.oldSchedule || []).map((s) => ({ no: s.no, dueDate: iso(s.dueDate) })),
+      changedByName: h.changedByName || '',
+      changedByCode: h.changedByCode || '',
+      actorBranchName: h.actorBranchName || '',
+      isOtherBranch: Boolean(h.isOtherBranch),
+      viaAdminApproval: Boolean(h.viaAdminApproval),
+      approvedByName: h.approvedByName || '',
+      reason: h.reason || '',
+      changedAt: h.changedAt,
+    })),
+    schemeName: p.schemeName,
+    rate: (p.annualRateBp || 0) / 100,
+    emi: money(p.installmentPaise),
+    payMode: p.payMode,
+    reference: p.reference || '',
+    status: p.status,
+    cancelReason: p.cancelReason || '',
+    totalAmount: money(p.totalAmountPaise),
+    totalCash: money(p.totalCashPaise),
+    employeeCode: p.employeeCode || '',
+    employeeName: p.employeeName || '',
+    createdByCode: p.createdByCode || '',
+    createdAt: p.createdAt,
+    lines: p.lines.map((l) => ({
+      loanId: p.loanId || '', formId: p.formId, rate: (p.annualRateBp || 0) / 100, schemeName: p.schemeName, installments: p.installments, modeLabel: p.modeLabel, emi: money(p.installmentPaise + (l.extraEmiPaise || 0)), emiStartDate: iso(p.emiStartDate), emiEndDate: iso(p.emiEndDate), receiptNo: p.receiptNo,
+      code: l.code, name: l.name, amount: money(l.amountPaise), processingFee: money(l.processingFeePaise), insuranceFee: money(l.insuranceFeePaise), security: money(l.securityPaise),
+      product: money(l.productPaise), products: (l.products || []).map((x) => ({ name: x.name, quantity: x.quantity, unitPrice: money(x.unitPricePaise) })), cash: money(l.cashPaise),
+    })),
+  };
+};
 
 /** Pays an approved loan: the deductions are taken off, products added at payment time come out of the branch stock. */
 async function pay(req, r, b) {
@@ -460,4 +500,561 @@ export async function cancelPayment(req, res) {
   }
   await audit(req, { action: 'loanPayment.cancel', entity: 'LoanPayment', entityId: p._id, after: { receiptNo: p.receiptNo, reason } });
   res.json({ message: 'Payment cancelled' });
+}
+
+/**
+ * Resolves the active actor context (Admin, Same Branch, or Other Branch) and branch metadata
+ * for audit trails and the 3-change Other Branch cap.
+ */
+async function resolveWeeklyActor(req, loan, requestedBranchId) {
+  const isAdminUser = isAdmin(req.user);
+  const loanBranchId = String(loan.branch?._id || loan.branch);
+  const userBranches = (req.user.branches || []).map(String);
+  const isSameBranch = !isAdminUser && userBranches.includes(loanBranchId);
+  const isOtherBranch = !isAdminUser && !isSameBranch;
+
+  let actorBranchId = null;
+  if (mongoose.isValidObjectId(String(requestedBranchId || '')) && (isAdminUser || userBranches.includes(String(requestedBranchId)))) {
+    actorBranchId = new mongoose.Types.ObjectId(String(requestedBranchId));
+  } else if (userBranches.length) {
+    actorBranchId = new mongoose.Types.ObjectId(userBranches[0]);
+  } else {
+    actorBranchId = loan.branch?._id || loan.branch;
+  }
+
+  const branchDoc = actorBranchId ? await Branch.findById(actorBranchId).select('code name').lean() : null;
+  return {
+    isAdminUser,
+    isSameBranch,
+    isOtherBranch,
+    userId: req.user._id,
+    actorName: req.user.name || req.user.username || req.user.employeeCode || 'Staff',
+    actorCode: req.user.employeeCode || '',
+    actorBranchId,
+    actorBranchName: branchDoc ? `${branchDoc.code} — ${branchDoc.name}` : '',
+  };
+}
+
+/** Finds the first schedule index that is not yet fully paid across all borrower lines of `loan`. */
+async function firstUnpaidScheduleIndex(loan) {
+  const pays = await EmiPayment.find({ loanPayment: loan._id, status: 'paid' }).select('memberCode items amountPaise paidOn receiptNo type').lean();
+  const paidByMember = new Map();
+  for (const line of loan.lines || []) {
+    const mine = pays.filter((e) => String(e.memberCode || '').toUpperCase() === String(line.code || '').toUpperCase());
+    paidByMember.set(String(line.code || '').toUpperCase(), receivedMap(mine, loan, line));
+  }
+  const sched = loan.schedule || [];
+  for (let i = 0; i < sched.length; i += 1) {
+    const s = sched[i];
+    const allPaid = (loan.lines || []).length > 0 && (loan.lines || []).every((line) => {
+      const cap = (s.installmentPaise || 0) + (line.extraEmiPaise || 0);
+      const got = paidByMember.get(String(line.code || '').toUpperCase())?.get(s.no)?.paid || 0;
+      return got >= cap;
+    });
+    if (!allPaid) return i;
+  }
+  return -1;
+}
+
+/**
+ * Shared Weekly Collection Day shifter: preserves historical schedules & paid installments,
+ * moves remaining unpaid installments from old weekday to `newDay` without altering EMI/interest/total,
+ * and records complete change history.
+ */
+async function applyWeeklyDayShift(req, loan, newDayNum, actor, { reason = '', viaAdminApproval = false, approvedBy = null } = {}) {
+  if (!isWeeklyLoanDoc(loan)) {
+    throw new HttpError(422, 'Weekly collection day change is only available for Weekly collection loans');
+  }
+  if (loan.status !== 'paid') throw new HttpError(409, 'Only active paid loans can change collection day');
+  if (await LoanSettlement.exists({ loanPayment: loan._id, status: 'active' })) {
+    throw new HttpError(409, 'This loan is already settled/closed');
+  }
+  if (!Number.isInteger(newDayNum) || newDayNum < 1 || newDayNum > 6) {
+    throw invalid({ newDay: 'Choose a valid collection day (Monday to Saturday)' });
+  }
+
+  const oldDayNum = loanIsoWeekday(loan);
+  if (newDayNum === oldDayNum) {
+    throw invalid({ newDay: 'Select a collection day different from the current day' });
+  }
+
+  const firstUnpaidIdx = await firstUnpaidScheduleIndex(loan);
+  if (firstUnpaidIdx < 0 || !loan.schedule?.length) {
+    throw new HttpError(409, 'All installments of this loan are already paid');
+  }
+
+  const oldSchedule = loan.schedule.map((s) => ({ no: s.no, dueDate: s.dueDate }));
+  const oldEmiStartDate = loan.emiStartDate;
+  const oldEmiEndDate = loan.emiEndDate;
+
+  const baseDate = new Date(loan.schedule[firstUnpaidIdx].dueDate);
+  let offsetDays = (newDayNum - isoWeekday(baseDate) + 7) % 7;
+  if (offsetDays === 0) offsetDays = 7;
+
+  const updatedInstallmentDates = new Map();
+  for (let i = firstUnpaidIdx; i < loan.schedule.length; i += 1) {
+    let shifted = addDaysTo(new Date(loan.schedule[i].dueDate), offsetDays);
+    if (isSunday(shifted)) shifted = addDaysTo(shifted, 1);
+    loan.schedule[i].dueDate = shifted;
+    updatedInstallmentDates.set(loan.schedule[i].no, shifted);
+  }
+
+  loan.collectionDay = newDayNum;
+  loan.emiStartDate = loan.schedule[0]?.dueDate || loan.emiStartDate;
+  loan.emiEndDate = loan.schedule[loan.schedule.length - 1]?.dueDate || loan.emiEndDate;
+  if (actor.isOtherBranch && !viaAdminApproval) {
+    loan.otherBranchDayChangeCount = (loan.otherBranchDayChangeCount || 0) + 1;
+  }
+
+  loan.dayChangeHistory = loan.dayChangeHistory || [];
+  loan.dayChangeHistory.push({
+    oldDay: oldDayNum,
+    newDay: newDayNum,
+    oldDayName: WEEKDAY_NAMES[oldDayNum],
+    newDayName: WEEKDAY_NAMES[newDayNum],
+    effectiveFromInstallment: loan.schedule[firstUnpaidIdx].no,
+    oldSchedule,
+    oldEmiStartDate,
+    oldEmiEndDate,
+    newEmiEndDate: loan.emiEndDate,
+    changedBy: actor.userId,
+    changedByName: actor.actorName,
+    changedByCode: actor.actorCode,
+    actorBranch: actor.actorBranchId,
+    actorBranchName: actor.actorBranchName,
+    isOtherBranch: actor.isOtherBranch,
+    viaAdminApproval,
+    approvedBy: approvedBy?._id || undefined,
+    approvedByName: approvedBy ? (approvedBy.name || approvedBy.username || approvedBy.employeeCode || 'Admin') : '',
+    reason: asString(reason).slice(0, 200),
+    changedAt: new Date(),
+  });
+
+  loan.markModified('schedule');
+  loan.markModified('dayChangeHistory');
+  await loan.save();
+
+  // Keep partially paid items on the shifted installments in sync with the new dueDate
+  if (updatedInstallmentDates.size) {
+    const partialPays = await EmiPayment.find({ loanPayment: loan._id, status: 'paid', installments: { $in: [...updatedInstallmentDates.keys()] } });
+    for (const ep of partialPays) {
+      let dirty = false;
+      for (const it of ep.items || []) {
+        const nd = updatedInstallmentDates.get(it.no);
+        if (nd) { it.dueDate = nd; dirty = true; }
+      }
+      if (dirty) await ep.save();
+    }
+  }
+
+  await audit(req, {
+    action: 'loanPayment.weeklyDayChange',
+    entity: 'LoanPayment',
+    entityId: loan._id,
+    before: { loanId: loan.loanId, collectionDay: WEEKDAY_NAMES[oldDayNum], emiEndDate: iso(oldEmiEndDate) },
+    after: { loanId: loan.loanId, collectionDay: WEEKDAY_NAMES[newDayNum], emiEndDate: iso(loan.emiEndDate), isOtherBranch: actor.isOtherBranch, viaAdminApproval, reason },
+  });
+  return loan;
+}
+
+/** Admin edits disbursement date (`paidOn`) and/or first installment date (`emiStartDate`) of a Paid Loan. */
+export async function changeLoanPaymentDate(req, res) {
+  if (!mongoose.isValidObjectId(req.params.id)) throw new HttpError(404, 'Payment not found');
+  const p = await LoanPayment.findOne({ _id: req.params.id, status: 'paid' }).populate('requisition', 'loanDate mode term scheme annualRateBp calculationType emiType amountPaise employeeCode');
+  if (!p) throw new HttpError(404, 'Payment not found');
+
+  const today = startOfToday();
+  const reason = asString(req.body?.reason).slice(0, 200);
+  const wantPaidOn = asString(req.body?.paidOn);
+  const wantStart = asString(req.body?.emiStartDate);
+  if (!wantPaidOn && !wantStart) throw invalid({ paidOn: 'Provide a new payment date or first installment date' });
+
+  const oldPaidOn = p.paidOn;
+  let newPaidOn = oldPaidOn;
+  let paidOnChanged = false;
+  if (wantPaidOn) {
+    const parsed = parseDateOnly(wantPaidOn);
+    if (!parsed) throw invalid({ paidOn: 'Enter a valid payment date' });
+    if (parsed > today) throw invalid({ paidOn: 'Payment date cannot be in the future' });
+    if (p.requisition?.loanDate) {
+      const loanDay = parseDateOnly(iso(p.requisition.loanDate));
+      if (loanDay && parsed < loanDay) throw invalid({ paidOn: `Payment date cannot be before requisition date (${iso(loanDay)})` });
+    }
+    if (iso(parsed) !== iso(oldPaidOn)) {
+      const earliestEmi = await EmiPayment.findOne({ loanPayment: p._id, status: 'paid' }).sort({ paidOn: 1 }).select('paidOn').lean();
+      if (earliestEmi?.paidOn) {
+        const firstPayDay = parseDateOnly(iso(earliestEmi.paidOn));
+        if (firstPayDay && parsed > firstPayDay) {
+          throw invalid({ paidOn: `Disbursement date cannot be after existing EMI payment (${iso(firstPayDay)})` });
+        }
+      }
+      await assertDayCloseUnlocked(p.branch, oldPaidOn);
+      await assertDayCloseUnlocked(p.branch, parsed);
+      newPaidOn = parsed;
+      paidOnChanged = true;
+    }
+  }
+
+  let scheduleChanged = false;
+  if (wantStart && iso(parseDateOnly(wantStart)) !== iso(p.emiStartDate)) {
+    const newStart = parseDateOnly(wantStart);
+    if (!newStart) throw invalid({ emiStartDate: 'Enter a valid first installment date' });
+    if (isSunday(newStart)) throw invalid({ emiStartDate: 'First installment cannot fall on a Sunday' });
+    if (newStart < parseDateOnly(iso(newPaidOn))) {
+      throw invalid({ emiStartDate: 'First installment date cannot be before loan payment date' });
+    }
+    if (await LoanSettlement.exists({ loanPayment: p._id, status: 'active' })) {
+      throw new HttpError(409, 'Settled loans cannot change installment schedule');
+    }
+    if (await EmiPayment.exists({ loanPayment: p._id, status: 'paid' })) {
+      throw new HttpError(409, 'EMIs have already been collected on this loan. Use Weekly Day Change to shift remaining unpaid installments.');
+    }
+
+    const oldSchedule = (p.schedule || []).map((s) => ({ no: s.no, dueDate: s.dueDate }));
+    const oldStart = p.emiStartDate;
+    const oldEnd = p.emiEndDate;
+    const oldDayNum = loanIsoWeekday(p);
+    const modeKey = String(p.mode || 'daily').toLowerCase();
+    const off = modeKey === 'daily' ? await offDaysFor(p.branch) : null;
+    const dueMode = modeKey === 'daily' && off ? { ...MODES.daily, next: dailyNext(off) } : (MODES[modeKey] || MODES.daily);
+
+    for (let i = 0; i < (p.schedule || []).length; i += 1) {
+      let due = dueMode.next(newStart, p.schedule[i].no - 1);
+      if (isSunday(due)) due = addDaysTo(due, 1);
+      p.schedule[i].dueDate = due;
+    }
+    p.emiStartDate = p.schedule[0]?.dueDate || newStart;
+    p.emiEndDate = p.schedule[p.schedule.length - 1]?.dueDate || newStart;
+    const newDayNum = isoWeekday(p.emiStartDate);
+    if (isWeeklyLoanDoc(p)) p.collectionDay = newDayNum;
+
+    p.dayChangeHistory = p.dayChangeHistory || [];
+    p.dayChangeHistory.push({
+      oldDay: oldDayNum,
+      newDay: newDayNum,
+      oldDayName: WEEKDAY_NAMES[oldDayNum],
+      newDayName: WEEKDAY_NAMES[newDayNum],
+      effectiveFromInstallment: 1,
+      oldSchedule,
+      oldEmiStartDate: oldStart,
+      oldEmiEndDate: oldEnd,
+      newEmiEndDate: p.emiEndDate,
+      changedBy: req.user._id,
+      changedByName: req.user.name || req.user.username || 'Admin',
+      changedByCode: req.user.employeeCode || '',
+      actorBranch: p.branch,
+      actorBranchName: '',
+      isOtherBranch: false,
+      viaAdminApproval: false,
+      reason: reason || 'Payment/schedule date updated by Admin',
+      changedAt: new Date(),
+    });
+    p.markModified('schedule');
+    p.markModified('dayChangeHistory');
+    scheduleChanged = true;
+  }
+
+  if (paidOnChanged) p.paidOn = newPaidOn;
+  if (paidOnChanged || scheduleChanged) {
+    await p.save();
+    if (paidOnChanged && p.group?.code && (p.kind === 'group' || p.loanType === 'group')) {
+      syncGroupByCode(p.group.code).catch((err) => console.warn('[GL Commission sync] error:', err.message));
+    }
+    await audit(req, {
+      action: 'loanPayment.changeDate',
+      entity: 'LoanPayment',
+      entityId: p._id,
+      before: { loanId: p.loanId, paidOn: iso(oldPaidOn) },
+      after: { loanId: p.loanId, paidOn: iso(p.paidOn), emiStartDate: iso(p.emiStartDate), reason },
+    });
+  }
+
+  await p.populate(POPULATE);
+  res.json({ payment: present(p), message: 'Loan dates updated' });
+}
+
+function presentWeeklyRow(p, actor, pendingReq = null, pinDoc = null) {
+  const base = present(p);
+  const used = p.otherBranchDayChangeCount || 0;
+  const remaining = Math.max(0, OTHER_BRANCH_DAY_CHANGE_LIMIT - used);
+  const canDirect = actor.isAdminUser || actor.isSameBranch || remaining > 0;
+  return {
+    ...base,
+    borrowerCode: p.group?.code ? p.group.code : (p.lines?.[0]?.code || ''),
+    borrowerName: p.group?.code ? p.group.name : (p.lines?.[0]?.name || ''),
+    remainingOtherBranchChanges: remaining,
+    otherBranchLimit: OTHER_BRANCH_DAY_CHANGE_LIMIT,
+    isOtherBranch: actor.isOtherBranch,
+    isSameBranch: actor.isSameBranch,
+    isAdminUser: actor.isAdminUser,
+    canDirectChange: canDirect,
+    limitReached: actor.isOtherBranch && remaining <= 0,
+    pinned: Boolean(pinDoc),
+    pinnedAt: pinDoc?.updatedAt || pinDoc?.createdAt || null,
+    pinnedByName: pinDoc?.pinnedByName || '',
+    pendingRequest: pendingReq ? {
+      id: pendingReq._id,
+      oldDay: pendingReq.oldDay,
+      newDay: pendingReq.newDay,
+      oldDayName: pendingReq.oldDayName,
+      newDayName: pendingReq.newDayName,
+      reason: pendingReq.reason || '',
+      requestedByName: pendingReq.requestedByName || '',
+      requestedByBranchName: pendingReq.requestedByBranchName || '',
+      createdAt: pendingReq.createdAt,
+    } : null,
+    schedule: (p.schedule || []).map((s) => ({ no: s.no, dueDate: iso(s.dueDate), emi: money((s.installmentPaise || 0) + (p.lines?.[0]?.extraEmiPaise || 0)) })),
+  };
+}
+
+/** Searches any Weekly Loan across branches so employees can pin a specific Loan ID to their branch panel. */
+export async function searchWeeklyLoanForPin(req, res) {
+  const q = asString(req.query.q);
+  if (q.length < 2) return res.json({ items: [] });
+  const rx = new RegExp(escapeRegex(q), 'i');
+  const loans = await LoanPayment.find({
+    status: 'paid',
+    mode: 'weekly',
+    $or: [{ loanId: rx }, { formId: rx }, { receiptNo: rx }],
+  }).populate(POPULATE).sort({ _id: -1 }).limit(20);
+
+  const branchId = (isAdmin(req.user) && mongoose.isValidObjectId(String(req.query.branch || '')))
+    ? req.query.branch
+    : (req.user.branches?.[0] || null);
+  const loanIds = loans.map((l) => l._id);
+  const [pins, pendingReqs] = await Promise.all([
+    branchId && loanIds.length ? PinnedLoan.find({ branch: branchId, loanPayment: { $in: loanIds }, isActive: true }).lean() : [],
+    loanIds.length ? DayChangeRequest.find({ loanPayment: { $in: loanIds }, status: 'pending' }).lean() : [],
+  ]);
+  const pinMap = new Map(pins.map((x) => [String(x.loanPayment), x]));
+  const reqMap = new Map(pendingReqs.map((x) => [String(x.loanPayment), x]));
+
+  const items = [];
+  for (const p of loans) {
+    // eslint-disable-next-line no-await-in-loop
+    const actor = await resolveWeeklyActor(req, p, branchId);
+    items.push(presentWeeklyRow(p, actor, reqMap.get(String(p._id)), pinMap.get(String(p._id))));
+  }
+  res.json({ items });
+}
+
+/** Lists weekly loans pinned to the branch panel (admins see their selected branch or all pins). */
+export async function listPinnedLoans(req, res) {
+  const filter = { isActive: true };
+  if (isAdmin(req.user)) {
+    if (mongoose.isValidObjectId(String(req.query.branch || ''))) filter.branch = req.query.branch;
+  } else {
+    filter.branch = { $in: req.user.branches || [] };
+  }
+  const pins = await PinnedLoan.find(filter).sort({ updatedAt: -1 }).limit(100).lean();
+  if (!pins.length) return res.json({ items: [] });
+
+  const loanIds = pins.map((x) => x.loanPayment);
+  const [loans, pendingReqs] = await Promise.all([
+    LoanPayment.find({ _id: { $in: loanIds }, status: 'paid' }).populate(POPULATE),
+    DayChangeRequest.find({ loanPayment: { $in: loanIds }, status: 'pending' }).lean(),
+  ]);
+  const loanMap = new Map(loans.map((l) => [String(l._id), l]));
+  const reqMap = new Map(pendingReqs.map((r) => [String(r.loanPayment), r]));
+
+  const items = [];
+  for (const pin of pins) {
+    const p = loanMap.get(String(pin.loanPayment));
+    if (!p) continue;
+    // eslint-disable-next-line no-await-in-loop
+    const actor = await resolveWeeklyActor(req, p, pin.branch);
+    items.push(presentWeeklyRow(p, actor, reqMap.get(String(p._id)), pin));
+  }
+  res.json({ items });
+}
+
+export async function pinLoan(req, res) {
+  const loanPaymentId = req.body?.loanPaymentId;
+  if (!mongoose.isValidObjectId(String(loanPaymentId || ''))) throw new HttpError(404, 'Loan not found');
+  const p = await LoanPayment.findOne({ _id: loanPaymentId, status: 'paid' });
+  if (!p) throw new HttpError(404, 'Loan not found');
+  if (!isWeeklyLoanDoc(p)) throw new HttpError(422, 'Only Weekly collection loans can be pinned here');
+
+  const branchId = (isAdmin(req.user) && mongoose.isValidObjectId(String(req.body?.branch || '')))
+    ? req.body.branch
+    : (req.user.branches?.[0] || p.branch);
+  const pin = await PinnedLoan.findOneAndUpdate(
+    { branch: branchId, loanPayment: p._id },
+    {
+      $set: {
+        loanId: p.loanId || p.formId,
+        pinnedBy: req.user._id,
+        pinnedByName: req.user.name || req.user.username || req.user.employeeCode || 'Staff',
+        pinnedByCode: req.user.employeeCode || '',
+        note: asString(req.body?.note).slice(0, 200),
+        isActive: true,
+      },
+    },
+    { upsert: true, new: true },
+  );
+  await audit(req, { action: 'loanPayment.pin', entity: 'PinnedLoan', entityId: pin._id, after: { loanId: pin.loanId, branch: String(branchId) } });
+  res.status(201).json({ pin });
+}
+
+export async function unpinLoan(req, res) {
+  if (!mongoose.isValidObjectId(req.params.id)) throw new HttpError(404, 'Loan not found');
+  const filter = { loanPayment: req.params.id, isActive: true };
+  if (!isAdmin(req.user)) filter.branch = { $in: req.user.branches || [] };
+  else if (mongoose.isValidObjectId(String(req.query.branch || ''))) filter.branch = req.query.branch;
+  await PinnedLoan.updateMany(filter, { $set: { isActive: false } });
+  res.json({ message: 'Loan unpinned' });
+}
+
+/** Direct Weekly Collection Day Change (Admin: unlimited, Same Branch: allowed, Other Branch: max 3 times). */
+export async function changeWeeklyCollectionDay(req, res) {
+  if (!mongoose.isValidObjectId(req.params.id)) throw new HttpError(404, 'Loan not found');
+  const p = await LoanPayment.findOne({ _id: req.params.id, status: 'paid' }).populate(POPULATE);
+  if (!p) throw new HttpError(404, 'Loan not found');
+
+  const actor = await resolveWeeklyActor(req, p, req.body?.branch);
+  if (actor.isOtherBranch && (p.otherBranchDayChangeCount || 0) >= OTHER_BRANCH_DAY_CHANGE_LIMIT) {
+    throw new HttpError(403, 'Maximum 3 Day Change Limit Reached. Please Contact Admin.', {
+      limit: 'Maximum 3 Day Change Limit Reached. Please Contact Admin.',
+    });
+  }
+
+  const newDay = Number(req.body?.newDay);
+  await applyWeeklyDayShift(req, p, newDay, actor, { reason: req.body?.reason });
+  const refreshed = await LoanPayment.findById(p._id).populate(POPULATE);
+  res.json({
+    loan: presentWeeklyRow(refreshed, actor),
+    message: `Collection day updated to ${WEEKDAY_NAMES[newDay]}`,
+  });
+}
+
+/** Other Branch 4th+ attempt: submits a request selecting the new day for Admin approval. */
+export async function requestWeeklyDayChange(req, res) {
+  if (!mongoose.isValidObjectId(req.params.id)) throw new HttpError(404, 'Loan not found');
+  const p = await LoanPayment.findOne({ _id: req.params.id, status: 'paid' });
+  if (!p) throw new HttpError(404, 'Loan not found');
+  if (!isWeeklyLoanDoc(p)) throw new HttpError(422, 'Only Weekly collection loans support collection day change');
+  if (await LoanSettlement.exists({ loanPayment: p._id, status: 'active' })) {
+    throw new HttpError(409, 'This loan is already settled/closed');
+  }
+
+  const newDay = Number(req.body?.newDay);
+  if (!Number.isInteger(newDay) || newDay < 1 || newDay > 6) {
+    throw invalid({ newDay: 'Choose a valid collection day (Monday to Saturday)' });
+  }
+  const oldDay = loanIsoWeekday(p);
+  if (newDay === oldDay) throw invalid({ newDay: 'Select a day different from current collection day' });
+
+  const existing = await DayChangeRequest.findOne({ loanPayment: p._id, status: 'pending' });
+  if (existing) throw new HttpError(409, 'A day change approval request is already pending for this loan');
+
+  const actor = await resolveWeeklyActor(req, p, req.body?.branch);
+  const reqDoc = await DayChangeRequest.create({
+    loanPayment: p._id,
+    loanId: p.loanId || p.formId,
+    loanBranch: p.branch,
+    requestedByBranch: actor.actorBranchId,
+    requestedByBranchName: actor.actorBranchName,
+    requestedBy: req.user._id,
+    requestedByName: actor.actorName,
+    requestedByCode: actor.actorCode,
+    oldDay,
+    newDay,
+    oldDayName: WEEKDAY_NAMES[oldDay],
+    newDayName: WEEKDAY_NAMES[newDay],
+    reason: asString(req.body?.reason).slice(0, 200),
+  });
+
+  notifyApprovers({
+    branch: p.branch,
+    title: 'Weekly Day Change approval needed',
+    message: `${actor.actorName} (${actor.actorBranchName || 'Other branch'}) requested changing Loan ${reqDoc.loanId} from ${reqDoc.oldDayName} to ${reqDoc.newDayName} after reaching the 3-change limit.`,
+    extraUsers: [req.user._id],
+  });
+  await audit(req, { action: 'loanPayment.dayChangeRequest', entity: 'DayChangeRequest', entityId: reqDoc._id, after: { loanId: reqDoc.loanId, oldDay: reqDoc.oldDayName, newDay: reqDoc.newDayName } });
+  res.status(201).json({ request: reqDoc, message: 'Day change request sent to Admin for approval' });
+}
+
+export async function listDayChangeRequests(req, res) {
+  const filter = {};
+  if (['pending', 'approved', 'rejected'].includes(asString(req.query.status))) {
+    filter.status = asString(req.query.status);
+  }
+  if (!isAdmin(req.user)) {
+    const own = req.user.branches || [];
+    filter.$or = [{ requestedByBranch: { $in: own } }, { loanBranch: { $in: own } }, { requestedBy: req.user._id }];
+  }
+  const items = await DayChangeRequest.find(filter)
+    .populate('loanBranch', 'code name')
+    .sort({ createdAt: -1 })
+    .limit(100)
+    .lean();
+  res.json({
+    items: items.map((x) => ({
+      id: x._id,
+      loanPaymentId: x.loanPayment,
+      loanId: x.loanId,
+      loanBranch: x.loanBranch ? `${x.loanBranch.code} — ${x.loanBranch.name}` : '',
+      requestedByBranchName: x.requestedByBranchName || '',
+      requestedByName: x.requestedByName || '',
+      requestedByCode: x.requestedByCode || '',
+      oldDay: x.oldDay,
+      newDay: x.newDay,
+      oldDayName: x.oldDayName,
+      newDayName: x.newDayName,
+      reason: x.reason || '',
+      status: x.status,
+      decidedByName: x.decidedByName || '',
+      decidedAt: x.decidedAt,
+      rejectReason: x.rejectReason || '',
+      createdAt: x.createdAt,
+    })),
+  });
+}
+
+export async function decideDayChangeRequest(req, res) {
+  if (!mongoose.isValidObjectId(req.params.requestId)) throw new HttpError(404, 'Request not found');
+  const reqDoc = await DayChangeRequest.findById(req.params.requestId);
+  if (!reqDoc) throw new HttpError(404, 'Request not found');
+  if (reqDoc.status !== 'pending') throw new HttpError(409, `This request is already ${reqDoc.status}`);
+
+  const decision = asString(req.body?.decision).toLowerCase();
+  if (!['approve', 'reject'].includes(decision)) throw invalid({ decision: 'Choose approve or reject' });
+
+  if (decision === 'reject') {
+    const reason = asString(req.body?.reason).slice(0, 200);
+    if (reason.length < 2) throw invalid({ reason: 'Enter a reason for rejection' });
+    reqDoc.status = 'rejected';
+    reqDoc.rejectReason = reason;
+    reqDoc.decidedBy = req.user._id;
+    reqDoc.decidedByName = req.user.name || req.user.username || 'Admin';
+    reqDoc.decidedAt = new Date();
+    await reqDoc.save();
+    await audit(req, { action: 'loanPayment.dayChangeReject', entity: 'DayChangeRequest', entityId: reqDoc._id, after: { loanId: reqDoc.loanId, reason } });
+    return res.json({ message: 'Day change request rejected' });
+  }
+
+  const p = await LoanPayment.findOne({ _id: reqDoc.loanPayment, status: 'paid' });
+  if (!p) throw new HttpError(404, 'Loan not found');
+  const origActor = {
+    isAdminUser: false,
+    isSameBranch: false,
+    isOtherBranch: true,
+    userId: reqDoc.requestedBy,
+    actorName: reqDoc.requestedByName || 'Staff',
+    actorCode: reqDoc.requestedByCode || '',
+    actorBranchId: reqDoc.requestedByBranch,
+    actorBranchName: reqDoc.requestedByBranchName || '',
+  };
+  await applyWeeklyDayShift(req, p, reqDoc.newDay, origActor, {
+    reason: reqDoc.reason || 'Approved by Admin after 3-change limit',
+    viaAdminApproval: true,
+    approvedBy: req.user,
+  });
+
+  reqDoc.status = 'approved';
+  reqDoc.decidedBy = req.user._id;
+  reqDoc.decidedByName = req.user.name || req.user.username || 'Admin';
+  reqDoc.decidedAt = new Date();
+  await reqDoc.save();
+  res.json({ message: `Approved: ${reqDoc.loanId} collection day changed from ${reqDoc.oldDayName} to ${reqDoc.newDayName}` });
 }

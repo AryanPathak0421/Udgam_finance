@@ -9,6 +9,7 @@ import Pagination from '../components/ui/Pagination.jsx';
 import { DetailList, EmptyState, ErrorState, PageHeader, Spinner } from '../components/ui/Feedback.jsx';
 import { useToast } from '../components/ui/Toast.jsx';
 import useDebounce from '../hooks/useDebounce.js';
+import { todayIso } from '../utils/format.js';
 
 const LIMIT = 25;
 const COLLECTORS = ['super_admin', 'admin', 'branch_manager', 'accountant', 'collection_officer', 'field_officer'];
@@ -45,6 +46,22 @@ function printReceipt(p) {
 
 export function ReceiptDialog({ payment: p, onClose }) {
   const toast = useToast();
+  async function saveDateEdit() {
+    if (!editPaidOn) return setDateError('Select a valid date');
+    setBusy(true);
+    setDateError('');
+    try {
+      const res = await api.emi.changeDate(dateEditing.id, { paidOn: editPaidOn, reason: editReason.trim() });
+      toast.success(res.message || 'EMI receipt date updated');
+      setDateEditing(null);
+      load();
+    } catch (err) {
+      setDateError(err.errors?.paidOn || err.message);
+    } finally {
+      setBusy(false);
+    }
+  }
+
   return (
     <Modal open title={`Receipt ${p.receiptNo}`} onClose={onClose} size="lg"
       footer={<><button className="btn" onClick={onClose}>Close</button><button className="btn primary" onClick={() => { if (!printReceipt(p)) toast.error('Allow pop-ups to print the receipt'); }}>Print receipt</button></>}>
@@ -150,6 +167,22 @@ function LoanView({ id, advance, canCollect, onBack }) {
   if (!data) return <Spinner label="Loading the loan…" />;
   const { loan } = data;
   const blockedAdvance = advance && dueRows.length > 0;
+  async function saveDateEdit() {
+    if (!editPaidOn) return setDateError('Select a valid date');
+    setBusy(true);
+    setDateError('');
+    try {
+      const res = await api.emi.changeDate(dateEditing.id, { paidOn: editPaidOn, reason: editReason.trim() });
+      toast.success(res.message || 'EMI receipt date updated');
+      setDateEditing(null);
+      load();
+    } catch (err) {
+      setDateError(err.errors?.paidOn || err.message);
+    } finally {
+      setBusy(false);
+    }
+  }
+
   return (
     <>
       <div style={{ marginBottom: 10 }}><button className="btn" onClick={onBack}>← Search another loan</button></div>
@@ -391,10 +424,42 @@ function EmiPaymentPage({ advance }) {
     let live = true;
     setSearching(true);
     api.emi.search(q.trim(), true).then((r) => live && setResults(r.items)).catch(() => live && setResults([])).finally(() => live && setSearching(false));
-    return () => {
+    async function saveDateEdit() {
+    if (!editPaidOn) return setDateError('Select a valid date');
+    setBusy(true);
+    setDateError('');
+    try {
+      const res = await api.emi.changeDate(dateEditing.id, { paidOn: editPaidOn, reason: editReason.trim() });
+      toast.success(res.message || 'EMI receipt date updated');
+      setDateEditing(null);
+      load();
+    } catch (err) {
+      setDateError(err.errors?.paidOn || err.message);
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  return () => {
       live = false;
     };
   }, [q, loanId]);
+
+  async function saveDateEdit() {
+    if (!editPaidOn) return setDateError('Select a valid date');
+    setBusy(true);
+    setDateError('');
+    try {
+      const res = await api.emi.changeDate(dateEditing.id, { paidOn: editPaidOn, reason: editReason.trim() });
+      toast.success(res.message || 'EMI receipt date updated');
+      setDateEditing(null);
+      load();
+    } catch (err) {
+      setDateError(err.errors?.paidOn || err.message);
+    } finally {
+      setBusy(false);
+    }
+  }
 
   return (
     <>
@@ -460,6 +525,10 @@ export function EmiReceipts() {
   const [cancelling, setCancelling] = useState(null);
   const [reason, setReason] = useState('');
   const [reasonError, setReasonError] = useState('');
+  const [dateEditing, setDateEditing] = useState(null);
+  const [editPaidOn, setEditPaidOn] = useState('');
+  const [editReason, setEditReason] = useState('');
+  const [dateError, setDateError] = useState('');
   const [busy, setBusy] = useState(false);
   const q = useDebounce(search);
 
@@ -493,6 +562,22 @@ export function EmiReceipts() {
       load();
     } catch (err) {
       setReasonError(err.errors?.reason || err.message);
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  async function saveDateEdit() {
+    if (!editPaidOn) return setDateError('Select a valid date');
+    setBusy(true);
+    setDateError('');
+    try {
+      const res = await api.emi.changeDate(dateEditing.id, { paidOn: editPaidOn, reason: editReason.trim() });
+      toast.success(res.message || 'EMI receipt date updated');
+      setDateEditing(null);
+      load();
+    } catch (err) {
+      setDateError(err.errors?.paidOn || err.message);
     } finally {
       setBusy(false);
     }
@@ -546,6 +631,7 @@ export function EmiReceipts() {
                       <td data-label="Actions" className="actions-col">
                         <div className="row-actions">
                           <button className="btn sm" onClick={() => setReceipt(p)}>Receipt</button>
+                          {isAdmin && p.status === 'paid' && <button className="btn sm" onClick={() => { setDateEditing(p); setEditPaidOn(p.paidOn || ''); setEditReason(''); setDateError(''); }}>Change Date</button>}
                           {isAdmin && p.status === 'paid' && <button className="btn sm danger-outline" onClick={() => { setCancelling(p); setReason(''); setReasonError(''); }}>Cancel</button>}
                         </div>
                       </td>
@@ -566,6 +652,21 @@ export function EmiReceipts() {
           <FormField id="ecreason" label="Reason" required error={reasonError}>
             <input id="ecreason" value={reason} maxLength={200} autoFocus onChange={(e) => { setReason(e.target.value); setReasonError(''); }} />
           </FormField>
+        </Modal>
+      )}
+      {dateEditing && (
+        <Modal open title={`Change EMI Date — ${dateEditing.receiptNo}`} onClose={() => setDateEditing(null)} busy={busy}
+          footer={<><button className="btn" onClick={() => setDateEditing(null)} disabled={busy}>Close</button><button className="btn primary" onClick={saveDateEdit} disabled={busy}>Save Date</button></>}>
+          {dateError && <p className="field-error" style={{ marginTop: 0 }}>{dateError}</p>}
+          <FormField id="ep-paid-on" label="Received on date" required>
+            <input id="ep-paid-on" type="date" value={editPaidOn} max={todayIso()} onChange={(e) => { setEditPaidOn(e.target.value); setDateError(''); }} />
+          </FormField>
+          <FormField id="ep-date-reason" label="Reason / Remark">
+            <input id="ep-date-reason" value={editReason} maxLength={200} placeholder="e.g. Correcting EMI collection entry date" onChange={(e) => setEditReason(e.target.value)} />
+          </FormField>
+          <p className="muted small" style={{ marginBottom: 0 }}>
+            Regular/Advance classification updates automatically from the new date and installment due dates. Day Close locks on old/new dates are enforced.
+          </p>
         </Modal>
       )}
     </>

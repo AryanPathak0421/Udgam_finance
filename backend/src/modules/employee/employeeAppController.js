@@ -945,7 +945,7 @@ export async function getTodayDueList(req, res) {
   }
 
   const loans = await LoanPayment.find(loanQuery)
-    .select('_id loanId formId mode modeLabel group lines schedule loanType isSettled status totalAmountPaise branch emiStartDate')
+    .select('_id loanId formId mode modeLabel collectionDay group lines schedule loanType isSettled status totalAmountPaise branch emiStartDate')
     .lean();
 
   const loanIds = loans.map((l) => l._id);
@@ -1042,7 +1042,9 @@ export async function getTodayDueList(req, res) {
       meetsToday = jsDay !== 0;
     } else if (meetingType === 'weekly') {
       let gDayNum = null;
-      if (g?.collectionDay !== undefined && g?.collectionDay !== null) {
+      if (l.collectionDay !== undefined && l.collectionDay !== null && Number(l.collectionDay) >= 1 && Number(l.collectionDay) <= 7) {
+        gDayNum = Number(l.collectionDay);
+      } else if (g?.collectionDay !== undefined && g?.collectionDay !== null) {
         gDayNum = Number(g.collectionDay);
       } else if (g?.dayOfWeek) {
         const idx = dayNames.indexOf(String(g.dayOfWeek).toLowerCase().trim());
@@ -3627,7 +3629,7 @@ export async function getEmiGroups(req, res) {
   let allLoans = (await LoanPayment.aggregate([
     { $match: castMatch },
     { $project: {
-      loanId: 1, formId: 1, mode: 1, modeLabel: 1, group: 1, lines: 1, isSettled: 1, status: 1, totalAmountPaise: 1, createdAt: 1, branch: 1, emiEndDate: 1, emiStartDate: 1,
+      loanId: 1, formId: 1, mode: 1, modeLabel: 1, collectionDay: 1, group: 1, lines: 1, isSettled: 1, status: 1, totalAmountPaise: 1, createdAt: 1, branch: 1, emiEndDate: 1, emiStartDate: 1,
       first: { $arrayElemAt: [sched, 0] },
       n: { $size: sched },
       total: { $sum: '$schedule.installmentPaise' },
@@ -3783,14 +3785,15 @@ export async function getEmiGroups(req, res) {
       }
 
       // Default to Tuesday (2) or matching if not defined
+      const hasOverriddenLoanToday = groupLoans.some((l) => Number(l.collectionDay) === isoDay);
       if (groupDayNum !== null) {
-        // Item 7: Weekly groups strictly match today's day (1 = Monday, ..., 7 = Sunday)
-        isScheduled = (groupDayNum === isoDay) || (groupDayNum === jsDay && jsDay !== 0);
+        // Item 7: Weekly groups strictly match today's day (1 = Monday, ..., 7 = Sunday) or an individual Loan ID's shifted collectionDay
+        isScheduled = (groupDayNum === isoDay) || (groupDayNum === jsDay && jsDay !== 0) || hasOverriddenLoanToday;
         const dayIdx = groupDayNum === 7 ? 0 : groupDayNum;
         scheduledDayLabel = dayNames[dayIdx] ? dayNames[dayIdx].charAt(0).toUpperCase() + dayNames[dayIdx].slice(1) : 'Weekly';
       } else {
         // Fallback: check if any loan has an installment due on targetDate or matching weekday
-        isScheduled = groupLoans.some((l) => l._sch.dows.has(jsDay));
+        isScheduled = hasOverriddenLoanToday || groupLoans.some((l) => l._sch.dows.has(jsDay));
         scheduledDayLabel = targetDayName.charAt(0).toUpperCase() + targetDayName.slice(1);
       }
     } else if (meetingType === 'monthly') {
@@ -3828,6 +3831,11 @@ export async function getEmiGroups(req, res) {
     for (const l of groupLoans) {
       if (l.isSettled || l.status === 'settled' || settledKeySet.has(String(l._id))) continue;
       if ((l._sch?.dueCount || 0) <= 0) continue; // First EMI date has not started yet
+      if (meetingType === 'weekly' && req.query.showAll !== 'true') {
+        const effDay = (l.collectionDay >= 1 && l.collectionDay <= 7) ? Number(l.collectionDay) : null;
+        if (effDay !== null && effDay !== isoDay) continue;
+        if (effDay === null && groupDoc?.collectionDay && Number(groupDoc.collectionDay) !== isoDay) continue;
+      }
 
       for (const line of (l.lines || [])) {
         const codeKey = line.code ? String(line.code).toUpperCase().trim() : (line.member ? String(line.member) : '');
@@ -4348,14 +4356,14 @@ export async function getIndividualLoans(req, res) {
     }
 
     if (loanMode === 'weekly') {
-      // Must match target weekday: Friday loans must NEVER show on Saturday!
+      if (l.collectionDay >= 1 && l.collectionDay <= 7) {
+        const isoDay = jsDay === 0 ? 7 : jsDay;
+        return Number(l.collectionDay) === isoDay;
+      }
+      // Fallback: check current end of schedule (so shifted schedules after a paid installment match the new weekday)
       if (Array.isArray(l.schedule) && l.schedule.length > 0) {
-        for (const s of l.schedule) {
-          if (s.dueDate) {
-            const d = new Date(s.dueDate);
-            return d.getDay() === jsDay;
-          }
-        }
+        const lastDue = l.schedule[l.schedule.length - 1]?.dueDate;
+        if (lastDue) return new Date(lastDue).getDay() === jsDay;
       }
       return false;
     }

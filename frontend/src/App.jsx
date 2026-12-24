@@ -54,6 +54,7 @@ import GroupLoanRequisition from './pages/GroupLoanRequisition.jsx';
 import RequisitionList from './pages/RequisitionList.jsx';
 import { PendingLoans, ApprovedLoans, RejectedLoans, GroupLoanApproval, PersonalLoanApproval, ProductLoanApproval, BusinessLoanApproval } from './pages/LoanApproval.jsx';
 import { PendingPayments, PaidLoans } from './pages/LoanPayment.jsx';
+import WeeklyDayChange from './pages/WeeklyDayChange.jsx';
 import { RegularEmi, AdvanceEmi, EmiReceipts } from './pages/EmiPayment.jsx';
 import { SingleLoanEmi, GroupLoanEmi } from './pages/EmiCollection.jsx';
 import { LoanSettlement, DeathSettlement } from './pages/Settlement.jsx';
@@ -172,6 +173,7 @@ const PAGES = {
   '/emi/death-settlement': DeathSettlement,
   '/loan-payment/pending': PendingPayments,
   '/loan-payment/paid': PaidLoans,
+  '/loan-payment/weekly-day-change': WeeklyDayChange,
   '/loan-approval/pending': PendingLoans,
   '/loan-approval/group': GroupLoanApproval,
   '/loan-approval/personal': PersonalLoanApproval,

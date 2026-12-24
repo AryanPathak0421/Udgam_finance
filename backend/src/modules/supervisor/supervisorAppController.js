@@ -536,7 +536,7 @@ export async function getSupervisorDashboard(req, res) {
     branch: { $in: branchIds },
     status: 'paid',
   })
-    .select('loanId formId mode modeLabel group lines schedule branch employeeCode totalAmountPaise emiEndDate isNpa isSettled status')
+    .select('loanId formId mode modeLabel collectionDay group lines schedule branch employeeCode totalAmountPaise emiEndDate isNpa isSettled status')
     .populate('branch', 'code name')
     .lean();
 
@@ -598,7 +598,9 @@ export async function getSupervisorDashboard(req, res) {
       meetsToday = jsDay !== 0; // Daily: Mon-Sat
     } else if (meetingType === 'weekly') {
       let gDayNum = null;
-      if (g?.collectionDay !== undefined && g?.collectionDay !== null) {
+      if (l.collectionDay !== undefined && l.collectionDay !== null && Number(l.collectionDay) >= 1 && Number(l.collectionDay) <= 7) {
+        gDayNum = Number(l.collectionDay);
+      } else if (g?.collectionDay !== undefined && g?.collectionDay !== null) {
         gDayNum = Number(g.collectionDay);
       } else if (g?.dayOfWeek) {
         const idx = dayNames.indexOf(String(g.dayOfWeek).toLowerCase().trim());
@@ -777,7 +779,7 @@ export async function getSupervisorTodayDue(req, res) {
     branch: { $in: filterBranchIds },
     status: 'paid',
   })
-    .select('loanId formId mode modeLabel group lines schedule branch employeeCode emiEndDate isNpa isSettled status')
+    .select('loanId formId mode modeLabel collectionDay group lines schedule branch employeeCode emiEndDate isNpa isSettled status')
     .populate('branch', 'code name')
     .lean();
 
@@ -813,7 +815,9 @@ export async function getSupervisorTodayDue(req, res) {
       meetsToday = jsDay !== 0; // Daily: Mon-Sat
     } else if (meetingType === 'weekly') {
       let gDayNum = null;
-      if (g?.collectionDay !== undefined && g?.collectionDay !== null) {
+      if (l.collectionDay !== undefined && l.collectionDay !== null && Number(l.collectionDay) >= 1 && Number(l.collectionDay) <= 7) {
+        gDayNum = Number(l.collectionDay);
+      } else if (g?.collectionDay !== undefined && g?.collectionDay !== null) {
         gDayNum = Number(g.collectionDay);
       } else if (g?.dayOfWeek) {
         const idx = dayNames.indexOf(String(g.dayOfWeek).toLowerCase().trim());
