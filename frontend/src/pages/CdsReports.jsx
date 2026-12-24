@@ -203,6 +203,7 @@ export default function CdsReports() {
           <thead><tr>
             <th>SR No</th><th>Member Code</th><th>Member Name</th><th>Husband Name</th><th>Mobile</th>
             <th>Loan Scheme</th><th class="n">Loan Amount</th><th>Disb Date</th><th>Loan ID</th>
+            <th class="n">Total Collection</th><th class="n">Today Receive</th>
             <th class="n">Due Amount</th><th class="n">EMI Paid</th><th class="n">EMI Due</th>
             <th class="n">Advance</th><th class="n">Pay No</th><th class="n">Paid Pay No</th>
             <th class="n">Due No</th><th class="n">EMI</th><th class="sign">Signature</th>
@@ -218,6 +219,8 @@ export default function CdsReports() {
               <td class="n">${esc(fmtAmt(r.loanAmount))}</td>
               <td>${esc(dmy(r.disbursementDate))}</td>
               <td>${esc(r.loanId)}</td>
+              <td class="n">${esc(fmtAmt(r.collectible))}</td>
+              <td class="n">${esc(fmtAmt(r.periodPaid))}</td>
               <td class="n ${r.dueAmount > 0 ? 'red' : ''}">${esc(fmtAmt(r.dueAmount))}</td>
               <td class="n">${esc(fmtAmt(r.emiPaid))}</td>
               <td class="n ${r.emiDue > 0 ? 'red' : ''}">${esc(fmtAmt(r.emiDue))}</td>
@@ -233,6 +236,8 @@ export default function CdsReports() {
             <td colspan="6">Total (${rows.length})</td>
             <td class="n">${esc(fmtAmt(t.loanAmount))}</td>
             <td colspan="2"></td>
+            <td class="n">${esc(fmtAmt(t.totalCollection))}</td>
+            <td class="n">${esc(fmtAmt(t.todayReceiveAmt))}</td>
             <td class="n red">${esc(fmtAmt(t.dueAmount))}</td>
             <td class="n">${esc(fmtAmt(t.emiPaid))}</td>
             <td class="n red">${esc(fmtAmt(t.emiDue))}</td>
@@ -314,13 +319,13 @@ export default function CdsReports() {
         ['COLLECTOR NAME', g.collectorName, 'GROUP NAME / GROUP CODE', `${g.groupName} / ${g.groupCode}`, 'NPA AMOUNT / MEMBER', fmtAmt(g.npaAmountMember), 'CDS DATE', cdsDateStr, 'DAY', g.day],
         ['LOAN CLAIM', g.loanClaim, 'TOTAL MEMBER', g.totalMember, 'TOTAL OUTSTANDING', fmtAmt(g.totalOutstanding)],
         [],
-        ['SR NO', 'MEMBER CODE', 'MEMBER NAME', 'HUSBAND NAME', 'MOBILE NUMBER', 'LOAN SCHEME', 'LOAN AMOUNT', 'DISBURSEMENT DATE', 'LOAN ID', 'DUE AMOUNT', 'EMI PAID', 'EMI DUE', 'ADVANCE', 'PAY NO', 'PAID PAY NO', 'DUE NO', 'EMI', 'SIGNATURE'],
+        ['SR NO', 'MEMBER CODE', 'MEMBER NAME', 'HUSBAND NAME', 'MOBILE NUMBER', 'LOAN SCHEME', 'LOAN AMOUNT', 'DISBURSEMENT DATE', 'LOAN ID', 'TOTAL COLLECTION', 'TODAY RECEIVE AMT', 'DUE AMOUNT', 'EMI PAID', 'EMI DUE', 'ADVANCE', 'PAY NO', 'PAID PAY NO', 'DUE NO', 'EMI', 'SIGNATURE'],
         ...rows.map((r) => [
           r.srNo, r.memberCode, r.memberName, r.husbandName, r.mobileNumber, r.loanScheme,
-          fmtAmt(r.loanAmount), dmy(r.disbursementDate), r.loanId, fmtAmt(r.dueAmount),
+          fmtAmt(r.loanAmount), dmy(r.disbursementDate), r.loanId, fmtAmt(r.collectible), fmtAmt(r.periodPaid), fmtAmt(r.dueAmount),
           fmtAmt(r.emiPaid), fmtAmt(r.emiDue), fmtAmt(r.advance), r.payNo, r.paidPayNo, r.dueNo, fmtAmt(r.emi), '',
         ]),
-        ['TOTAL', '', '', '', '', '', fmtAmt(t.loanAmount), '', '', fmtAmt(t.dueAmount), fmtAmt(t.emiPaid), fmtAmt(t.emiDue), fmtAmt(t.advance), '', '', '', fmtAmt(t.emi), ''],
+        ['TOTAL', '', '', '', '', '', fmtAmt(t.loanAmount), '', '', fmtAmt(t.totalCollection), fmtAmt(t.todayReceiveAmt), fmtAmt(t.dueAmount), fmtAmt(t.emiPaid), fmtAmt(t.emiDue), fmtAmt(t.advance), '', '', '', fmtAmt(t.emi), ''],
       ];
       downloadCsv(`CDS_Member_Detail_${g.groupCode}_${g.fromDate || from}_to_${g.toDate || to}.csv`, lines);
       return;
@@ -455,6 +460,18 @@ export default function CdsReports() {
                   <strong>{detailData.group.totalMember}</strong>
                 </div>
                 <div>
+                  <div className="muted small">Total Collection</div>
+                  <strong>{inr(detailData.totals?.totalCollection)}</strong>
+                </div>
+                <div>
+                  <div className="muted small">Today Receive Amt</div>
+                  <strong>{inr(detailData.totals?.todayReceiveAmt)}</strong>
+                </div>
+                <div>
+                  <div className="muted small">Due Member</div>
+                  <strong style={detailData.group.dueMember > 0 ? { color: 'var(--danger)' } : undefined}>{detailData.group.dueMember ?? 0}</strong>
+                </div>
+                <div>
                   <div className="muted small">Total Outstanding</div>
                   <strong style={{ color: 'var(--danger)' }}>{inr(detailData.group.totalOutstanding)}</strong>
                 </div>
@@ -478,6 +495,8 @@ export default function CdsReports() {
                         <th className="num">Loan Amount</th>
                         <th>Disbursement Date</th>
                         <th>Loan ID</th>
+                        <th className="num">Total Collection</th>
+                        <th className="num">Today Receive Amt</th>
                         <th className="num">Due Amount</th>
                         <th className="num">EMI Paid</th>
                         <th className="num">EMI Due</th>
@@ -501,6 +520,8 @@ export default function CdsReports() {
                           <td className="num" data-label="Loan Amount">{fmtAmt(r.loanAmount)}</td>
                           <td data-label="Disbursement Date">{dmy(r.disbursementDate)}</td>
                           <td data-label="Loan ID"><strong>{r.loanId}</strong></td>
+                          <td className="num" data-label="Total Collection">{fmtAmt(r.collectible)}</td>
+                          <td className="num" data-label="Today Receive Amt">{fmtAmt(r.periodPaid)}</td>
                           <td className="num" data-label="Due Amount" style={r.dueAmount > 0 ? { color: 'var(--danger)', fontWeight: 700 } : undefined}>
                             {fmtAmt(r.dueAmount)}
                           </td>
@@ -524,6 +545,8 @@ export default function CdsReports() {
                         <td colSpan={6}><strong>Total ({detailData.rows.length})</strong></td>
                         <td className="num"><strong>{fmtAmt(detailData.totals.loanAmount)}</strong></td>
                         <td colSpan={2} />
+                        <td className="num"><strong>{fmtAmt(detailData.totals.totalCollection)}</strong></td>
+                        <td className="num"><strong>{fmtAmt(detailData.totals.todayReceiveAmt)}</strong></td>
                         <td className="num" style={{ color: 'var(--danger)' }}><strong>{fmtAmt(detailData.totals.dueAmount)}</strong></td>
                         <td className="num"><strong>{fmtAmt(detailData.totals.emiPaid)}</strong></td>
                         <td className="num" style={{ color: 'var(--danger)' }}><strong>{fmtAmt(detailData.totals.emiDue)}</strong></td>
@@ -544,6 +567,11 @@ export default function CdsReports() {
           <ErrorState message={summaryError} onRetry={loadSummary} />
         ) : summaryData ? (
           <>
+            {summaryData.pendingAppCount > 0 && (
+              <div className="notice" style={{ marginBottom: 12 }}>
+                <strong>{summaryData.pendingAppCount}</strong> App EMI collection{summaryData.pendingAppCount === 1 ? '' : 's'} ({inr(summaryData.pendingAppAmount)}) in this period {summaryData.pendingAppCount === 1 ? 'is' : 'are'} still pending Admin approval and will appear in Today Receive Amt once approved.
+              </div>
+            )}
             <div className="toolbar" style={{ justifyContent: 'space-between', alignItems: 'center', marginBottom: 12 }}>
               <div style={{ display: 'flex', gap: 18, flexWrap: 'wrap', fontSize: 14 }}>
                 <span>Centers <strong>{filteredSummaryRows.length}</strong></span>
@@ -584,7 +612,7 @@ export default function CdsReports() {
                   </thead>
                   <tbody>
                     {filteredSummaryRows.map((r, idx) => (
-                      <tr key={r.groupCode}>
+                      <tr key={`${r.branchId || ''}-${r.groupCode}`}>
                         <td data-label="View Members">
                           <button type="button" className="btn sm primary" onClick={() => loadGroupDetail(r.groupCode, branch || r.branchId)}>
                             View

@@ -2,6 +2,7 @@ import mongoose from 'mongoose';
 import { LoanPayment } from '../models/LoanPayment.js';
 import { LoanSettlement } from '../models/LoanSettlement.js';
 import { EmiPayment } from '../models/EmiPayment.js';
+import { AppEmiCollection } from '../models/AppEmiCollection.js';
 import { Member } from '../models/Member.js';
 import { Branch } from '../models/Branch.js';
 import { User } from '../models/User.js';
@@ -55,10 +56,14 @@ function parsePeriod(req) {
 }
 
 /**
- * Loads paid installment items & period receipts up to `toEnd` for a batch of loanPayment IDs.
+ * Loads paid installment items & period receipts up to `toEnd` (and before `from`) for a batch of loanPayment IDs.
+ * - `beforeItemAgg`/`beforeTotalAgg` include `legacy: true` so pre-cutover credits reduce remaining demand before `from`.
+ * - `periodAgg` excludes `legacy: true` so old-system imports never inflate `Today Receive Amt`.
+ * - `settlements` records `settledOn` so loans settled within `[from, toEnd]` (including same-day auto-settles) keep
+ *   their period demand/receipts while loans settled after `toEnd` remain open as of `toEnd`.
  */
 async function loadPaymentsForBatch(part, from, toEnd) {
-  const [itemAgg, totalAgg, periodAgg, settlements] = await Promise.all([
+  const [itemAgg, totalAgg, beforeItemAgg, beforeTotalAgg, periodAgg, settlements] = await Promise.all([
     EmiPayment.aggregate([
       { $match: { loanPayment: { $in: part }, status: 'paid', paidOn: { $lte: toEnd } } },
       { $unwind: '$items' },
@@ -69,83 +74,139 @@ async function loadPaymentsForBatch(part, from, toEnd) {
       { $group: { _id: { lp: '$loanPayment', code: '$memberCode' }, totalPaid: { $sum: '$amountPaise' } } },
     ]),
     EmiPayment.aggregate([
-      { $match: { loanPayment: { $in: part }, status: 'paid', paidOn: { $gte: from, $lte: toEnd } } },
+      { $match: { loanPayment: { $in: part }, status: 'paid', paidOn: { $lt: from } } },
+      { $unwind: '$items' },
+      { $group: { _id: { lp: '$loanPayment', code: '$memberCode', no: '$items.no' }, paid: { $sum: '$items.amountPaise' } } },
+    ]),
+    EmiPayment.aggregate([
+      { $match: { loanPayment: { $in: part }, status: 'paid', paidOn: { $lt: from } } },
+      { $group: { _id: { lp: '$loanPayment', code: '$memberCode' }, totalPaid: { $sum: '$amountPaise' } } },
+    ]),
+    EmiPayment.aggregate([
+      { $match: { loanPayment: { $in: part }, status: 'paid', legacy: { $ne: true }, paidOn: { $gte: from, $lte: toEnd } } },
       { $group: { _id: { lp: '$loanPayment', code: '$memberCode' }, periodPaid: { $sum: '$amountPaise' } } },
     ]),
-    LoanSettlement.find({ loanPayment: { $in: part }, status: 'active' }).select('loanPayment memberCode').lean(),
+    LoanSettlement.find({ loanPayment: { $in: part }, status: 'active' }).select('loanPayment memberCode settledOn kind').lean(),
   ]);
 
-  const byItem = new Map();
-  itemAgg.forEach((x) => {
-    const k = `${x._id.lp}|${String(x._id.code || '').trim().toUpperCase()}`;
-    if (!byItem.has(k)) byItem.set(k, new Map());
-    byItem.get(k).set(x._id.no, x.paid);
-  });
+  const toItemMap = (rows) => {
+    const out = new Map();
+    rows.forEach((x) => {
+      const k = `${x._id.lp}|${String(x._id.code || '').trim().toUpperCase()}`;
+      if (!out.has(k)) out.set(k, new Map());
+      out.get(k).set(x._id.no, x.paid);
+    });
+    return out;
+  };
 
+  const byItem = toItemMap(itemAgg);
+  const beforeByItem = toItemMap(beforeItemAgg);
   const totalBy = new Map(totalAgg.map((x) => [`${x._id.lp}|${String(x._id.code || '').trim().toUpperCase()}`, x.totalPaid]));
+  const beforeTotalBy = new Map(beforeTotalAgg.map((x) => [`${x._id.lp}|${String(x._id.code || '').trim().toUpperCase()}`, x.totalPaid]));
   const periodBy = new Map(periodAgg.map((x) => [`${x._id.lp}|${String(x._id.code || '').trim().toUpperCase()}`, x.periodPaid]));
-  const closedLoans = new Set();
-  const closed = new Set();
+  const closedLoans = new Map();
+  const closed = new Map();
   settlements.forEach((s) => {
     const mc = String(s.memberCode || '').trim().toUpperCase();
-    if (mc) closed.add(`${s.loanPayment}|${mc}`);
-    else closedLoans.add(String(s.loanPayment));
+    const info = { settledOn: s.settledOn ? new Date(s.settledOn) : null, kind: s.kind || 'loan' };
+    if (mc) closed.set(`${s.loanPayment}|${mc}`, info);
+    else closedLoans.set(String(s.loanPayment), info);
   });
 
-  return { byItem, totalBy, periodBy, closed, closedLoans };
+  return { byItem, beforeByItem, totalBy, beforeTotalBy, periodBy, closed, closedLoans };
+}
+
+/** Allocates raw receipts across schedule installments (itemized first, unallocated FIFO). */
+function allocatePerInstallment(schedule, extra, itemMap, rawTotalPaid) {
+  let itemizedTotal = 0;
+  const perInst = schedule.map((s) => {
+    const instPaise = (s.installmentPaise || 0) + extra;
+    const paid = Math.min(itemMap.get(s.no) || 0, instPaise);
+    itemizedTotal += paid;
+    return paid;
+  });
+  let extraPool = Math.max(0, rawTotalPaid - itemizedTotal);
+  let totalAllocated = 0;
+  for (let idx = 0; idx < schedule.length; idx += 1) {
+    const instPaise = (schedule[idx].installmentPaise || 0) + extra;
+    if (extraPool > 0 && perInst[idx] < instPaise) {
+      const add = Math.min(extraPool, instPaise - perInst[idx]);
+      perInst[idx] += add;
+      extraPool -= add;
+    }
+    totalAllocated += perInst[idx];
+  }
+  return { perInst, totalAllocated };
 }
 
 /**
  * Computes schedule & payment metrics for one borrower line up to `toEnd` and within `[from, toEnd]`.
  */
-function computeLineMetrics(loan, line, { byItem, totalBy, periodBy }, from, toEnd) {
+function computeLineMetrics(loan, line, { byItem, beforeByItem, totalBy, beforeTotalBy, periodBy, closed, closedLoans }, from, toEnd) {
   const codeKey = String(line.code || '').trim().toUpperCase();
   const key = `${loan._id}|${codeKey}`;
   const itemPaidMap = byItem.get(key) || new Map();
+  const beforeItemMap = beforeByItem.get(key) || new Map();
   const extra = line.extraEmiPaise || 0;
   const fromT = from.getTime();
   const toEndT = toEnd.getTime();
   const schedule = Array.isArray(loan.schedule) ? loan.schedule : [];
 
+  const settlement = closed.get(key) || closedLoans.get(String(loan._id)) || null;
+  const settledAtEnd = Boolean(settlement && (!settlement.settledOn || settlement.settledOn.getTime() <= toEndT));
+  const settledBeforeFrom = Boolean(settlement && (!settlement.settledOn || settlement.settledOn.getTime() < fromT));
+
+  const rawTotalPaid = totalBy.get(key) || 0;
+  const rawBeforePaid = beforeTotalBy.get(key) || 0;
+  const periodPaidPaise = periodBy.get(key) || 0;
+
+  if (settledBeforeFrom && periodPaidPaise <= 0) {
+    return {
+      skip: true,
+      settledAtEnd: true,
+      scheduledTotalPaise: 0,
+      scheduledUpToEndPaise: 0,
+      paidTotalPaise: 0,
+      outstandingPaise: 0,
+      dueUpToEndPaise: 0,
+      collectiblePaise: 0,
+      advancePaise: 0,
+      paidInstCount: 0,
+      dueInstCount: 0,
+      payNo: loan.installments || schedule.length,
+      emiPaise: (schedule[0]?.installmentPaise || 0) + extra,
+      periodDemandPaise: 0,
+      periodPaidPaise: 0,
+      periodDueLeftPaise: 0,
+    };
+  }
+
+  const endAlloc = allocatePerInstallment(schedule, extra, itemPaidMap, rawTotalPaid);
+  const beforeAlloc = allocatePerInstallment(schedule, extra, beforeItemMap, rawBeforePaid);
+
   let scheduledTotalPaise = 0;
   let scheduledUpToEndPaise = 0;
   let dueUpToEndPaise = 0;
+  let collectiblePaise = 0;
   let paidInstCount = 0;
   let dueInstCount = 0;
   let periodDemandPaise = 0;
   let periodDueLeftPaise = 0;
 
-  // First pass: map itemized payments; if totalPaid exceeds itemized sum (legacy/unallocated receipts), allocate sequentially
-  const rawTotalPaid = totalBy.get(key) || 0;
-  let itemizedTotal = 0;
-  const paidPerInst = schedule.map((s) => {
-    const instPaise = (s.installmentPaise || 0) + extra;
-    scheduledTotalPaise += instPaise;
-    const paid = Math.min(itemPaidMap.get(s.no) || 0, instPaise);
-    itemizedTotal += paid;
-    return paid;
-  });
-
-  let extraPool = Math.max(0, rawTotalPaid - itemizedTotal);
-  let paidTotalPaise = 0;
-
   for (let idx = 0; idx < schedule.length; idx += 1) {
     const s = schedule[idx];
     const instPaise = (s.installmentPaise || 0) + extra;
-    let paidOnInst = paidPerInst[idx];
-    if (extraPool > 0 && paidOnInst < instPaise) {
-      const add = Math.min(extraPool, instPaise - paidOnInst);
-      paidOnInst += add;
-      extraPool -= add;
-    }
+    scheduledTotalPaise += instPaise;
+    const paidOnInst = endAlloc.perInst[idx];
+    const paidBeforeInst = beforeAlloc.perInst[idx];
 
-    paidTotalPaise += paidOnInst;
-    const full = instPaise > 0 && paidOnInst >= instPaise;
-    if (full) paidInstCount += 1;
+    if (instPaise > 0 && paidOnInst >= instPaise) paidInstCount += 1;
 
     const dueT = new Date(s.dueDate).getTime();
     if (dueT <= toEndT) {
       scheduledUpToEndPaise += instPaise;
+      // Unpaid installments due up to `toEnd` entering `[from, toEnd]` (excludes advance paid before `from`, includes prior overdue)
+      collectiblePaise += Math.max(0, instPaise - paidBeforeInst);
       const rem = Math.max(0, instPaise - paidOnInst);
       if (rem > 0) {
         dueUpToEndPaise += rem;
@@ -153,22 +214,37 @@ function computeLineMetrics(loan, line, { byItem, totalBy, periodBy }, from, toE
       }
     }
     if (dueT >= fromT && dueT <= toEndT) {
-      periodDemandPaise += instPaise;
+      periodDemandPaise += Math.max(0, instPaise - paidBeforeInst);
       periodDueLeftPaise += Math.max(0, instPaise - paidOnInst);
     }
   }
 
-  paidTotalPaise = Math.max(paidTotalPaise, Math.min(rawTotalPaid, scheduledTotalPaise));
-  const outstandingPaise = Math.max(0, scheduledTotalPaise - paidTotalPaise);
-  const advancePaise = Math.max(0, paidTotalPaise - scheduledUpToEndPaise);
-  const periodPaidPaise = periodBy.get(key) || 0;
+  const paidTotalPaise = Math.max(endAlloc.totalAllocated, Math.min(rawTotalPaid, scheduledTotalPaise));
+  let outstandingPaise = Math.max(0, scheduledTotalPaise - paidTotalPaise);
+  let advancePaise = Math.max(0, paidTotalPaise - scheduledUpToEndPaise);
+
+  if (settledAtEnd) {
+    dueUpToEndPaise = 0;
+    dueInstCount = 0;
+    outstandingPaise = 0;
+    advancePaise = 0;
+    periodDueLeftPaise = 0;
+    if (settlement?.kind !== 'auto' && periodPaidPaise > collectiblePaise) {
+      collectiblePaise = periodPaidPaise;
+    }
+  }
+
   const emiPaise = (schedule[0]?.installmentPaise || 0) + extra;
 
   return {
+    skip: false,
+    settledAtEnd,
     scheduledTotalPaise,
+    scheduledUpToEndPaise,
     paidTotalPaise,
     outstandingPaise,
     dueUpToEndPaise,
+    collectiblePaise,
     advancePaise,
     paidInstCount,
     dueInstCount,
@@ -180,6 +256,13 @@ function computeLineMetrics(loan, line, { byItem, totalBy, periodBy }, from, toE
   };
 }
 
+function shouldIncludeBorrower(m) {
+  if (!m || m.skip) return false;
+  if (m.scheduledUpToEndPaise <= 0 && m.periodPaidPaise <= 0) return false;
+  if (m.outstandingPaise <= 0 && m.periodPaidPaise <= 0 && m.collectiblePaise <= 0) return false;
+  return true;
+}
+
 /**
  * Center Wise Branch Collection & CDS Report (Summary view).
  */
@@ -187,7 +270,7 @@ async function buildCdsSummary(req) {
   const { from, to, toEnd } = parsePeriod(req);
   const scope = branchScope(req);
 
-  const [branches, groupDocs, staffMap, loanIds] = await Promise.all([
+  const [branches, groupDocs, staffMap, loanIds, pendingAppStats] = await Promise.all([
     Branch.find({}).select('code name').lean(),
     Group.find({ isDeleted: { $ne: true }, isActive: { $ne: false }, ...scope })
       .select('code name branch employeeCode members')
@@ -195,9 +278,13 @@ async function buildCdsSummary(req) {
     resolveStaffNames(),
     LoanPayment.find({ status: 'paid', 'group.code': { $nin: ['', null] }, ...scope })
       .select('_id')
-      .limit(20000)
+      .limit(50000)
       .lean()
       .then((rows) => rows.map((x) => x._id)),
+    AppEmiCollection.aggregate([
+      { $match: { status: 'pending', group: { $nin: ['', null] }, ...scope, collectedOn: { $gte: from, $lte: toEnd } } },
+      { $group: { _id: null, count: { $sum: 1 }, amountPaise: { $sum: '$amountPaise' } } },
+    ]).catch(() => []),
   ]);
 
   const branchMap = new Map(branches.map((b) => [String(b._id), b]));
@@ -206,11 +293,12 @@ async function buildCdsSummary(req) {
   const ensureGroup = (gCodeRaw, gNameRaw, branchId, fallbackEmpCode = '') => {
     const gCode = String(gCodeRaw || '').trim().toUpperCase();
     if (!gCode) return null;
-    if (!groupsMap.has(gCode)) {
+    const gKey = branchId ? `${String(branchId)}|${gCode}` : gCode;
+    if (!groupsMap.has(gKey)) {
       const b = branchMap.get(String(branchId || ''));
       const empCode = String(fallbackEmpCode || '').trim().toUpperCase();
       const staffName = (empCode && staffMap.get(empCode)) || empCode || '—';
-      groupsMap.set(gCode, {
+      groupsMap.set(gKey, {
         groupCode: gCode,
         centerName: gNameRaw || gCode,
         branchId: String(branchId || ''),
@@ -219,13 +307,14 @@ async function buildCdsSummary(req) {
         staffCode: empCode,
         staffName,
         registeredMembers: 0,
-        activeLoans: 0,
+        activeMemberCodes: new Set(),
+        dueMemberCodes: new Set(),
         totalCollectionPaise: 0,
         todayReceivePaise: 0,
-        dueMembers: 0,
+        todayDuePaise: 0,
       });
     }
-    return groupsMap.get(gCode);
+    return groupsMap.get(gKey);
   };
 
   groupDocs.forEach((g) => {
@@ -264,18 +353,17 @@ async function buildCdsSummary(req) {
           }
 
           for (const line of loan.lines || []) {
-            const codeKey = String(line.code || '').trim().toUpperCase();
-            if (payInfo.closedLoans.has(String(loan._id)) || payInfo.closed.has(`${loan._id}|${codeKey}`)) continue;
-
+            const codeKey = String(line.code || '').trim().toUpperCase() || String(line.member || '');
             const m = computeLineMetrics(loan, line, payInfo, from, toEnd);
-            if (m.outstandingPaise <= 0 && m.periodPaidPaise <= 0 && m.periodDemandPaise <= 0) continue;
+            if (!shouldIncludeBorrower(m)) continue;
 
-            entry.activeLoans += 1;
-            entry.totalCollectionPaise += m.periodDemandPaise;
+            if (codeKey) entry.activeMemberCodes.add(codeKey);
+            entry.totalCollectionPaise += m.collectiblePaise;
             entry.todayReceivePaise += m.periodPaidPaise;
+            entry.todayDuePaise += m.dueUpToEndPaise;
 
-            if (m.periodDemandPaise > 0 && m.periodDueLeftPaise > 0 && m.periodPaidPaise < m.periodDemandPaise) {
-              entry.dueMembers += 1;
+            if (m.dueUpToEndPaise > 0 && codeKey) {
+              entry.dueMemberCodes.add(codeKey);
             }
           }
         }
@@ -284,12 +372,12 @@ async function buildCdsSummary(req) {
   }
 
   const rows = [...groupsMap.values()]
-    .filter((g) => g.activeLoans > 0 || g.todayReceivePaise > 0)
-    .sort((a, b) => a.groupCode.localeCompare(b.groupCode))
+    .filter((g) => g.activeMemberCodes.size > 0 || g.todayReceivePaise > 0 || g.totalCollectionPaise > 0 || g.todayDuePaise > 0)
+    .sort((a, b) => a.groupCode.localeCompare(b.groupCode) || a.branchCode.localeCompare(b.branchCode))
     .map((g, idx) => {
       const totalCollection = rupees(g.totalCollectionPaise);
       const todayReceive = rupees(g.todayReceivePaise);
-      const todayDue = round2(Math.max(0, totalCollection - todayReceive));
+      const todayDue = rupees(g.todayDuePaise);
       return {
         srNo: idx + 1,
         groupCode: g.groupCode,
@@ -299,22 +387,25 @@ async function buildCdsSummary(req) {
         branchName: g.branchName,
         staffCode: g.staffCode,
         staffName: g.staffName,
-        totalMember: g.activeLoans,
+        totalMember: g.activeMemberCodes.size,
         registeredMembers: g.registeredMembers,
         totalCollection,
         todayReceiveAmt: todayReceive,
         todayDue,
-        dueMember: g.dueMembers,
+        dueMember: g.dueMemberCodes.size,
       };
     });
 
   const totalCollectionSum = round2(rows.reduce((s, r) => s + r.totalCollection, 0));
   const todayReceiveSum = round2(rows.reduce((s, r) => s + r.todayReceiveAmt, 0));
   const todayDueSum = round2(rows.reduce((s, r) => s + r.todayDue, 0));
+  const pendingStat = pendingAppStats[0] || { count: 0, amountPaise: 0 };
 
   return {
     from: iso(from),
     to: iso(to),
+    pendingAppCount: pendingStat.count || 0,
+    pendingAppAmount: rupees(pendingStat.amountPaise || 0),
     rows,
     summary: {
       groups: rows.length,
@@ -358,7 +449,17 @@ async function buildCdsGroupDetail(req) {
   const memberCodes = [...new Set(loans.flatMap((l) => (l.lines || []).map((ln) => String(ln.code || '').trim().toUpperCase())).filter(Boolean))];
 
   const [payInfo, membersList] = await Promise.all([
-    part.length ? loadPaymentsForBatch(part, from, toEnd) : Promise.resolve({ byItem: new Map(), totalBy: new Map(), periodBy: new Map(), closed: new Set(), closedLoans: new Set() }),
+    part.length
+      ? loadPaymentsForBatch(part, from, toEnd)
+      : Promise.resolve({
+        byItem: new Map(),
+        beforeByItem: new Map(),
+        totalBy: new Map(),
+        beforeTotalBy: new Map(),
+        periodBy: new Map(),
+        closed: new Map(),
+        closedLoans: new Map(),
+      }),
     memberCodes.length ? Member.find({ code: { $in: memberCodes } }).select('code mobile husbandName guarantor.name').lean() : Promise.resolve([]),
   ]);
 
@@ -376,10 +477,8 @@ async function buildCdsGroupDetail(req) {
   for (const loan of loans) {
     for (const line of loan.lines || []) {
       const codeKey = String(line.code || '').trim().toUpperCase();
-      if (payInfo.closedLoans.has(String(loan._id)) || payInfo.closed.has(`${loan._id}|${codeKey}`)) continue;
-
       const m = computeLineMetrics(loan, line, payInfo, from, toEnd);
-      if (m.outstandingPaise <= 0 && m.periodPaidPaise <= 0 && m.periodDemandPaise <= 0) continue;
+      if (!shouldIncludeBorrower(m)) continue;
 
       const info = memberMeta.get(codeKey) || {};
       rows.push({
@@ -401,8 +500,10 @@ async function buildCdsGroupDetail(req) {
         dueNo: m.dueInstCount,
         emi: rupees(m.emiPaise),
         outstanding: rupees(m.outstandingPaise),
+        collectible: rupees(m.collectiblePaise),
         periodDemand: rupees(m.periodDemandPaise),
         periodPaid: rupees(m.periodPaidPaise),
+        settledInPeriod: m.settledAtEnd,
       });
     }
   }
@@ -416,6 +517,8 @@ async function buildCdsGroupDetail(req) {
   const groupName = groupDoc?.name || loans[0]?.group?.name || groupCode;
   const npaAmountMember = round2(rows.reduce((s, r) => s + r.dueAmount, 0));
   const totalOutstanding = round2(rows.reduce((s, r) => s + r.outstanding, 0));
+  const uniqueMembers = new Set(rows.map((r) => String(r.memberCode || '').trim().toUpperCase()).filter(Boolean));
+  const dueMemberCodes = new Set(rows.filter((r) => r.dueAmount > 0).map((r) => String(r.memberCode || '').trim().toUpperCase()).filter(Boolean));
 
   return {
     from: iso(from),
@@ -433,7 +536,9 @@ async function buildCdsGroupDetail(req) {
       toDate: iso(to),
       day: DAY_NAMES[to.getUTCDay()] || '',
       loanClaim: rows.length,
-      totalMember: Math.max(groupDoc?.members?.length || 0, rows.length),
+      totalMember: uniqueMembers.size,
+      registeredMembers: groupDoc?.members?.length || 0,
+      dueMember: dueMemberCodes.size,
       totalOutstanding,
     },
     rows,
@@ -445,6 +550,10 @@ async function buildCdsGroupDetail(req) {
       advance: round2(rows.reduce((s, r) => s + r.advance, 0)),
       emi: round2(rows.reduce((s, r) => s + r.emi, 0)),
       outstanding: totalOutstanding,
+      totalCollection: round2(rows.reduce((s, r) => s + (r.collectible || 0), 0)),
+      todayReceiveAmt: round2(rows.reduce((s, r) => s + (r.periodPaid || 0), 0)),
+      todayDue: npaAmountMember,
+      dueMember: dueMemberCodes.size,
     },
   };
 }
