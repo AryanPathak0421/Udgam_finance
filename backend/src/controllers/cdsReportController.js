@@ -13,7 +13,7 @@ import { branchFilter, showMobile } from './groupController.js';
 import { slowRun } from '../services/slowRun.js';
 
 const DAY_NAMES = ['SUNDAY', 'MONDAY', 'TUESDAY', 'WEDNESDAY', 'THURSDAY', 'FRIDAY', 'SATURDAY'];
-const PERIOD_DAYS = { daily: 1, weekly: 7, biweekly: 14, fortnightly: 14, monthly: 30 };
+const DAY_MS = 86400000;
 const iso = (d) => (d ? new Date(d).toISOString().slice(0, 10) : null);
 const rupees = (p) => Math.round((p || 0)) / 100;
 const round2 = (n) => Math.round((n || 0) * 100) / 100;
@@ -196,6 +196,7 @@ function computeLineMetrics(loan, line, { byItem, beforeByItem, totalBy, beforeT
   const extra = line.extraEmiPaise || 0;
   const fromT = from.getTime();
   const toEndT = toEnd.getTime();
+  const toStartT = toEndT + 1 - DAY_MS;
   const schedule = Array.isArray(loan.schedule) ? loan.schedule : [];
 
   const settlement = closed.get(key) || closedLoans.get(String(loan._id)) || null;
@@ -239,6 +240,7 @@ function computeLineMetrics(loan, line, { byItem, beforeByItem, totalBy, beforeT
   let dueUpToEndPaise = 0;
   let paidInstCount = 0;
   let dueInstCount = 0;
+  let overdueDays = 0;
   let periodDemandPaise = 0;
   let periodDueLeftPaise = 0;
 
@@ -258,6 +260,10 @@ function computeLineMetrics(loan, line, { byItem, beforeByItem, totalBy, beforeT
       if (rem > 0) {
         dueUpToEndPaise += rem;
         dueInstCount += 1;
+        if (dueT < toStartT) {
+          const diff = Math.floor((toStartT - dueT) / DAY_MS);
+          if (diff > overdueDays) overdueDays = diff;
+        }
       }
     }
     if (dueT >= fromT && dueT <= toEndT) {
@@ -296,16 +302,14 @@ function computeLineMetrics(loan, line, { byItem, beforeByItem, totalBy, beforeT
 
   const todayDuePaise = settledAtEnd ? 0 : Math.max(0, collectiblePaise - periodPaidPaise);
 
-  // Match Employee App NPA definition: tagged NPA, term ended before `from` with unpaid balance (or NPA payment), or 60+ days overdue
-  const periodDays = PERIOD_DAYS[String(loan.mode || '').toLowerCase()] || 7;
-  const behind = emiPaise > 0 ? dueUpToEndPaise / emiPaise : 0;
+  // Match Web NPA Report definition (`reportController.js`): tagged NPA, term ended before period with unpaid balance (or NPA payment), or 90+ days overdue
   const isNpa = Boolean(
     loan.npa ||
     loan.isNpa ||
     loan.status === 'npa' ||
     line?.isNpa ||
     (pastTermBeforePeriod && (outstandingPaise > 0 || (periodPaidPaise > 0 && periodNpaPaidPaise >= periodPaidPaise))) ||
-    (outstandingPaise > 0 && behind * periodDays >= 60)
+    (outstandingPaise > 0 && overdueDays >= 90)
   );
 
   return {
