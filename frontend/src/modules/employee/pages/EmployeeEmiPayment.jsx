@@ -146,7 +146,8 @@ export default function EmployeeEmiPayment() {
         const k = getLoanKey(m);
         const isPaidToday = Boolean(m.isAdvancePaid || m.alreadyPaidToday || ((m.todayPaidAmount || 0) >= (m.emiAmount || 0)));
         const isPending = Boolean(m.isPendingApproval);
-        const canCollect = !isPaidToday && !isPending && !m.isAdvancePaid;
+        const isNotDueYet = Boolean(m.isNotDueYet);
+        const canCollect = !isPaidToday && !isPending && !m.isAdvancePaid && !isNotDueYet;
         const defaultEmi = m.emiAmount || m.suggestedAmount || 0;
         initialMap[k] = {
           selected: canCollect && !m.isNpa,
@@ -158,6 +159,7 @@ export default function EmployeeEmiPayment() {
           isAdvancePaid: Boolean(m.isAdvancePaid),
           alreadyPaidToday: Boolean(m.alreadyPaidToday),
           isPendingApproval: isPending,
+          isNotDueYet,
           isNpa: Boolean(m.isNpa),
         };
       });
@@ -183,7 +185,8 @@ export default function EmployeeEmiPayment() {
         const k = getLoanKey(item);
         const isPaidToday = Boolean(item.isAdvancePaid || item.alreadyPaidToday || ((item.todayPaidAmount || 0) >= (item.emiAmount || 0)));
         const isPending = Boolean(item.isPendingApproval);
-        const canCollect = !isPaidToday && !isPending && !item.isAdvancePaid && (item.dueAmount > 0 || !item.alreadyPaidToday);
+        const isNotDueYet = Boolean(item.isNotDueYet);
+        const canCollect = !isPaidToday && !isPending && !item.isAdvancePaid && !isNotDueYet && (item.dueAmount > 0 || !item.alreadyPaidToday);
         const defaultEmi = item.emiAmount || item.suggestedAmount || 0;
         initialMap[k] = {
           selected: canCollect,
@@ -195,6 +198,7 @@ export default function EmployeeEmiPayment() {
           isAdvancePaid: Boolean(item.isAdvancePaid),
           alreadyPaidToday: Boolean(item.alreadyPaidToday),
           isPendingApproval: isPending,
+          isNotDueYet,
         };
       });
       setCollectionMap(initialMap);
@@ -218,7 +222,7 @@ export default function EmployeeEmiPayment() {
   const toggleSelect = (key) => {
     setCollectionMap((prev) => {
       const current = prev[key] || {};
-      if (current.isAdvancePaid || current.isPendingApproval) return prev;
+      if (current.isAdvancePaid || current.isPendingApproval || current.isNotDueYet) return prev;
       const nextSelected = !current.selected;
       return {
         ...prev,
@@ -252,7 +256,7 @@ export default function EmployeeEmiPayment() {
         const k = getLoanKey(m);
         const isPaidToday = Boolean(m.isAdvancePaid || m.alreadyPaidToday || ((m.todayPaidAmount || 0) >= (m.emiAmount || 0)));
         const isPending = Boolean(m.isPendingApproval);
-        if (!isPaidToday && !isPending && !m.isAdvancePaid && !m.isNpa) {
+        if (!isPaidToday && !isPending && !m.isAdvancePaid && !m.isNotDueYet && !m.isNpa) {
           const current = next[k] || {};
           next[k] = {
             ...current,
@@ -274,7 +278,7 @@ export default function EmployeeEmiPayment() {
       const m = groupMembers.find((gm) => getLoanKey(gm) === k) || individualLoans.find((il) => getLoanKey(il) === k);
       const isPaidToday = m ? Boolean(m.isAdvancePaid || m.alreadyPaidToday || ((m.todayPaidAmount || 0) >= (m.emiAmount || 0))) : false;
       const isPending = m ? Boolean(m.isPendingApproval) : false;
-      return !isPaidToday && !isPending && !m?.isAdvancePaid;
+      return !isPaidToday && !isPending && !m?.isAdvancePaid && !m?.isNotDueYet;
     })
     .reduce((sum, [, v]) => sum + (Number(v.amount) || 0), 0);
 
@@ -285,7 +289,7 @@ export default function EmployeeEmiPayment() {
       const m = groupMembers.find((gm) => getLoanKey(gm) === k) || individualLoans.find((il) => getLoanKey(il) === k);
       const isPaidToday = m ? Boolean(m.isAdvancePaid || m.alreadyPaidToday || ((m.todayPaidAmount || 0) >= (m.emiAmount || 0))) : false;
       const isPending = m ? Boolean(m.isPendingApproval) : false;
-      return !isPaidToday && !isPending && !(m?.isAdvancePaid);
+      return !isPaidToday && !isPending && !(m?.isAdvancePaid) && !(m?.isNotDueYet);
     })
     .map(([, v]) => ({ loanPaymentId: v.loanPaymentId, memberCode: v.memberCode, memberId: v.memberId, amount: Number(v.amount), payMode }));
 
@@ -780,7 +784,7 @@ export default function EmployeeEmiPayment() {
               <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', padding: '0 4px' }}>
                 {(() => {
                   const unpaidMembers = filteredGroupMembers.filter(
-                    (m) => !m.isAdvancePaid && !m.alreadyPaidToday && !m.isNpa && ((m.todayPaidAmount || 0) < (m.emiAmount || 0))
+                    (m) => !m.isAdvancePaid && !m.alreadyPaidToday && !m.isNotDueYet && !m.isNpa && ((m.todayPaidAmount || 0) < (m.emiAmount || 0))
                   );
                   const isAllUnpaidChecked = unpaidMembers.length > 0 && unpaidMembers.every((m) => collectionMap[getLoanKey(m)]?.selected);
                   return (
@@ -805,11 +809,13 @@ export default function EmployeeEmiPayment() {
                       groupMembers.forEach((m) => {
                         const k = getLoanKey(m);
                         const isPaidToday = Boolean(m.isAdvancePaid || m.alreadyPaidToday || ((m.todayPaidAmount || 0) >= (m.emiAmount || 0)));
+                        const isNotDueYet = Boolean(m.isNotDueYet);
                         const defaultEmi = m.emiAmount || m.suggestedAmount || 0;
                         reset[k] = {
-                          selected: !isPaidToday && !m.isNpa,
-                          amount: isPaidToday || m.isNpa ? 0 : defaultEmi,
+                          selected: !isPaidToday && !isNotDueYet && !m.isNpa,
+                          amount: isPaidToday || isNotDueYet || m.isNpa ? 0 : defaultEmi,
                           isNpa: Boolean(m.isNpa),
+                          isNotDueYet,
                           defaultAmount: defaultEmi,
                           loanPaymentId: m.loanPaymentId,
                           memberId: m.memberId,
@@ -831,9 +837,10 @@ export default function EmployeeEmiPayment() {
                 const k = getLoanKey(m);
                 const itemState = collectionMap[k] || { selected: false, amount: m.emiAmount };
                 const isAdvance = m.isAdvancePaid;
+                const isNotDueYet = Boolean(m.isNotDueYet);
                 const isPending = Boolean(m.isPendingApproval);
                 const isCollectedToday = Boolean(m.todayPaidAmount > 0 || (m.alreadyPaidToday && m.todayPaidAmount > 0));
-                const isPaidToday = isAdvance || isCollectedToday || isPending;
+                const isPaidToday = isAdvance || isCollectedToday || isPending || isNotDueYet;
 
                 return (
                   <div
@@ -898,6 +905,10 @@ export default function EmployeeEmiPayment() {
                             ) : isCollectedToday ? (
                               <span className="emp-badge emp-badge-success" style={{ fontSize: '0.72rem' }}>
                                 ✓ {PAY_MODE_LABEL[m.todayPayMode] ? `${PAY_MODE_LABEL[m.todayPayMode]} ` : ''}Paid
+                              </span>
+                            ) : isNotDueYet ? (
+                              <span className="emp-badge emp-badge-secondary" style={{ fontSize: '0.72rem' }}>
+                                ⏳ 1st EMI: {m.firstDueDate || 'Upcoming'} (Not Due Today)
                               </span>
                             ) : m.dueAmount <= 0 ? (
                               <span className="emp-badge emp-badge-secondary" style={{ fontSize: '0.72rem' }}>
@@ -1032,8 +1043,8 @@ export default function EmployeeEmiPayment() {
                   <input
                     type="checkbox"
                     checked={
-                      filteredIndividualLoans.length > 0 &&
-                      filteredIndividualLoans.filter((m) => !m.isAdvancePaid).every((m) => collectionMap[getLoanKey(m)]?.selected)
+                      filteredIndividualLoans.filter((m) => !m.isAdvancePaid && !m.isNotDueYet).length > 0 &&
+                      filteredIndividualLoans.filter((m) => !m.isAdvancePaid && !m.isNotDueYet).every((m) => collectionMap[getLoanKey(m)]?.selected)
                     }
                     onChange={(e) => handleSelectAll(e.target.checked, filteredIndividualLoans)}
                   />
@@ -1048,10 +1059,11 @@ export default function EmployeeEmiPayment() {
                 const k = getLoanKey(item);
                 const itemState = collectionMap[k] || { selected: false, amount: item.emiAmount };
                 const isAdvance = item.isAdvancePaid;
+                const isNotDueYet = Boolean(item.isNotDueYet);
                 const isPending = Boolean(item.isPendingApproval);
                 const isCollectedToday = Boolean(item.todayPaidAmount > 0 || (item.alreadyPaidToday && item.todayPaidAmount > 0));
                 const isCompleted = item.isCompleted || isCollectedToday;
-                const isDisabled = isAdvance || isCompleted || isPending;
+                const isDisabled = isAdvance || isCompleted || isPending || isNotDueYet;
 
                 return (
                   <div
@@ -1120,6 +1132,10 @@ export default function EmployeeEmiPayment() {
                             ) : item.dueAmount > 0 ? (
                               <span style={{ fontSize: '0.72rem', fontWeight: 800, color: '#dc2626', background: '#fee2e2', padding: '2px 8px', borderRadius: 6 }}>
                                 Due ₹{item.dueAmount}
+                              </span>
+                            ) : isNotDueYet ? (
+                              <span className="emp-badge emp-badge-secondary" style={{ fontSize: '0.72rem' }}>
+                                ⏳ 1st EMI: {item.firstDueDate || 'Upcoming'} (Not Due Today)
                               </span>
                             ) : (
                               <span className="emp-badge emp-badge-secondary" style={{ fontSize: '0.72rem' }}>

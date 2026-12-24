@@ -74,6 +74,27 @@ function isNpaMember({ loan, line, emiPaise, duesPaise, scheduledPaise, paidPais
   return behind * (PERIOD_DAYS[String(loan.mode || '').toLowerCase()] || 7) >= 60;
 }
 
+/**
+ * Ensures at least one installment is actually due on or before `asOfEnd` so loans disbursed
+ * today (with first EMI tomorrow or later) cannot have regular EMIs posted before due date.
+ */
+async function assertRegularEmiDue(loan, line, asOfEnd) {
+  const firstDueRaw = loan.schedule?.[0]?.dueDate || loan.emiStartDate;
+  const firstDue = firstDueRaw ? new Date(firstDueRaw) : null;
+  if (firstDue && firstDue > asOfEnd) {
+    const firstStr = firstDue.toISOString().slice(0, 10);
+    throw new HttpError(400, `First EMI date (${firstStr}) has not started yet for ${line.name} (${line.code}). Regular EMI cannot be posted today; use Advance Payment if collecting ahead.`);
+  }
+  const st = await borrowerState(loan, line, asOfEnd);
+  if (st.settled || !st.left.length) {
+    throw new HttpError(409, `Loan ${loan.loanId || loan.formId} is already settled or closed for ${line.name} (${line.code}).`);
+  }
+  if (!st.due.length) {
+    throw new HttpError(400, `No installment is due on this date for ${line.name} (${line.code}). Use Advance Payment to pay ahead.`);
+  }
+  return st;
+}
+
 function installmentOf(amountRupees, ratePct, term, mode, scheme) {
   try {
     const r = calculateLoan({
@@ -924,7 +945,7 @@ export async function getTodayDueList(req, res) {
   }
 
   const loans = await LoanPayment.find(loanQuery)
-    .select('_id loanId formId mode modeLabel group lines schedule loanType isSettled status totalAmountPaise branch')
+    .select('_id loanId formId mode modeLabel group lines schedule loanType isSettled status totalAmountPaise branch emiStartDate')
     .lean();
 
   const loanIds = loans.map((l) => l._id);
@@ -1046,10 +1067,10 @@ export async function getTodayDueList(req, res) {
     const exactInst = (l.schedule || []).find((s) => s.dueDate && new Date(s.dueDate).toISOString().slice(0, 10) === dateStr);
     const dueInst = (l.schedule || []).filter((s) => s.dueDate && new Date(s.dueDate) <= asOf);
 
-    // If loan does not meet today and has no past/current scheduled installments, skip
-    if (!meetsToday && !dueInst.length) return;
+    // Never list a loan in Today Due if no installment has fallen due on or before dateStr (e.g. disbursed today with first EMI tomorrow)
+    if (!dueInst.length) return;
 
-    const latest = exactInst || (dueInst.length ? dueInst[dueInst.length - 1] : l.schedule?.[0]);
+    const latest = exactInst || dueInst[dueInst.length - 1];
     if (!latest) return;
 
     (l.lines || []).forEach((line) => {
@@ -1067,12 +1088,12 @@ export async function getTodayDueList(req, res) {
       if (totalScheduledPaise > 0 && totalPaidPaise >= totalScheduledPaise) return;
 
       const dueSchedule = (l.schedule || []).filter((s) => s.dueDate && new Date(s.dueDate) <= asOf);
-      const expectedDuePaise = Math.max(emiPaise, dueSchedule.length * emiPaise);
+      const expectedDuePaise = dueSchedule.length * emiPaise;
       const duesPaise = Math.max(0, expectedDuePaise - totalPaidPaise);
 
       const fullEmi = emiPaise / 100;
       const collectedAmount = todayPaidPaise / 100;
-      const remainingDue = duesPaise > 0 ? (duesPaise / 100) : (todayPaidPaise >= emiPaise ? 0 : fullEmi);
+      const remainingDue = duesPaise > 0 ? (duesPaise / 100) : (todayPaidPaise >= emiPaise ? 0 : (meetsToday ? fullEmi : 0));
 
       // If loan doesn't meet today and dues are zero, skip
       if (!meetsToday && duesPaise <= 0) return;
@@ -2121,10 +2142,14 @@ export async function collectTodayDue(req, res) {
   if (!loan) throw new HttpError(404, 'Loan record not found');
 
   // Point 23: Block EMI collection on Sundays and Holidays
+  const todayEnd = new Date(`${todayDateString()}T23:59:59.999Z`);
   await assertNotSundayOrHoliday(new Date(), loan.branch);
 
   const line = (loan.lines || []).find((l) => l.code === memberCode) || loan.lines?.[0];
   if (!line) throw new HttpError(404, 'Borrower line not found in loan');
+
+  // Ensure first EMI due date has started and at least one installment is due today
+  await assertRegularEmiDue(loan, line, todayEnd);
 
   // Point 1: Block collection if already pending approval in system
   const existingPending = await AppEmiCollection.findOne({
@@ -3602,7 +3627,7 @@ export async function getEmiGroups(req, res) {
   let allLoans = (await LoanPayment.aggregate([
     { $match: castMatch },
     { $project: {
-      loanId: 1, formId: 1, mode: 1, modeLabel: 1, group: 1, lines: 1, isSettled: 1, status: 1, totalAmountPaise: 1, createdAt: 1, branch: 1, emiEndDate: 1,
+      loanId: 1, formId: 1, mode: 1, modeLabel: 1, group: 1, lines: 1, isSettled: 1, status: 1, totalAmountPaise: 1, createdAt: 1, branch: 1, emiEndDate: 1, emiStartDate: 1,
       first: { $arrayElemAt: [sched, 0] },
       n: { $size: sched },
       total: { $sum: '$schedule.installmentPaise' },
@@ -3710,6 +3735,8 @@ export async function getEmiGroups(req, res) {
     // Filter out settled loans (Point 3)
     const groupLoans = rawGroupLoans.filter((l) => !l.isSettled && l.status !== 'settled' && !settledKeySet.has(String(l._id)));
     if (!groupLoans.length && !groupDoc) continue;
+    const dueStartedLoans = groupLoans.filter((l) => (l._sch?.dueCount || 0) > 0);
+    if (!dueStartedLoans.length && req.query.showAll !== 'true') continue;
 
     // Determine meeting frequency
     let meetingType = (groupDoc?.meetingType || '').toLowerCase();
@@ -3800,6 +3827,7 @@ export async function getEmiGroups(req, res) {
 
     for (const l of groupLoans) {
       if (l.isSettled || l.status === 'settled' || settledKeySet.has(String(l._id))) continue;
+      if ((l._sch?.dueCount || 0) <= 0) continue; // First EMI date has not started yet
 
       for (const line of (l.lines || [])) {
         const codeKey = line.code ? String(line.code).toUpperCase().trim() : (line.member ? String(line.member) : '');
@@ -4036,29 +4064,34 @@ export async function getGroupEmiMembers(req, res) {
 
       // Strict endDay comparison so installments due on dateStr are included (Point 2 fix)
       const dueSchedule = (l.schedule || []).filter((s) => s.dueDate && new Date(s.dueDate) <= endDay);
+      const firstDueRaw = l.schedule?.[0]?.dueDate || l.emiStartDate;
+      const firstDueDate = firstDueRaw ? new Date(firstDueRaw).toISOString().slice(0, 10) : null;
+      const isNotDueYet = dueSchedule.length === 0;
       const expectedDuePaise = dueSchedule.length * emiPaise;
-      const advancePaise = Math.max(0, totalPaidPaise - expectedDuePaise);
-      const duesPaise = Math.max(0, expectedDuePaise - totalPaidPaise);
-      const oldDuePaise = Math.max(0, duesPaise - emiPaise);
+      const advancePaise = isNotDueYet ? 0 : Math.max(0, totalPaidPaise - expectedDuePaise);
+      const duesPaise = isNotDueYet ? 0 : Math.max(0, expectedDuePaise - totalPaidPaise);
+      const oldDuePaise = isNotDueYet ? 0 : Math.max(0, duesPaise - emiPaise);
 
-      const isAdvancePaid = advancePaise >= emiPaise;
+      const isAdvancePaid = !isNotDueYet && advancePaise >= emiPaise;
       const alreadyPaidToday = todayPaidPaise > 0;
-      const isFullyPaidToday = todayPaidPaise >= emiPaise && duesPaise === 0;
-      const memberPendingDue = duesPaise > 0 ? (duesPaise / 100) : (alreadyPaidToday ? 0 : emiPaise / 100);
+      const isFullyPaidToday = !isNotDueYet && todayPaidPaise >= emiPaise && duesPaise === 0;
+      const memberPendingDue = isNotDueYet ? 0 : (duesPaise > 0 ? (duesPaise / 100) : (alreadyPaidToday ? 0 : emiPaise / 100));
       const pendingPaise = pendingByKey.get(`${String(l._id)}_${String(line.code || '').trim().toUpperCase()}`) || 0;
-      const isNpa = isNpaMember({ loan: l, line, emiPaise, duesPaise, scheduledPaise: totalScheduledPaise, paidPaise: totalPaidPaise, dateStr });
+      const isNpa = !isNotDueYet && isNpaMember({ loan: l, line, emiPaise, duesPaise, scheduledPaise: totalScheduledPaise, paidPaise: totalPaidPaise, dateStr });
 
       members.push({
         isNpa,
+        isNotDueYet,
+        firstDueDate,
         loanPaymentId: l._id,
         loanId: l.loanId || l.receiptNo,
         memberId: line.member?._id || line.member,
         memberCode: line.code,
         memberName: line.name,
         emiAmount: emiPaise / 100,
-        // Item 4 Fix: suggestedAmount / default editable amount MUST be regular EMI, not total due!
-        suggestedAmount: emiPaise / 100,
-        totalDue: duesPaise > 0 ? (duesPaise + todayPaidPaise) / 100 : emiPaise / 100,
+        // Item 4 Fix: suggestedAmount / default editable amount MUST be regular EMI when due, 0 when not due yet
+        suggestedAmount: isNotDueYet ? 0 : emiPaise / 100,
+        totalDue: isNotDueYet ? 0 : (duesPaise > 0 ? (duesPaise + todayPaidPaise) / 100 : emiPaise / 100),
         dueAmount: memberPendingDue, // includes old due
         oldDue: oldDuePaise / 100,
         todayPaidAmount: todayPaidPaise / 100,
@@ -4076,7 +4109,7 @@ export async function getGroupEmiMembers(req, res) {
     }
   }
 
-  const live = members.filter((m) => !m.isNpa); // an NPA member is not part of the actual collection or the due of the day
+  const live = members.filter((m) => !m.isNpa && !m.isNotDueYet); // NPA and not-yet-started loans are excluded from today's due totals
   const totalActualCollection = live.reduce((s, m) => s + (m.emiAmount || 0), 0);
   const totalCollectedToday = members.reduce((s, m) => s + (m.todayPaidAmount || 0), 0);
   // Remaining due includes all pending dues (Point 2 fix)
@@ -4102,7 +4135,9 @@ export async function collectBulkEmi(req, res) {
   }
 
   const results = [];
-  const paidOn = date ? new Date(date) : new Date();
+  const asOfStr = /^\d{4}-\d{2}-\d{2}$/.test(cleanStr(date)) ? cleanStr(date) : todayDateString();
+  const paidOn = date ? new Date(date) : new Date(`${asOfStr}T00:00:00.000Z`);
+  const paidDayEnd = new Date(`${asOfStr}T23:59:59.999Z`);
   const staffCode = req.user?.employeeCode || '';
 
   // Point 23: Block EMI collection on Sundays and Holidays
@@ -4149,6 +4184,9 @@ export async function collectBulkEmi(req, res) {
 
       const line = (p.lines || []).find((l) => (it.memberCode && l.code === it.memberCode) || (it.memberId && String(l.member) === String(it.memberId))) || p.lines?.[0];
       if (!line) throw new Error('Borrower not found in loan');
+
+      // Block regular EMI posting if first EMI due date has not started yet (e.g. disbursed today, first EMI tomorrow)
+      await assertRegularEmiDue(p, line, paidDayEnd);
 
       // Point 2: Prevent duplicate items within the same batch payload
       const dedupeKey = `${String(p._id)}_${String(line.code || '').trim().toUpperCase()}`;
@@ -4404,17 +4442,22 @@ export async function getIndividualLoans(req, res) {
       // Finished loan
       if (totalScheduledPaise > 0 && totalPaidPaise >= totalScheduledPaise) continue;
 
-      const dueSchedule = (l.schedule || []).filter((s) => s.dueDate && new Date(s.dueDate) <= new Date(dateStr));
+      const dueSchedule = (l.schedule || []).filter((s) => s.dueDate && new Date(s.dueDate) <= endDay);
+      const firstDueRaw = l.schedule?.[0]?.dueDate || l.emiStartDate;
+      const firstDueDate = firstDueRaw ? new Date(firstDueRaw).toISOString().slice(0, 10) : null;
+      const isNotDueYet = dueSchedule.length === 0;
       const expectedDuePaise = dueSchedule.length * emiPaise;
-      const advancePaise = Math.max(0, totalPaidPaise - expectedDuePaise);
-      const duesPaise = Math.max(0, expectedDuePaise - totalPaidPaise);
+      const advancePaise = isNotDueYet ? 0 : Math.max(0, totalPaidPaise - expectedDuePaise);
+      const duesPaise = isNotDueYet ? 0 : Math.max(0, expectedDuePaise - totalPaidPaise);
 
-      const isAdvancePaid = advancePaise >= emiPaise;
+      const isAdvancePaid = !isNotDueYet && advancePaise >= emiPaise;
       const alreadyPaidToday = todayPaidPaise > 0;
       const isCompleted = alreadyPaidToday || isAdvancePaid;
       const pendingPaise = pendingByKey.get(`${String(l._id)}_${String(line.code || '').trim().toUpperCase()}`) || 0;
 
       items.push({
+        isNotDueYet,
+        firstDueDate,
         loanPaymentId: l._id,
         loanId: l.loanId || l.receiptNo,
         memberId: line.member?._id || line.member,
@@ -4423,9 +4466,9 @@ export async function getIndividualLoans(req, res) {
         loanType: l.loanType || loanType,
         mode: l.mode || l.modeLabel || 'monthly',
         emiAmount: emiPaise / 100,
-        totalDue: emiPaise / 100,
-        suggestedAmount: emiPaise / 100,
-        dueAmount: duesPaise / 100,
+        totalDue: isNotDueYet ? 0 : emiPaise / 100,
+        suggestedAmount: isNotDueYet ? 0 : emiPaise / 100,
+        dueAmount: isNotDueYet ? 0 : duesPaise / 100,
         todayPaidAmount: todayPaidPaise / 100,
         collectedAmount: todayPaidPaise / 100,
         advanceAmount: advancePaise / 100,
@@ -7053,7 +7096,7 @@ export async function createOnlineEmiQr(req, res) {
   if (Number.isNaN(paidOn.getTime())) throw new HttpError(422, 'Choose a valid date');
   await assertNotSundayOrHoliday(paidOn);
   const staffCode = req.user?.employeeCode || '';
-  const today = startOfToday();
+  const dateEnd = new Date(`${dateStr}T23:59:59.999Z`);
   const items = [];
   const seen = new Set();
   let total = 0;
@@ -7073,8 +7116,7 @@ export async function createOnlineEmiQr(req, res) {
       throw new HttpError(409, `The EMI of ${line.name} (${line.code}) is already waiting for approval`);
     }
     // eslint-disable-next-line no-await-in-loop
-    const st = await borrowerState(p, line, today);
-    if (st.settled || !st.left.length) throw new HttpError(422, `${line.name} (${line.code}) has nothing left to pay`);
+    const st = await assertRegularEmiDue(p, line, dateEnd);
     if (amountPaise > st.totals.outstanding) throw new HttpError(422, `${line.name}: the amount is more than what is left to pay (₹${st.totals.outstanding / 100})`);
     items.push({ loanPayment: p._id, loanId: p.loanId, memberCode: line.code, memberName: line.name, amountPaise });
     total += amountPaise;
