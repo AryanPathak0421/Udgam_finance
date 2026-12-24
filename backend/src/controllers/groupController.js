@@ -367,20 +367,19 @@ export async function saveDisbursement(req, res) {
   if (!Number.isInteger(loans) || loans < 0 || loans > 100000) v.add('loans', 'Enter a whole number of loans (0 removes the month)');
   v.throwIfAny();
 
-  // Commission already paid for these loans must not be rewritten.
+  // Prevent reducing past disbursements below already cash/OTP-paid commissions; adding loans safely creates pending top-ups
+  const existing = await GroupDisbursement.findOne({ group: g._id, month });
   const ctx = await loadRuleContext();
   const rule = ruleForMonth(ctx, month);
-  if (rule) {
+  if (rule && loans < (existing?.loans ?? 0)) {
     const months = payoutMonths(month, rule);
-    const paid = await GroupLeaderCommission.exists({ group: g._id, month: { $in: months }, status: 'deposited' });
+    const paid = await GroupLeaderCommission.exists({ group: g._id, month: { $in: months }, status: 'deposited', autoPaid: { $ne: true } });
     if (paid) {
-      throw new HttpError(409, 'Commission for these loans has already been deposited, so this month cannot be changed.', {
+      throw new HttpError(409, 'Commission for these loans has already been deposited, so the count cannot be reduced.', {
         month: 'Commission already deposited for this month',
       });
     }
   }
-
-  const existing = await GroupDisbursement.findOne({ group: g._id, month });
   if (loans === 0) {
     if (existing) await existing.deleteOne();
   } else if (existing) {

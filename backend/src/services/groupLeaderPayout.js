@@ -80,14 +80,38 @@ export async function loadRealDisbursements(codes) {
   return map;
 }
 
+let monthIndexSynced = false;
+
+/**
+ * Ensures the legacy unique index on `(group, month)` is replaced with a non-unique index
+ * so incremental loans disbursed after a month was already deposited can create a pending top-up entry.
+ */
+async function ensureNonUniqueMonthIndex() {
+  if (monthIndexSynced || GroupLeaderCommission.db?.readyState !== 1) return;
+  monthIndexSynced = true;
+  try {
+    const col = GroupLeaderCommission.collection;
+    if (!col?.indexes) return;
+    const idxs = await col.indexes();
+    const legacy = idxs.find((i) => i.unique && i.key?.group === 1 && i.key?.month === 1 && Object.keys(i.key).length === 2);
+    if (legacy) {
+      await col.dropIndex(legacy.name);
+      await col.createIndex({ group: 1, month: 1 });
+    }
+  } catch (err) {
+    console.warn('[GroupLeaderCommission] index migration skipped:', err.message);
+  }
+}
+
 /**
  * Brings one group's commission entries in line with its disbursements and the rules.
- * - new payout months get a pending entry
+ * - new payout months (or newly added loans for an already-deposited month) get a pending entry for the remaining balance
  * - pending entries are updated (an outstanding OTP is cancelled if the amount changed)
- * - pending entries that no longer earn anything are removed
- * - deposited entries are never touched: what was paid stays as paid
+ * - pending entries (and obsolete autoPaid cutoff rows) that no longer earn anything are removed
+ * - genuine deposited (OTP/Admin paid) entries are never altered or deleted
  */
 export async function syncGroupEntries(group, ctx, realByGroup) {
+  await ensureNonUniqueMonthIndex();
   // the loans really paid out; the counts entered by hand (the first version) count for the months that have no real loan
   const manual = await GroupDisbursement.find({ group: group._id });
   const codeKey = String(group.code || '').trim().toUpperCase();
@@ -121,69 +145,112 @@ export async function syncGroupEntries(group, ctx, realByGroup) {
     }
   }
 
-  const existing = await GroupLeaderCommission.find({ group: group._id }).select('+otpHash');
-  const byMonth = new Map(existing.map((e) => [e.month, e]));
+  const existing = await GroupLeaderCommission.find({ group: group._id }).select('+otpHash').sort({ createdAt: 1 });
+  const byMonth = new Map();
+  for (const e of existing) {
+    if (!byMonth.has(e.month)) byMonth.set(e.month, []);
+    byMonth.get(e.month).push(e);
+  }
   const stats = { created: 0, updated: 0, removed: 0, unchanged: 0, skippedNoRule };
 
   for (const [month, p] of payouts) {
     const perLoanPaise = p.rates.size === 1 ? [...p.rates][0] : undefined;
-    const e = byMonth.get(month);
-    if (!e) {
+    const list = byMonth.get(month) || [];
+    const paidManual = list.filter((x) => x.status === 'deposited' && !x.autoPaid);
+    const staleAuto = list.filter((x) => x.status === 'deposited' && x.autoPaid);
+    const pendings = list.filter((x) => x.status === 'pending');
+
+    for (const a of staleAuto) {
+      // eslint-disable-next-line no-await-in-loop
+      await a.deleteOne();
+      stats.removed += 1;
+    }
+
+    const paidPaise = paidManual.reduce((s, x) => s + Math.max(x.amountPaise || 0, x.originalAmountPaise || 0), 0);
+    const paidLoans = paidManual.reduce((s, x) => s + (x.loans || 0), 0);
+    const remPaise = Math.max(0, p.amountPaise - paidPaise);
+    const remLoans = remPaise > 0 ? Math.max(1, p.loans - paidLoans) : 0;
+
+    if (remPaise === 0) {
+      for (const pe of pendings) {
+        // eslint-disable-next-line no-await-in-loop
+        await pe.deleteOne();
+        stats.removed += 1;
+      }
+      if (paidManual.length) stats.unchanged += paidManual.length;
+      continue;
+    }
+
+    const primaryPending = pendings[0];
+    for (const dup of pendings.slice(1)) {
+      // eslint-disable-next-line no-await-in-loop
+      await dup.deleteOne();
+      stats.removed += 1;
+    }
+
+    if (!primaryPending) {
       // eslint-disable-next-line no-await-in-loop
       await GroupLeaderCommission.create({
         group: group._id,
         branch: group.branch,
         month,
-        loans: p.loans,
+        loans: remLoans,
         perLoanPaise,
-        amountPaise: p.amountPaise,
+        amountPaise: remPaise,
         status: 'pending',
       });
       stats.created += 1;
-    } else if (e.status === 'pending') {
-      if (e.loans === p.loans && e.amountPaise === p.amountPaise) {
-        stats.unchanged += 1;
-      } else {
-        e.loans = p.loans;
-        e.amountPaise = p.amountPaise;
-        e.perLoanPaise = perLoanPaise;
-        e.otpHash = undefined; // the OTP message quoted the old amount
-        e.otpExpiresAt = undefined;
-        e.otpAttempts = 0;
-        // eslint-disable-next-line no-await-in-loop
-        await e.save();
-        stats.updated += 1;
-      }
+    } else if (primaryPending.loans === remLoans && primaryPending.amountPaise === remPaise) {
+      stats.unchanged += 1;
+    } else {
+      primaryPending.loans = remLoans;
+      primaryPending.amountPaise = remPaise;
+      primaryPending.perLoanPaise = perLoanPaise;
+      primaryPending.otpHash = undefined; // the OTP message quoted the old amount
+      primaryPending.otpExpiresAt = undefined;
+      primaryPending.otpAttempts = 0;
+      // eslint-disable-next-line no-await-in-loop
+      await primaryPending.save();
+      stats.updated += 1;
+    }
+  }
+
+  // Older pre-cutoff loans: months without post-cutoff payouts are recorded as autoPaid (deposited) unless already manually paid
+  for (const [month, p] of autoPaid) {
+    if (payouts.has(month)) continue;
+    const perLoanPaise = p.rates.size === 1 ? [...p.rates][0] : undefined;
+    const list = byMonth.get(month) || [];
+    if (list.some((x) => x.status === 'deposited' && !x.autoPaid)) {
+      stats.unchanged += 1;
+      continue;
+    }
+    const existingAuto = list.find((x) => x.status === 'deposited' && x.autoPaid);
+    const firstPending = list.find((x) => x.status === 'pending');
+    const targetDoc = existingAuto || firstPending;
+    if (!targetDoc) {
+      // eslint-disable-next-line no-await-in-loop
+      await GroupLeaderCommission.create({ group: group._id, branch: group.branch, month, loans: p.loans, perLoanPaise, amountPaise: p.amountPaise, status: 'deposited', depositedAt: monthEnd(month), autoPaid: true });
+      stats.created += 1;
+    } else if (!existingAuto && firstPending) {
+      firstPending.loans = p.loans;
+      firstPending.perLoanPaise = perLoanPaise;
+      firstPending.amountPaise = p.amountPaise;
+      firstPending.status = 'deposited';
+      firstPending.depositedAt = monthEnd(month);
+      firstPending.autoPaid = true;
+      firstPending.otpHash = undefined;
+      firstPending.otpExpiresAt = undefined;
+      firstPending.otpAttempts = 0;
+      // eslint-disable-next-line no-await-in-loop
+      await firstPending.save();
+      stats.updated += 1;
     } else {
       stats.unchanged += 1;
     }
   }
-  // the older loans: a month that only has them is paid by itself (an entry that was already deposited stays as it is)
-  for (const [month, p] of autoPaid) {
-    if (payouts.has(month)) continue; // the month also has newer loans: its entry is for those, the older ones are taken as paid
-    const perLoanPaise = p.rates.size === 1 ? [...p.rates][0] : undefined;
-    const e = byMonth.get(month);
-    if (!e) {
-      // eslint-disable-next-line no-await-in-loop
-      await GroupLeaderCommission.create({ group: group._id, branch: group.branch, month, loans: p.loans, perLoanPaise, amountPaise: p.amountPaise, status: 'deposited', depositedAt: monthEnd(month), autoPaid: true });
-      stats.created += 1;
-    } else if (e.status === 'pending') {
-      e.loans = p.loans;
-      e.perLoanPaise = perLoanPaise;
-      e.amountPaise = p.amountPaise;
-      e.status = 'deposited';
-      e.depositedAt = monthEnd(month);
-      e.autoPaid = true;
-      e.otpHash = undefined;
-      e.otpExpiresAt = undefined;
-      e.otpAttempts = 0;
-      // eslint-disable-next-line no-await-in-loop
-      await e.save();
-      stats.updated += 1;
-    }
-  }
+
   for (const e of existing) {
-    if (!payouts.has(e.month) && !autoPaid.has(e.month) && e.status === 'pending') {
+    if (!payouts.has(e.month) && !autoPaid.has(e.month) && (e.status === 'pending' || e.autoPaid)) {
       // eslint-disable-next-line no-await-in-loop
       await e.deleteOne();
       stats.removed += 1;

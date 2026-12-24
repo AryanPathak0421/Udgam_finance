@@ -224,7 +224,10 @@ function DueTab({ canPay }) {
                   <td data-label="Group">{g.groupName}</td>
                   <td data-label="Leader">{g.leaderName}</td>
                   <td data-label="Mobile">{g.leaderMobile || '—'}</td>
-                  <td data-label="Months" className="num">{g.entries.length}</td>
+                  <td data-label="Months" className="num">
+                    {g.entries.length}
+                    <div className="muted small">{g.entries.map((en) => `${en.month.slice(5)}/${en.month.slice(2, 4)}: ₹${en.amount}`).join(' · ')}</div>
+                  </td>
                   <td data-label="Loans" className="num">{g.loans}{g.loanMonths && g.loanMonths !== g.loans ? <div className="muted small">{g.loanMonths} loan-mo</div> : null}</td>
                   <td data-label="Due" className="num"><strong>{inr(g.totalDue)}</strong></td>
                   {canPay && <td data-label="Actions" className="actions-col"><button className="btn sm primary" onClick={() => setPay(g)}>Pay</button></td>}
@@ -300,7 +303,11 @@ function ReportTab() {
                     <td data-label="Loans" className="num">{e.loans}{e.legacySummary ? <div className="muted small">legacy</div> : null}</td>
                     <td data-label="Per loan" className="num">{e.perLoan !== null ? inr(e.perLoan) : e.legacySummary ? 'Legacy paid' : e.autoPaid ? 'Auto' : 'Mixed'}</td>
                     <td data-label="Commission" className="num"><strong>{inr(e.amount)}</strong></td>
-                    <td data-label="Status"><span className={`badge ${e.status === 'deposited' ? 'green' : 'grey'}`}>{e.status === 'deposited' ? `Paid ${e.depositedAt ? new Date(e.depositedAt).toLocaleDateString('en-IN') : ''}` : 'Pending'}</span></td>
+                    <td data-label="Status">
+                      <span className={`badge ${e.status === 'deposited' ? 'green' : 'grey'}`}>
+                        {e.status === 'deposited' ? (e.autoPaid ? 'Auto (cutoff)' : `Paid ${e.depositedAt ? new Date(e.depositedAt).toLocaleDateString('en-IN') : ''}`) : 'Pending'}
+                      </span>
+                    </td>
                   </tr>
                 ))}
               </tbody>
@@ -370,6 +377,7 @@ function PaidTab() {
               <thead>
                 <tr>
                   <th>Paid on</th>
+                  <th>Commission month</th>
                   <th>Group code</th>
                   <th>Group</th>
                   <th>Leader</th>
@@ -383,13 +391,14 @@ function PaidTab() {
                 {items.map((e) => (
                   <tr key={e.id}>
                     <td data-label="Paid on"><strong>{e.depositedAt ? new Date(e.depositedAt).toLocaleDateString('en-IN') : '—'}</strong></td>
+                    <td data-label="Commission month">{monthLabel(e.month)}</td>
                     <td data-label="Group code"><strong>{e.groupCode}</strong></td>
                     <td data-label="Group">{e.groupName}</td>
                     <td data-label="Leader">{e.leaderName}</td>
                     <td data-label="Mobile">{e.leaderMobile}</td>
                     <td data-label="Loans" className="num">{e.loans}</td>
                     <td data-label="Commission" className="num"><strong>{inr(e.amount)}</strong></td>
-                    <td data-label="Status"><span className="badge green">Paid</span></td>
+                    <td data-label="Status"><span className="badge green">{e.autoPaid ? 'Auto (cutoff)' : 'Paid'}</span></td>
                   </tr>
                 ))}
               </tbody>

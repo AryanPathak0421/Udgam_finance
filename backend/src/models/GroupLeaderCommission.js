@@ -32,7 +32,8 @@ const entrySchema = new mongoose.Schema(
   { timestamps: true }
 );
 
-entrySchema.index({ group: 1, month: 1 }, { unique: true });
+entrySchema.index({ group: 1, month: 1 });
+entrySchema.index({ group: 1, month: 1, status: 1 });
 entrySchema.index({ month: 1, status: 1 });
 
 export const GroupLeaderCommission = mongoose.model('GroupLeaderCommission', entrySchema);
