@@ -13,6 +13,7 @@ import { branchFilter, showMobile } from './groupController.js';
 import { slowRun } from '../services/slowRun.js';
 
 const DAY_NAMES = ['SUNDAY', 'MONDAY', 'TUESDAY', 'WEDNESDAY', 'THURSDAY', 'FRIDAY', 'SATURDAY'];
+const PERIOD_DAYS = { daily: 1, weekly: 7, biweekly: 14, fortnightly: 14, monthly: 30 };
 const iso = (d) => (d ? new Date(d).toISOString().slice(0, 10) : null);
 const rupees = (p) => Math.round((p || 0)) / 100;
 const round2 = (n) => Math.round((n || 0) * 100) / 100;
@@ -84,7 +85,13 @@ async function loadPaymentsForBatch(part, from, toEnd) {
     ]),
     EmiPayment.aggregate([
       { $match: { loanPayment: { $in: part }, status: 'paid', legacy: { $ne: true }, paidOn: { $gte: from, $lte: toEnd } } },
-      { $group: { _id: { lp: '$loanPayment', code: '$memberCode' }, periodPaid: { $sum: '$amountPaise' } } },
+      {
+        $group: {
+          _id: { lp: '$loanPayment', code: '$memberCode' },
+          periodPaid: { $sum: '$amountPaise' },
+          periodNpaPaid: { $sum: { $cond: [{ $eq: ['$npa', true] }, '$amountPaise', 0] } },
+        },
+      },
     ]),
     LoanSettlement.find({ loanPayment: { $in: part }, status: 'active' }).select('loanPayment memberCode settledOn kind').lean(),
   ]);
@@ -104,6 +111,7 @@ async function loadPaymentsForBatch(part, from, toEnd) {
   const totalBy = new Map(totalAgg.map((x) => [`${x._id.lp}|${String(x._id.code || '').trim().toUpperCase()}`, x.totalPaid]));
   const beforeTotalBy = new Map(beforeTotalAgg.map((x) => [`${x._id.lp}|${String(x._id.code || '').trim().toUpperCase()}`, x.totalPaid]));
   const periodBy = new Map(periodAgg.map((x) => [`${x._id.lp}|${String(x._id.code || '').trim().toUpperCase()}`, x.periodPaid]));
+  const periodNpaBy = new Map(periodAgg.map((x) => [`${x._id.lp}|${String(x._id.code || '').trim().toUpperCase()}`, x.periodNpaPaid || 0]));
   const closedLoans = new Map();
   const closed = new Map();
   settlements.forEach((s) => {
@@ -113,7 +121,7 @@ async function loadPaymentsForBatch(part, from, toEnd) {
     else closedLoans.set(String(s.loanPayment), info);
   });
 
-  return { byItem, beforeByItem, totalBy, beforeTotalBy, periodBy, closed, closedLoans };
+  return { byItem, beforeByItem, totalBy, beforeTotalBy, periodBy, periodNpaBy, closed, closedLoans };
 }
 
 /** Allocates raw receipts across schedule installments (itemized first, unallocated FIFO). */
@@ -142,7 +150,7 @@ function allocatePerInstallment(schedule, extra, itemMap, rawTotalPaid) {
 /**
  * Computes schedule & payment metrics for one borrower line up to `toEnd` and within `[from, toEnd]`.
  */
-function computeLineMetrics(loan, line, { byItem, beforeByItem, totalBy, beforeTotalBy, periodBy, closed, closedLoans }, from, toEnd) {
+function computeLineMetrics(loan, line, { byItem, beforeByItem, totalBy, beforeTotalBy, periodBy, periodNpaBy, closed, closedLoans }, from, toEnd) {
   const codeKey = String(line.code || '').trim().toUpperCase();
   const key = `${loan._id}|${codeKey}`;
   const itemPaidMap = byItem.get(key) || new Map();
@@ -159,10 +167,12 @@ function computeLineMetrics(loan, line, { byItem, beforeByItem, totalBy, beforeT
   const rawTotalPaid = totalBy.get(key) || 0;
   const rawBeforePaid = beforeTotalBy.get(key) || 0;
   const periodPaidPaise = periodBy.get(key) || 0;
+  const periodNpaPaidPaise = periodNpaBy?.get(key) || 0;
 
   if (settledBeforeFrom && periodPaidPaise <= 0) {
     return {
       skip: true,
+      isNpa: false,
       settledAtEnd: true,
       scheduledTotalPaise: 0,
       scheduledUpToEndPaise: 0,
@@ -177,6 +187,7 @@ function computeLineMetrics(loan, line, { byItem, beforeByItem, totalBy, beforeT
       emiPaise: (schedule[0]?.installmentPaise || 0) + extra,
       periodDemandPaise: 0,
       periodPaidPaise: 0,
+      periodNpaPaidPaise: 0,
       periodDueLeftPaise: 0,
     };
   }
@@ -236,8 +247,23 @@ function computeLineMetrics(loan, line, { byItem, beforeByItem, totalBy, beforeT
 
   const emiPaise = (schedule[0]?.installmentPaise || 0) + extra;
 
+  // Match Employee App NPA definition: tagged NPA, term ended before `from` with unpaid balance (or NPA payment), or 60+ days overdue
+  const endDayStr = iso(loan.emiEndDate);
+  const pastTermBeforePeriod = Boolean(endDayStr && new Date(`${endDayStr}T00:00:00.000Z`).getTime() < fromT);
+  const periodDays = PERIOD_DAYS[String(loan.mode || '').toLowerCase()] || 7;
+  const behind = emiPaise > 0 ? dueUpToEndPaise / emiPaise : 0;
+  const isNpa = Boolean(
+    loan.npa ||
+    loan.isNpa ||
+    loan.status === 'npa' ||
+    line?.isNpa ||
+    (pastTermBeforePeriod && (outstandingPaise > 0 || (periodPaidPaise > 0 && periodNpaPaidPaise >= periodPaidPaise))) ||
+    (outstandingPaise > 0 && behind * periodDays >= 60)
+  );
+
   return {
     skip: false,
+    isNpa,
     settledAtEnd,
     scheduledTotalPaise,
     scheduledUpToEndPaise,
@@ -252,12 +278,14 @@ function computeLineMetrics(loan, line, { byItem, beforeByItem, totalBy, beforeT
     emiPaise,
     periodDemandPaise,
     periodPaidPaise,
+    periodNpaPaidPaise,
     periodDueLeftPaise,
   };
 }
 
-function shouldIncludeBorrower(m) {
+function shouldIncludeBorrower(m, includeNpa = false) {
   if (!m || m.skip) return false;
+  if (!includeNpa && m.isNpa) return false;
   if (m.scheduledUpToEndPaise <= 0 && m.periodPaidPaise <= 0) return false;
   if (m.outstandingPaise <= 0 && m.periodPaidPaise <= 0 && m.collectiblePaise <= 0) return false;
   return true;
@@ -269,6 +297,10 @@ function shouldIncludeBorrower(m) {
 async function buildCdsSummary(req) {
   const { from, to, toEnd } = parsePeriod(req);
   const scope = branchScope(req);
+  const includeNpa = req.query.includeNpa === '1' || req.query.includeNpa === 'true';
+  let excludedNpaCount = 0;
+  let excludedNpaDuePaise = 0;
+  let excludedNpaReceivePaise = 0;
 
   const [branches, groupDocs, staffMap, loanIds, pendingAppStats] = await Promise.all([
     Branch.find({}).select('code name').lean(),
@@ -335,7 +367,7 @@ async function buildCdsSummary(req) {
       parts.slice(i, i + 3).map(async (part) => {
         const [loans, payInfo] = await Promise.all([
           LoanPayment.find({ _id: { $in: part } })
-            .select('branch group employeeCode createdByCode installments lines schedule')
+            .select('branch group employeeCode createdByCode installments mode emiEndDate npa lines schedule')
             .lean(),
           loadPaymentsForBatch(part, from, toEnd),
         ]);
@@ -355,7 +387,12 @@ async function buildCdsSummary(req) {
           for (const line of loan.lines || []) {
             const codeKey = String(line.code || '').trim().toUpperCase() || String(line.member || '');
             const m = computeLineMetrics(loan, line, payInfo, from, toEnd);
-            if (!shouldIncludeBorrower(m)) continue;
+            if (!includeNpa && m.isNpa && shouldIncludeBorrower(m, true)) {
+              excludedNpaCount += 1;
+              excludedNpaDuePaise += m.dueUpToEndPaise;
+              excludedNpaReceivePaise += m.periodPaidPaise;
+            }
+            if (!shouldIncludeBorrower(m, includeNpa)) continue;
 
             if (codeKey) entry.activeMemberCodes.add(codeKey);
             entry.totalCollectionPaise += m.collectiblePaise;
@@ -404,6 +441,10 @@ async function buildCdsSummary(req) {
   return {
     from: iso(from),
     to: iso(to),
+    includeNpa,
+    excludedNpaCount,
+    excludedNpaDue: rupees(excludedNpaDuePaise),
+    excludedNpaReceive: rupees(excludedNpaReceivePaise),
     pendingAppCount: pendingStat.count || 0,
     pendingAppAmount: rupees(pendingStat.amountPaise || 0),
     rows,
@@ -427,6 +468,7 @@ async function buildCdsGroupDetail(req) {
 
   const { from, to, toEnd } = parsePeriod(req);
   const scope = branchScope(req);
+  const includeNpa = req.query.includeNpa === '1' || req.query.includeNpa === 'true';
 
   const groupRx = new RegExp(`^\\s*${escapeRegex(groupCode)}\\s*$`, 'i');
   const [groupDoc, staffMap, loans] = await Promise.all([
@@ -436,7 +478,7 @@ async function buildCdsGroupDetail(req) {
       .lean(),
     resolveStaffNames(),
     LoanPayment.find({ status: 'paid', 'group.code': groupRx, ...scope })
-      .select('loanId formId branch group paidOn installments schemeName employeeCode createdByCode lines schedule')
+      .select('loanId formId branch group paidOn installments mode emiEndDate npa schemeName employeeCode createdByCode lines schedule')
       .sort({ paidOn: 1, _id: 1 })
       .lean(),
   ]);
@@ -457,6 +499,7 @@ async function buildCdsGroupDetail(req) {
         totalBy: new Map(),
         beforeTotalBy: new Map(),
         periodBy: new Map(),
+        periodNpaBy: new Map(),
         closed: new Map(),
         closedLoans: new Map(),
       }),
@@ -474,11 +517,17 @@ async function buildCdsGroupDetail(req) {
   );
 
   const rows = [];
+  let excludedNpaCount = 0;
+  let excludedNpaDuePaise = 0;
   for (const loan of loans) {
     for (const line of loan.lines || []) {
       const codeKey = String(line.code || '').trim().toUpperCase();
       const m = computeLineMetrics(loan, line, payInfo, from, toEnd);
-      if (!shouldIncludeBorrower(m)) continue;
+      if (!includeNpa && m.isNpa && shouldIncludeBorrower(m, true)) {
+        excludedNpaCount += 1;
+        excludedNpaDuePaise += m.dueUpToEndPaise;
+      }
+      if (!shouldIncludeBorrower(m, includeNpa)) continue;
 
       const info = memberMeta.get(codeKey) || {};
       rows.push({
@@ -523,6 +572,9 @@ async function buildCdsGroupDetail(req) {
   return {
     from: iso(from),
     to: iso(to),
+    includeNpa,
+    excludedNpaCount,
+    excludedNpaDue: rupees(excludedNpaDuePaise),
     group: {
       groupCode,
       groupName,

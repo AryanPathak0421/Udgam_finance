@@ -44,6 +44,7 @@ export default function CdsReports() {
   const [branch, setBranch] = useState('');
   const [from, setFrom] = useState(todayIso());
   const [to, setTo] = useState(todayIso());
+  const [includeNpa, setIncludeNpa] = useState(false);
 
   const [summaryData, setSummaryData] = useState(null);
   const [summaryLoading, setSummaryLoading] = useState(false);
@@ -81,7 +82,12 @@ export default function CdsReports() {
     setSummaryLoading(true);
     setSummaryError('');
     try {
-      const res = await api.reports.cdsSummary({ branch: branch || undefined, from, to });
+      const res = await api.reports.cdsSummary({
+        branch: branch || undefined,
+        from,
+        to,
+        includeNpa: includeNpa ? '1' : undefined,
+      });
       setSummaryData(res);
     } catch (err) {
       setSummaryError(err.message || 'Failed to load CDS report');
@@ -91,7 +97,7 @@ export default function CdsReports() {
     }
   }
 
-  async function loadGroupDetail(groupCode, branchOverride) {
+  async function loadGroupDetail(groupCode, branchOverride, includeNpaOverride) {
     const code = String(groupCode || '').trim().toUpperCase();
     if (!code) return;
     setSelectedGroupCode(code);
@@ -99,11 +105,13 @@ export default function CdsReports() {
     setDetailError('');
     try {
       const bParam = branchOverride !== undefined ? branchOverride : branch;
+      const npaFlag = includeNpaOverride !== undefined ? includeNpaOverride : includeNpa;
       const res = await api.reports.cdsGroup({
         groupCode: code,
         branch: bParam || undefined,
         from,
         to,
+        includeNpa: npaFlag ? '1' : undefined,
       });
       setDetailData(res);
     } catch (err) {
@@ -389,6 +397,15 @@ export default function CdsReports() {
             To <input type="date" value={to} min={from || undefined} onChange={(e) => setTo(e.target.value)} aria-label="To date" />
           </label>
 
+          <label className="small" style={{ display: 'flex', alignItems: 'center', gap: 6, margin: 0, cursor: 'pointer' }}>
+            <input
+              type="checkbox"
+              checked={includeNpa}
+              onChange={(e) => setIncludeNpa(e.target.checked)}
+            />
+            Include NPA
+          </label>
+
           <button type="submit" className="btn primary" disabled={summaryLoading || detailLoading}>
             {(summaryLoading || detailLoading) ? 'Loading…' : 'Show Report'}
           </button>
@@ -418,6 +435,11 @@ export default function CdsReports() {
             <ErrorState message={detailError} onRetry={() => loadGroupDetail(selectedGroupCode)} />
           ) : detailData ? (
             <>
+              {detailData.excludedNpaCount > 0 && (
+                <div className="notice" style={{ marginBottom: 12 }}>
+                  <strong>{detailData.excludedNpaCount}</strong> NPA member loan{detailData.excludedNpaCount === 1 ? '' : 's'} (Due: {inr(detailData.excludedNpaDue)}) excluded by default. Tick <strong>Include NPA</strong> above and click Show Report if you want them included.
+                </div>
+              )}
               <div
                 className="notice"
                 style={{
@@ -567,6 +589,11 @@ export default function CdsReports() {
           <ErrorState message={summaryError} onRetry={loadSummary} />
         ) : summaryData ? (
           <>
+            {summaryData.excludedNpaCount > 0 && (
+              <div className="notice" style={{ marginBottom: 12 }}>
+                <strong>{summaryData.excludedNpaCount}</strong> NPA loan{summaryData.excludedNpaCount === 1 ? '' : 's'} (Due: {inr(summaryData.excludedNpaDue)}{summaryData.excludedNpaReceive > 0 ? `, Paid in period: ${inr(summaryData.excludedNpaReceive)}` : ''}) excluded by default to match regular collections. Tick <strong>Include NPA</strong> above and click Show Report to include them.
+              </div>
+            )}
             {summaryData.pendingAppCount > 0 && (
               <div className="notice" style={{ marginBottom: 12 }}>
                 <strong>{summaryData.pendingAppCount}</strong> App EMI collection{summaryData.pendingAppCount === 1 ? '' : 's'} ({inr(summaryData.pendingAppAmount)}) in this period {summaryData.pendingAppCount === 1 ? 'is' : 'are'} still pending Admin approval and will appear in Today Receive Amt once approved.
