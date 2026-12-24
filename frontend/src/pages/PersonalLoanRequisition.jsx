@@ -980,14 +980,40 @@ function RequisitionForm({ kind }) {
             <div className="form-grid">
               <FormField id="stockProduct" label="Select stock product" required error={errors.stockProduct} className="span-2"
                 hint={stock.length ? undefined : 'No product is in stock in this branch. Add it under Stock → Stock Product Master, or order it from the admin under Product Orders.'}>
-                <SearchableSelect id="stockProduct" value={prod.id} onChange={(e) => { setProd((p) => ({ ...p, id: e.target.value })); setErrors((er) => ({ ...er, stockProduct: undefined })); }}>
+                <SearchableSelect id="stockProduct" value={prod.id} onChange={(e) => {
+                  const nextProd = stock.find((s) => s.id === e.target.value);
+                  const curQty = Number(prod.qty) || 1;
+                  const nextQty = nextProd && nextProd.stockQty > 0 ? String(Math.min(curQty, nextProd.stockQty)) : '1';
+                  setProd((p) => ({ ...p, id: e.target.value, qty: nextQty }));
+                  setErrors((er) => ({ ...er, stockProduct: undefined, quantity: undefined }));
+                }}>
                   <option value="">{stock.length ? 'Select product' : 'No product in stock'}</option>
                   {stock.map((p) => <option key={p.id} value={p.id}>{p.code} — {p.name}{p.category ? ` (${p.category})` : ''} · {inr(p.unitPrice)} · {p.stockQty} in stock</option>)}
                 </SearchableSelect>
               </FormField>
-              <FormField id="quantity" label="Number of units" required error={errors.quantity} hint={product ? `${inr(product.unitPrice)} per unit` : undefined}>
-                <input id="quantity" inputMode="numeric" value={prod.qty}
-                  onChange={(e) => { setProd((p) => ({ ...p, qty: e.target.value.replace(/\D/g, '').slice(0, 6) })); setErrors((er) => ({ ...er, quantity: undefined })); }} />
+              <FormField id="quantity" label="Number of units" required error={errors.quantity} hint={product ? `${inr(product.unitPrice)} per unit · Max ${product.stockQty}` : undefined}>
+                <input id="quantity" type="number" min={1} max={product?.stockQty || 1} inputMode="numeric" value={prod.qty} disabled={!product}
+                  onChange={(e) => {
+                    const raw = e.target.value.replace(/\D/g, '').slice(0, 6);
+                    if (!raw) {
+                      setProd((p) => ({ ...p, qty: '' }));
+                      setErrors((er) => ({ ...er, quantity: undefined }));
+                      return;
+                    }
+                    const num = parseInt(raw, 10);
+                    const maxQty = product?.stockQty || 0;
+                    if (maxQty > 0 && num > maxQty) {
+                      setProd((p) => ({ ...p, qty: String(maxQty) }));
+                      setErrors((er) => ({ ...er, quantity: `Only ${maxQty} in stock` }));
+                      return;
+                    }
+                    setProd((p) => ({ ...p, qty: String(Math.max(1, num)) }));
+                    setErrors((er) => ({ ...er, quantity: undefined }));
+                  }}
+                  onBlur={() => {
+                    if (!prod.qty || Number(prod.qty) < 1) setProd((p) => ({ ...p, qty: '1' }));
+                  }}
+                />
               </FormField>
               <FormField id="productValue" label="Value of the goods (loan amount)">
                 <input id="productValue" value={product && qtyNum > 0 ? inr(product.unitPrice * qtyNum) : ''} disabled placeholder="Auto" />

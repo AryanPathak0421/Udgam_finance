@@ -369,12 +369,31 @@ export default function ProductDirectSell() {
             >
               <input
                 id="pds-qty"
+                type="number"
+                min={1}
+                max={chosenProduct?.stockQty || 1}
                 inputMode="numeric"
                 value={quantity}
-                disabled={!chosenProduct}
+                disabled={!chosenProduct || chosenProduct.stockQty <= 0}
                 onChange={(e) => {
-                  setQuantity(e.target.value.replace(/\D/g, '').slice(0, 4));
+                  const raw = e.target.value.replace(/\D/g, '').slice(0, 4);
+                  if (!raw) {
+                    setQuantity('');
+                    setErrors((x) => ({ ...x, quantity: undefined }));
+                    return;
+                  }
+                  const num = parseInt(raw, 10);
+                  const maxQty = chosenProduct?.stockQty || 0;
+                  if (maxQty > 0 && num > maxQty) {
+                    setQuantity(String(maxQty));
+                    setErrors((x) => ({ ...x, quantity: `Only ${maxQty} pcs available in stock` }));
+                    return;
+                  }
+                  setQuantity(String(Math.max(1, num)));
                   setErrors((x) => ({ ...x, quantity: undefined }));
+                }}
+                onBlur={() => {
+                  if (!quantity || Number(quantity) < 1) setQuantity('1');
                 }}
               />
             </FormField>
