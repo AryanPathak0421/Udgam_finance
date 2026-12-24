@@ -3,6 +3,7 @@ import cors from 'cors';
 import helmet from 'helmet';
 import compression from 'compression';
 import cookieParser from 'cookie-parser';
+import { HttpError } from './utils/http.js';
 import authRoutes from './routes/authRoutes.js';
 import adminMasterRoutes from './routes/adminMasterRoutes.js';
 import stockRoutes from './routes/stockRoutes.js';
@@ -97,8 +98,8 @@ app.use((_req, res) => res.status(404).json({ message: 'Not found' }));
 
 // eslint-disable-next-line no-unused-vars
 app.use((err, _req, res, _next) => {
-  if (err.status && err.status < 500) {
-    return res.status(err.status).json({ message: err.message, errors: err.errors });
+  if (err instanceof HttpError || (err.status && err.status < 500)) {
+    return res.status(err.status || 500).json({ message: err.message, errors: err.errors });
   }
   if (err.type === 'entity.too.large') return res.status(413).json({ message: 'Request too large' });
   if (err.type === 'entity.parse.failed') return res.status(400).json({ message: 'Invalid JSON' });

@@ -11,10 +11,26 @@ function getTransporter() {
       host: process.env.SMTP_HOST,
       port,
       secure: port === 465,
+      connectionTimeout: 10000,
+      greetingTimeout: 10000,
+      socketTimeout: 15000,
       auth: { user: process.env.SMTP_USER, pass: process.env.SMTP_PASS },
     });
   }
   return transporter;
+}
+
+/** Converts raw nodemailer / SMTP errors into actionable admin-friendly messages. */
+export function formatMailError(err) {
+  const code = String(err?.code || '').toUpperCase();
+  const msg = String(err?.message || '');
+  if (code === 'EAUTH' || /535|Username and Password not accepted|Invalid login/i.test(msg)) {
+    return 'Email server authentication failed (invalid SMTP_USER or Gmail App Password). Please update SMTP credentials in server .env.';
+  }
+  if (['ECONNREFUSED', 'ETIMEDOUT', 'ENOTFOUND', 'ECONNRESET'].includes(code)) {
+    return `Unable to reach email server (${code || 'network error'}). Please check SMTP_HOST/SMTP_PORT.`;
+  }
+  return msg || 'Unable to send email right now.';
 }
 
 /**

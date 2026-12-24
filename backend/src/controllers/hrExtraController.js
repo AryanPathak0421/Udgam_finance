@@ -11,7 +11,7 @@ import { elBalance, elBalances } from '../services/earnedLeave.js';
 import { notifyEmployee } from '../services/hrNotify.js';
 import { notifyApprovers } from '../services/notify.js';
 import { EARN_FIXED, fixedOf } from '../services/salaryLines.js';
-import { sendMail } from '../services/mailer.js';
+import { sendMail, mailConfigured, formatMailError } from '../services/mailer.js';
 import { AppUser } from '../models/AppUser.js';
 import { Branch } from '../models/Branch.js';
 import { Company } from '../models/Company.js';
@@ -894,11 +894,24 @@ export async function sendJoiningLetterEmail(req, res) {
     </html>
   `;
 
-  await sendMail({
-    to: e.email,
-    subject: `Joining Letter — ${e.employeeCode} ${e.name}`,
-    html,
-  });
+  if (!mailConfigured() && process.env.NODE_ENV === 'production') {
+    throw new HttpError(502, 'Email server (SMTP) is not configured on the server.');
+  }
+
+  try {
+    const sent = await sendMail({
+      to: e.email,
+      subject: `Joining Letter — ${e.employeeCode} ${e.name}`,
+      html,
+    });
+    if (!sent && process.env.NODE_ENV === 'production') {
+      throw new HttpError(502, 'Email server (SMTP) is not configured on the server.');
+    }
+  } catch (err) {
+    if (err instanceof HttpError) throw err;
+    console.error('[Joining Letter Email] sendMail failed:', err.message);
+    throw new HttpError(502, formatMailError(err));
+  }
 
   await audit(req, { action: 'employee.joiningLetter.email', entity: 'Employee', entityId: e._id, after: { email: e.email } });
   res.json({ success: true, message: `Joining letter sent successfully to ${e.email}` });

@@ -19,7 +19,7 @@ import { notifyEmployee } from '../services/hrNotify.js';
 import { ensureEmployees } from '../services/employeeSync.js';
 import { OtpChallenge } from '../models/OtpChallenge.js';
 import { issueOtp, hashOtp, takeVerified, consumeChallenge } from '../services/otpChallenges.js';
-import { sendMail, mailConfigured } from '../services/mailer.js';
+import { sendMail, mailConfigured, formatMailError } from '../services/mailer.js';
 import { EARN_FIXED, ALL_LINES, SETUP_KEYS, setupAt, loadVariable, buildLines, totalsOf, legacyLines, fixedOf, isVerified, sum } from '../services/salaryLines.js';
 import { effectiveOn, monthDays } from '../services/attendanceRules.js';
 import { elBalance, elBalances } from '../services/earnedLeave.js';
@@ -313,16 +313,26 @@ async function deliverEmployeeOtp({ channel, to, otp }) {
       </div>`,
     });
     if (!sent && process.env.NODE_ENV === 'production') {
-      throw new HttpError(502, 'Email server (SMTP) is not configured on the server.');
+      throw new HttpError(502, 'Email server (SMTP) is not configured on the server.', { email: 'Email server (SMTP) is not configured on the server.' });
     }
     return !sent;
   } catch (err) {
     if (err instanceof HttpError) throw err;
     console.error('[Employee OTP Email] sendMail failed:', err.message);
     if (process.env.NODE_ENV === 'production') {
-      throw new HttpError(502, `Unable to send OTP email: ${err.message}`);
+      const msg = formatMailError(err);
+      throw new HttpError(502, msg, { email: msg });
     }
     return true;
+  }
+}
+
+async function deliverOrCleanupOtp({ channel, to, otp, challenge }) {
+  try {
+    return await deliverEmployeeOtp({ channel, to, otp });
+  } catch (err) {
+    if (challenge?._id) await OtpChallenge.deleteOne({ _id: challenge._id }).catch(() => {});
+    throw err;
   }
 }
 
@@ -333,7 +343,7 @@ export async function sendEmployeeOtp(req, res) {
   const to = channel === 'mobile' ? e.mobile : e.email;
   if (!to) throw invalid({ channel: `This employee has no ${channel === 'mobile' ? 'mobile number' : 'email'}. Edit the employee first.` });
   const { challenge, otp } = await issueOtp({ user: req.user, purpose: channel === 'mobile' ? 'employee_mobile' : 'employee_email', subject: `${e._id}:${to}`, sentTo: to });
-  const dev = await deliverEmployeeOtp({ channel, to, otp });
+  const dev = await deliverOrCleanupOtp({ channel, to, otp, challenge });
   res.json({ challengeId: challenge._id, sentTo: to, expiresAt: challenge.expiresAt, ...(dev && process.env.NODE_ENV !== 'production' ? { devOtp: otp } : {}) });
 }
 
@@ -347,7 +357,7 @@ export async function sendNewEmployeeOtp(req, res) {
   if (channel === 'mobile' && !MOBILE_RE.test(to)) throw invalid({ mobile: 'Enter a valid 10-digit mobile number first' });
   if (channel === 'email' && !/^[^\s@]+@[^\s@]+\.[^\s@]{2,}$/.test(to)) throw invalid({ email: 'Enter a valid email address first' });
   const { challenge, otp } = await issueOtp({ user: req.user, purpose: channel === 'mobile' ? 'employee_mobile' : 'employee_email', subject: `new:${to}`, sentTo: to });
-  const dev = await deliverEmployeeOtp({ channel, to, otp });
+  const dev = await deliverOrCleanupOtp({ channel, to, otp, challenge });
   res.json({ challengeId: challenge._id, sentTo: to, expiresAt: challenge.expiresAt, ...(dev && process.env.NODE_ENV !== 'production' ? { devOtp: otp } : {}) });
 }
 
