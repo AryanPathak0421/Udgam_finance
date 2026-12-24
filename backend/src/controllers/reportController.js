@@ -470,7 +470,12 @@ const collectionSheet = (match, byGroup = false, fixedLoanFilter = null) => asyn
   const staff = asString(req.query.staff).trim().toUpperCase();
   const reqType = asString(req.query.type).trim().toLowerCase();
   const loanFilter = fixedLoanFilter || (reqType ? loanFilterFor([reqType]) : undefined);
-  const keep = (r) => match(r, req) && (r.due > 0 || r.todayReceive > 0) && borrowerMatch(q)(r) && (!mode || r.mode === mode) && (wd === null || r.mode !== 'weekly' || r.weekday === wd) && (!staff || String(r.staff || '').toUpperCase().includes(staff) || String(r.staffCode || '').toUpperCase().includes(staff) || String(r.staffName || '').toUpperCase().includes(staff));
+  const keep = (r) => match(r, req)
+    && (r.due > 0 || r.todayReceive > 0 || (wd !== null && r.mode === 'weekly' && r.weekday === wd && r.outstanding > 0))
+    && borrowerMatch(q)(r)
+    && (!mode || r.mode === mode)
+    && (wd === null || r.mode !== 'weekly' || r.weekday === wd)
+    && (!staff || String(r.staff || '').toUpperCase().includes(staff) || String(r.staffCode || '').toUpperCase().includes(staff) || String(r.staffName || '').toUpperCase().includes(staff));
   const rows = (await scanBorrowers(req, asOf, (r) => (keep(r) ? r : null), { sheet: true, loanFilter })).sort((a, b) => a.branch.localeCompare(b.branch) || (byGroup ? String(a.groupCode).localeCompare(String(b.groupCode)) || a.memberCode.localeCompare(b.memberCode) : b.overdueDays - a.overdueDays || a.loanId.localeCompare(b.loanId)));
   return { asOf: iso(asOf), rows, summary: { borrowers: rows.length, due: sumOf(rows, 'due'), todayReceive: sumOf(rows, 'todayReceive'), outstanding: sumOf(rows, 'outstanding') } };
 };

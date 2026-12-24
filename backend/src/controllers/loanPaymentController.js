@@ -544,15 +544,16 @@ async function firstUnpaidScheduleIndex(loan) {
   const pays = await EmiPayment.find({ loanPayment: loan._id, status: 'paid' }).select('memberCode items amountPaise paidOn receiptNo type').lean();
   const paidByMember = new Map();
   for (const line of loan.lines || []) {
-    const mine = pays.filter((e) => String(e.memberCode || '').toUpperCase() === String(line.code || '').toUpperCase());
-    paidByMember.set(String(line.code || '').toUpperCase(), receivedMap(mine, loan, line));
+    const lineCode = String(line.code || '').trim().toUpperCase();
+    const mine = pays.filter((e) => String(e.memberCode || '').trim().toUpperCase() === lineCode);
+    paidByMember.set(lineCode, receivedMap(mine, loan, line));
   }
   const sched = loan.schedule || [];
   for (let i = 0; i < sched.length; i += 1) {
     const s = sched[i];
     const allPaid = (loan.lines || []).length > 0 && (loan.lines || []).every((line) => {
       const cap = (s.installmentPaise || 0) + (line.extraEmiPaise || 0);
-      const got = paidByMember.get(String(line.code || '').toUpperCase())?.get(s.no)?.paid || 0;
+      const got = paidByMember.get(String(line.code || '').trim().toUpperCase())?.get(s.no)?.paid || 0;
       return got >= cap;
     });
     if (!allPaid) return i;
@@ -592,8 +593,21 @@ async function applyWeeklyDayShift(req, loan, newDayNum, actor, { reason = '', v
   const oldEmiEndDate = loan.emiEndDate;
 
   const baseDate = new Date(loan.schedule[firstUnpaidIdx].dueDate);
-  let offsetDays = (newDayNum - isoWeekday(baseDate) + 7) % 7;
-  if (offsetDays === 0) offsetDays = 7;
+  const forwardDays = (newDayNum - isoWeekday(baseDate) + 7) % 7;
+  // Prefer shifting within the same calendar week (-3..+3 days) when moving backward (e.g. Thu -> Wed = -1 instead of +6),
+  // as long as the shifted first unpaid installment stays strictly after any prior paid installment and on/after paidOn.
+  let offsetDays = forwardDays === 0 ? 7 : forwardDays;
+  if (forwardDays > 3) {
+    const backDays = forwardDays - 7; // -3 .. -1
+    const candidate = addDaysTo(baseDate, backDays);
+    const prevDue = firstUnpaidIdx > 0 ? new Date(loan.schedule[firstUnpaidIdx - 1].dueDate) : null;
+    const disbDate = loan.paidOn ? new Date(loan.paidOn) : null;
+    const afterPrev = !prevDue || candidate > prevDue;
+    const onOrAfterDisb = !disbDate || candidate >= disbDate;
+    if (afterPrev && onOrAfterDisb && !isSunday(candidate)) {
+      offsetDays = backDays;
+    }
+  }
 
   const updatedInstallmentDates = new Map();
   for (let i = firstUnpaidIdx; i < loan.schedule.length; i += 1) {
