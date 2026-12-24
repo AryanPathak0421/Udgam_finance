@@ -82,19 +82,23 @@ export async function scanBorrowers(req, asOf, pick, opts = {}) {
     dEnd.setHours(23, 59, 59, 999);
     dueRange = { 'schedule.dueDate': { $lte: dEnd } };
   }
-  const ids = (await LoanPayment.find({ status: 'paid', ...branchScope(req), ...dueRange, ...(opts.ended ? { emiEndDate: opts.ended } : {}) }).sort({ createdAt: -1 }).select('_id').limit(20000).lean()).map((x) => x._id);
+  const loanTypeFilter = opts.loanFilter || {};
+  const ids = (await LoanPayment.find({ status: 'paid', ...branchScope(req), ...dueRange, ...loanTypeFilter, ...(opts.ended ? { emiEndDate: opts.ended } : {}) }).sort({ createdAt: -1 }).select('_id').limit(20000).lean()).map((x) => x._id);
   const branches = new Map((await Branch.find({}).select('code name').lean()).map((b) => [String(b._id), b]));
+  const asOfStr = iso(asOf);
+  const asOfStart = new Date(`${asOfStr}T00:00:00.000Z`);
+  const asOfEnd = new Date(`${asOfStr}T23:59:59.999Z`);
   const rows = [];
   const doBatch = async (part) => {
     const [loans, recv, settled, todayRecv] = await Promise.all([
-      LoanPayment.find({ _id: { $in: part } }).select('loanId formId kind loanType mode installments emiStartDate emiEndDate paidOn branch group schemeName employeeCode createdByCode lines schedule requisition').lean(),
+      LoanPayment.find({ _id: { $in: part } }).select('loanId formId kind loanType mode modeLabel collectionDay installments emiStartDate emiEndDate paidOn branch group schemeName employeeCode createdByCode lines schedule requisition').lean(),
       EmiPayment.aggregate([
         { $match: { loanPayment: { $in: part }, status: 'paid' } },
         { $unwind: '$items' },
-        { $group: { _id: { lp: '$loanPayment', code: '$memberCode', no: '$items.no' }, paid: { $sum: '$items.amountPaise' } } },
+        { $group: { _id: { lp: '$loanPayment', code: { $toUpper: { $trim: { input: { $ifNull: ['$memberCode', ''] } } } }, no: '$items.no' }, paid: { $sum: '$items.amountPaise' } } },
       ]),
       LoanSettlement.find({ loanPayment: { $in: part }, status: 'active' }).select('loanPayment memberCode').lean(),
-      opts.sheet ? EmiPayment.aggregate([{ $match: { loanPayment: { $in: part }, status: 'paid', paidOn: asOf } }, { $group: { _id: { lp: '$loanPayment', code: '$memberCode' }, t: { $sum: '$amountPaise' } } }]) : [],
+      opts.sheet ? EmiPayment.aggregate([{ $match: { loanPayment: { $in: part }, status: 'paid', paidOn: { $gte: asOfStart, $lte: asOfEnd } } }, { $group: { _id: { lp: '$loanPayment', code: { $toUpper: { $trim: { input: { $ifNull: ['$memberCode', ''] } } } } }, t: { $sum: '$amountPaise' } } }]) : [],
     ]);
     const byKey = new Map();
     recv.forEach((x) => {
@@ -102,14 +106,18 @@ export async function scanBorrowers(req, asOf, pick, opts = {}) {
       if (!byKey.has(k)) byKey.set(k, new Map());
       byKey.get(k).set(x._id.no, { paid: x.paid });
     });
-    const closed = new Set(settled.map((x) => `${x.loanPayment}|${x.memberCode}`));
+    const closed = new Set(settled.map((x) => `${x.loanPayment}|${String(x.memberCode || '').trim().toUpperCase()}`));
     const staffCodes = [...new Set(loans.map((l) => l.employeeCode || l.createdByCode).filter(Boolean))];
     const sNames = await staffNames(staffCodes);
     let mobiles = new Map();
     const husbands = new Map();
     if (!opts.light) {
       const codes = [...new Set(loans.flatMap((l) => l.lines.map((x) => x.code)))];
-      (await Member.find({ code: { $in: codes } }).select('code mobile husbandName').lean()).forEach((m) => { mobiles.set(m.code, m.mobile); husbands.set(m.code, m.husbandName || ''); });
+      (await Member.find({ code: { $in: codes } }).select('code mobile husbandName').lean()).forEach((m) => {
+        const mc = String(m.code || '').trim().toUpperCase();
+        mobiles.set(mc, m.mobile);
+        husbands.set(mc, m.husbandName || '');
+      });
     }
     const todayBy = new Map(todayRecv.map((x) => [`${x._id.lp}|${x._id.code}`, x.t]));
     // the group of a group loan: its leader
@@ -121,13 +129,20 @@ export async function scanBorrowers(req, asOf, pick, opts = {}) {
     // the shop (business name) of a business / MSME loan
     const shopOf = new Map();
     if (opts.sheet) {
-      const biz = loans.filter((l) => ['business', 'msme'].includes(l.loanType) && l.requisition);
+      const biz = loans.filter((l) => ['business', 'msme'].includes(String(l.loanType || '').toLowerCase()) && l.requisition);
       if (biz.length) (await LoanRequisition.find({ _id: { $in: biz.map((l) => l.requisition) } }).select('business.businessName').lean()).forEach((x) => shopOf.set(String(x._id), x.business?.businessName || ''));
     }
     const out = [];
     for (const l of loans) {
+      const normType = String((String(l.kind || '').toLowerCase() === 'group' ? 'group' : (l.loanType || l.kind || 'personal'))).trim().toLowerCase();
+      const normMode = String(l.mode || l.modeLabel || 'daily').trim().toLowerCase();
+      const lastDueDate = l.schedule?.[l.schedule.length - 1]?.dueDate || l.schedule?.[0]?.dueDate;
+      const wday = normMode === 'weekly'
+        ? (l.collectionDay >= 1 && l.collectionDay <= 7 ? (l.collectionDay % 7) : (lastDueDate ? new Date(lastDueDate).getUTCDay() : null))
+        : null;
       for (const line of l.lines) {
-        const key = `${l._id}|${line.code}`;
+        const lineCode = String(line.code || '').trim().toUpperCase();
+        const key = `${l._id}|${lineCode}`;
         if (closed.has(key)) continue;
         const sum = dueSummary(l, line, byKey.get(key) || new Map(), asOf);
         const extra = line.extraEmiPaise || 0;
@@ -151,7 +166,6 @@ export async function scanBorrowers(req, asOf, pick, opts = {}) {
         let sheet = {};
         if (opts.sheet) {
           const got = byKey.get(key);
-          const asOfT = asOf.getTime();
           let paidInst = 0; let paidTotal = 0; let prev = 0; let todayDue = 0; let upTo = 0; let next = '';
           const pending = [];
           for (const s of l.schedule) {
@@ -160,17 +174,17 @@ export async function scanBorrowers(req, asOf, pick, opts = {}) {
             paidTotal += p;
             const full = p >= amt;
             if (full) paidInst += 1; else pending.push(iso(s.dueDate));
-            const t = new Date(s.dueDate).getTime();
-            if (t <= asOfT) upTo += amt;
-            if (!full) {
-              if (t < asOfT) prev += amt - p;
-              else if (t === asOfT) todayDue += amt - p;
-              else if (!next) next = iso(s.dueDate);
+            const sDay = iso(s.dueDate);
+            if (sDay && sDay <= asOfStr) upTo += amt;
+            if (!full && sDay) {
+              if (sDay < asOfStr) prev += amt - p;
+              else if (sDay === asOfStr) todayDue += amt - p;
+              else if (!next) next = sDay;
             }
           }
           sheet = {
             groupCode: l.group?.code || '', groupName: l.group?.name || '', leader: groupInfo.get(l.group?.code)?.leaderName || '', leaderMobile: showMobile(req.user, groupInfo.get(l.group?.code)?.leaderMobile) || '',
-            shop: shopOf.get(String(l.requisition)) || '', fatherHusband: husbands.get(line.code) || '', disbursed: iso(l.paidOn), branchId: String(l.branch), weekday: l.mode === 'weekly' && l.schedule[0] ? new Date(l.schedule[0].dueDate).getUTCDay() : null,
+            shop: shopOf.get(String(l.requisition)) || '', fatherHusband: husbands.get(lineCode) || '', disbursed: iso(l.paidOn), branchId: String(l.branch), weekday: wday,
             paidInstallments: paidInst, remainingInstallments: l.schedule.length - paidInst, previousDue: rupees(prev), todayDue: rupees(todayDue), todayReceive: rupees(todayBy.get(key) || 0), totalPaid: rupees(paidTotal),
             advance: rupees(Math.max(paidTotal - upTo, 0)), nextDue: next, dueDates: pending,
           };
@@ -180,8 +194,8 @@ export async function scanBorrowers(req, asOf, pick, opts = {}) {
         const staffDisplay = sName ? `${sCode} — ${sName}` : sCode || '—';
         const row = {
           ...sheet, branchId: String(l.branch), branchName: branches.get(String(l.branch))?.name || '', key, loanPaymentId: l._id, loanId: l.loanId || l.formId, branch: branches.get(String(l.branch))?.code || '', group: l.group?.code ? `${l.group.code} — ${l.group.name}` : '',
-          memberCode: line.code, memberName: line.name, mobile: opts.light ? '' : showMobile(req.user, mobiles.get(line.code)), loanType: l.kind === 'group' ? 'group' : l.loanType || l.kind, scheme: l.schemeName || '',
-          mode: l.mode, term: l.installments, loanAmount: rupees(line.amountPaise), emi: rupees((l.schedule[0]?.installmentPaise || 0) + extra), scheduled: rupees(scheduled),
+          memberCode: line.code, memberName: line.name, mobile: opts.light ? '' : showMobile(req.user, mobiles.get(lineCode)), loanType: normType, scheme: l.schemeName || '',
+          mode: normMode, term: l.installments, loanAmount: rupees(line.amountPaise), emi: rupees((l.schedule[0]?.installmentPaise || 0) + extra), scheduled: rupees(scheduled),
           paid: rupees(scheduled - sum.outstandingPaise), outstanding: rupees(sum.outstandingPaise), due: rupees(sum.duePaise), dueCount: sum.dueCount, overdueDays: sum.overdueDays,
           firstDue: sum.firstDue || '', lastInstallment: iso(l.emiEndDate), daysPastEnd: end && end < asOf.getTime() ? Math.floor((asOf.getTime() - end) / DAY) : 0,
           npaTerm: Boolean(end && end < asOf.getTime()), staff: staffDisplay, staffCode: sCode, staffName: sName, paidBy: sCode,
@@ -440,25 +454,34 @@ const rowsByStaff = async (map) => {
   const names = await staffNames([...map.keys()].filter(Boolean));
   return [...map.entries()].map(([code, v]) => ({ key: code || 'none', staff: code || 'Not recorded', staffName: names.get(code) || '', ...v })).sort((a, b) => (b.amount ?? b.outstanding ?? 0) - (a.amount ?? a.outstanding ?? 0));
 };
-const collectionSheet = (match, byGroup = false) => async (req) => {
+const loanFilterFor = (types) => ({
+  $or: types.flatMap((t) => {
+    const rx = new RegExp(`^${t}$`, 'i');
+    return [{ loanType: rx }, { kind: rx }];
+  }),
+});
+
+const collectionSheet = (match, byGroup = false, fixedLoanFilter = null) => async (req) => {
   const asOf = parseDateOnly(asString(req.query.date)) || startOfToday();
   const q = asString(req.query.q).toLowerCase();
   // daily or weekly loans; for weekly loans the day of the week they fall due on; and one employee (staff of the loan)
-  const mode = ['daily', 'weekly'].includes(asString(req.query.mode)) ? asString(req.query.mode) : '';
+  const mode = ['daily', 'weekly', 'monthly'].includes(asString(req.query.mode).toLowerCase()) ? asString(req.query.mode).toLowerCase() : '';
   const wd = /^[0-6]$/.test(asString(req.query.weekday)) ? Number(asString(req.query.weekday)) : null;
   const staff = asString(req.query.staff).trim().toUpperCase();
+  const reqType = asString(req.query.type).trim().toLowerCase();
+  const loanFilter = fixedLoanFilter || (reqType ? loanFilterFor([reqType]) : undefined);
   const keep = (r) => match(r, req) && (r.due > 0 || r.todayReceive > 0) && borrowerMatch(q)(r) && (!mode || r.mode === mode) && (wd === null || r.mode !== 'weekly' || r.weekday === wd) && (!staff || String(r.staff || '').toUpperCase().includes(staff) || String(r.staffCode || '').toUpperCase().includes(staff) || String(r.staffName || '').toUpperCase().includes(staff));
-  const rows = (await scanBorrowers(req, asOf, (r) => (keep(r) ? r : null), { sheet: true })).sort((a, b) => a.branch.localeCompare(b.branch) || (byGroup ? String(a.groupCode).localeCompare(String(b.groupCode)) || a.memberCode.localeCompare(b.memberCode) : b.overdueDays - a.overdueDays || a.loanId.localeCompare(b.loanId)));
+  const rows = (await scanBorrowers(req, asOf, (r) => (keep(r) ? r : null), { sheet: true, loanFilter })).sort((a, b) => a.branch.localeCompare(b.branch) || (byGroup ? String(a.groupCode).localeCompare(String(b.groupCode)) || a.memberCode.localeCompare(b.memberCode) : b.overdueDays - a.overdueDays || a.loanId.localeCompare(b.loanId)));
   return { asOf: iso(asOf), rows, summary: { borrowers: rows.length, due: sumOf(rows, 'due'), todayReceive: sumOf(rows, 'todayReceive'), outstanding: sumOf(rows, 'outstanding') } };
 };
 
 Object.assign(REPORTS, {
-  personalCollectionSheet: collectionSheet((r) => r.loanType === 'personal'),
-  msmeCollectionSheet: collectionSheet((r) => ['business', 'msme'].includes(r.loanType)),
+  personalCollectionSheet: collectionSheet((r) => r.loanType === 'personal', false, loanFilterFor(['personal'])),
+  msmeCollectionSheet: collectionSheet((r) => ['business', 'msme'].includes(r.loanType), false, loanFilterFor(['business', 'msme'])),
   // group loans, group by group with the leader
-  groupCollectionSheet: collectionSheet((r) => r.loanType === 'group', true),
+  groupCollectionSheet: collectionSheet((r) => r.loanType === 'group', true, loanFilterFor(['group'])),
   // any kind of loan: all, or one kind (group, personal, business, msme, product)
-  allCollectionSheet: collectionSheet((r, req) => { const t = asString(req.query.type); return !t || r.loanType === t; }),
+  allCollectionSheet: collectionSheet((r, req) => { const t = asString(req.query.type).trim().toLowerCase(); return !t || r.loanType === t; }),
   // balance given up: loan settlements with a waiver, and the loans written off by themselves 3 years after the last installment; an auto settle and a death settlement are not written off
   async writeOff(req) {
     const q = asString(req.query.q).toLowerCase();

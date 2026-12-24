@@ -74,7 +74,7 @@ const dayName = (n) => ['Sunday', 'Monday', 'Tuesday', 'Wednesday', 'Thursday', 
 // the collection sheet: [label, text of the cell, numeric?] (the printed sheet uses the same list)
 const SHEET = [
   ['SR No', (r) => r.sr], ['Member code', (r) => r.memberCode], ['Member name', (r) => r.memberName], ['Father / Husband', (r) => r.fatherHusband || '—'], ['Mobile', (r) => r.mobile || '—'],
-  ['Loan name', (r) => `${r.scheme || '—'} (${r.mode === 'weekly' ? `weekly, ${dayName(r.weekday)}` : 'daily'})`], ['Loan amount', (r) => inr(r.loanAmount), true, 'loanAmount'], ['Disbursed date', (r) => dmy(r.disbursed)],
+  ['Loan name', (r) => `${r.scheme || '—'} (${r.mode === 'weekly' ? `weekly, ${dayName(r.weekday)}` : cap(r.mode || 'daily')})`], ['Loan amount', (r) => inr(r.loanAmount), true, 'loanAmount'], ['Disbursed date', (r) => dmy(r.disbursed)],
   ['Loan ID', (r) => r.loanId], ['Total installments', (r) => r.term, true], ['EMI amount', (r) => inr(r.emi), true], ['Total payable', (r) => inr(r.scheduled), true], ['Paid installments', (r) => r.paidInstallments, true],
   ['Due installments', (r) => r.dueCount, true], ['Next due date', (r) => dmy(r.nextDue)], ['Previous due', (r) => inr(r.previousDue), true, 'previousDue'], ['Today due', (r) => inr(r.todayDue), true, 'todayDue'],
   ['Today receive', (r) => (r.todayReceive ? inr(r.todayReceive) : ''), true, 'todayReceive'], ['Total paid', (r) => inr(r.totalPaid), true, 'totalPaid'], ['Remaining installments', (r) => r.remainingInstallments, true],
@@ -490,7 +490,7 @@ export function ReportPage({ name }) {
           )}
           {(cfg.sheet || cfg.staffFilter) && (
             <>
-              {cfg.sheet && <select value={mode} onChange={(e) => { setMode(e.target.value); if (e.target.value === 'daily') setWeekday(''); }} aria-label="Daily or weekly"><option value="">Daily and weekly</option><option value="daily">Daily</option><option value="weekly">Weekly</option></select>}
+              {cfg.sheet && <select value={mode} onChange={(e) => { setMode(e.target.value); if (e.target.value === 'daily') setWeekday(''); }} aria-label="Repayment mode"><option value="">All modes</option><option value="daily">Daily</option><option value="weekly">Weekly</option><option value="monthly">Monthly</option></select>}
               {cfg.typeFilter && <select value={loanType} onChange={(e) => setLoanType(e.target.value)} aria-label="Kind of loan"><option value="">All loans</option><option value="group">Group</option><option value="personal">Personal</option><option value="business">Business</option><option value="msme">MSME</option><option value="product">Product</option></select>}
               {cfg.sheet && mode !== 'daily' && <select value={weekday} onChange={(e) => setWeekday(e.target.value)} aria-label="Day of the week"><option value="">All days</option>{[1, 2, 3, 4, 5, 6, 0].map((d) => <option key={d} value={d}>{dayName(d)}</option>)}</select>}
               <select value={staff} onChange={(e) => setStaff(e.target.value)} aria-label="Staff" style={{ minWidth: 190 }}>
