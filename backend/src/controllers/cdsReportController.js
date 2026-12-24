@@ -147,6 +147,44 @@ function allocatePerInstallment(schedule, extra, itemMap, rawTotalPaid) {
   return { perInst, totalAllocated };
 }
 
+function countExpectedPeriods(loan, from, to) {
+  const mode = String(loan.mode || 'daily').toLowerCase();
+  const startT = from.getTime();
+  const endT = Date.UTC(to.getUTCFullYear(), to.getUTCMonth(), to.getUTCDate());
+  if (endT < startT) return 0;
+
+  if (mode === 'daily') {
+    let days = 0;
+    for (let t = startT; t <= endT; t += 86400000) {
+      if (new Date(t).getUTCDay() !== 0) days += 1;
+    }
+    return days;
+  }
+
+  const firstDue = loan.schedule?.[0]?.dueDate ? new Date(loan.schedule[0].dueDate) : null;
+  if (!firstDue) return startT === endT && new Date(startT).getUTCDay() !== 0 ? 1 : 0;
+
+  if (mode === 'weekly' || mode === 'biweekly') {
+    const targetDow = firstDue.getUTCDay();
+    let hits = 0;
+    for (let t = startT; t <= endT; t += 86400000) {
+      if (new Date(t).getUTCDay() === targetDow) hits += 1;
+    }
+    return mode === 'biweekly' ? Math.ceil(hits / 2) : hits;
+  }
+
+  if (mode === 'monthly') {
+    const dom = firstDue.getUTCDate();
+    let hits = 0;
+    for (let t = startT; t <= endT; t += 86400000) {
+      if (new Date(t).getUTCDate() === dom) hits += 1;
+    }
+    return hits;
+  }
+
+  return startT === endT && new Date(startT).getUTCDay() !== 0 ? 1 : 0;
+}
+
 /**
  * Computes schedule & payment metrics for one borrower line up to `toEnd` and within `[from, toEnd]`.
  */
@@ -180,6 +218,7 @@ function computeLineMetrics(loan, line, { byItem, beforeByItem, totalBy, beforeT
       outstandingPaise: 0,
       dueUpToEndPaise: 0,
       collectiblePaise: 0,
+      todayDuePaise: 0,
       advancePaise: 0,
       paidInstCount: 0,
       dueInstCount: 0,
@@ -198,7 +237,6 @@ function computeLineMetrics(loan, line, { byItem, beforeByItem, totalBy, beforeT
   let scheduledTotalPaise = 0;
   let scheduledUpToEndPaise = 0;
   let dueUpToEndPaise = 0;
-  let collectiblePaise = 0;
   let paidInstCount = 0;
   let dueInstCount = 0;
   let periodDemandPaise = 0;
@@ -216,8 +254,6 @@ function computeLineMetrics(loan, line, { byItem, beforeByItem, totalBy, beforeT
     const dueT = new Date(s.dueDate).getTime();
     if (dueT <= toEndT) {
       scheduledUpToEndPaise += instPaise;
-      // Unpaid installments due up to `toEnd` entering `[from, toEnd]` (excludes advance paid before `from`, includes prior overdue)
-      collectiblePaise += Math.max(0, instPaise - paidBeforeInst);
       const rem = Math.max(0, instPaise - paidOnInst);
       if (rem > 0) {
         dueUpToEndPaise += rem;
@@ -233,6 +269,19 @@ function computeLineMetrics(loan, line, { byItem, beforeByItem, totalBy, beforeT
   const paidTotalPaise = Math.max(endAlloc.totalAllocated, Math.min(rawTotalPaid, scheduledTotalPaise));
   let outstandingPaise = Math.max(0, scheduledTotalPaise - paidTotalPaise);
   let advancePaise = Math.max(0, paidTotalPaise - scheduledUpToEndPaise);
+  const emiPaise = (schedule[0]?.installmentPaise || 0) + extra;
+
+  const endDayStr = iso(loan.emiEndDate);
+  const pastTermBeforePeriod = Boolean(endDayStr && new Date(`${endDayStr}T00:00:00.000Z`).getTime() < fromT);
+
+  // Period target (`Total Collection`): scheduled installments in `[from, toEnd]` (excluding already advance-paid before `from`),
+  // or for past-term NPA loans with remaining balance, the periodic EMI for working days/meetings in `[from, toEnd]` (never total outstanding).
+  let collectiblePaise = periodDemandPaise;
+  if (collectiblePaise <= 0 && pastTermBeforePeriod && (outstandingPaise > 0 || periodPaidPaise > 0)) {
+    const periods = countExpectedPeriods(loan, from, toEnd);
+    const outstandingBeforePeriod = settledAtEnd ? periodPaidPaise : outstandingPaise + periodPaidPaise;
+    collectiblePaise = Math.min(emiPaise * periods, outstandingBeforePeriod);
+  }
 
   if (settledAtEnd) {
     dueUpToEndPaise = 0;
@@ -245,11 +294,9 @@ function computeLineMetrics(loan, line, { byItem, beforeByItem, totalBy, beforeT
     }
   }
 
-  const emiPaise = (schedule[0]?.installmentPaise || 0) + extra;
+  const todayDuePaise = settledAtEnd ? 0 : Math.max(0, collectiblePaise - periodPaidPaise);
 
   // Match Employee App NPA definition: tagged NPA, term ended before `from` with unpaid balance (or NPA payment), or 60+ days overdue
-  const endDayStr = iso(loan.emiEndDate);
-  const pastTermBeforePeriod = Boolean(endDayStr && new Date(`${endDayStr}T00:00:00.000Z`).getTime() < fromT);
   const periodDays = PERIOD_DAYS[String(loan.mode || '').toLowerCase()] || 7;
   const behind = emiPaise > 0 ? dueUpToEndPaise / emiPaise : 0;
   const isNpa = Boolean(
@@ -271,6 +318,7 @@ function computeLineMetrics(loan, line, { byItem, beforeByItem, totalBy, beforeT
     outstandingPaise,
     dueUpToEndPaise,
     collectiblePaise,
+    todayDuePaise,
     advancePaise,
     paidInstCount,
     dueInstCount,
@@ -397,9 +445,9 @@ async function buildCdsSummary(req) {
             if (codeKey) entry.activeMemberCodes.add(codeKey);
             entry.totalCollectionPaise += m.collectiblePaise;
             entry.todayReceivePaise += m.periodPaidPaise;
-            entry.todayDuePaise += m.dueUpToEndPaise;
+            entry.todayDuePaise += m.todayDuePaise;
 
-            if (m.dueUpToEndPaise > 0 && codeKey) {
+            if (m.todayDuePaise > 0 && codeKey) {
               entry.dueMemberCodes.add(codeKey);
             }
           }
@@ -550,6 +598,7 @@ async function buildCdsGroupDetail(req) {
         emi: rupees(m.emiPaise),
         outstanding: rupees(m.outstandingPaise),
         collectible: rupees(m.collectiblePaise),
+        todayDue: rupees(m.todayDuePaise),
         periodDemand: rupees(m.periodDemandPaise),
         periodPaid: rupees(m.periodPaidPaise),
         settledInPeriod: m.settledAtEnd,
@@ -567,7 +616,7 @@ async function buildCdsGroupDetail(req) {
   const npaAmountMember = round2(rows.reduce((s, r) => s + r.dueAmount, 0));
   const totalOutstanding = round2(rows.reduce((s, r) => s + r.outstanding, 0));
   const uniqueMembers = new Set(rows.map((r) => String(r.memberCode || '').trim().toUpperCase()).filter(Boolean));
-  const dueMemberCodes = new Set(rows.filter((r) => r.dueAmount > 0).map((r) => String(r.memberCode || '').trim().toUpperCase()).filter(Boolean));
+  const dueMemberCodes = new Set(rows.filter((r) => r.todayDue > 0).map((r) => String(r.memberCode || '').trim().toUpperCase()).filter(Boolean));
 
   return {
     from: iso(from),
@@ -604,7 +653,7 @@ async function buildCdsGroupDetail(req) {
       outstanding: totalOutstanding,
       totalCollection: round2(rows.reduce((s, r) => s + (r.collectible || 0), 0)),
       todayReceiveAmt: round2(rows.reduce((s, r) => s + (r.periodPaid || 0), 0)),
-      todayDue: npaAmountMember,
+      todayDue: round2(rows.reduce((s, r) => s + (r.todayDue || 0), 0)),
       dueMember: dueMemberCodes.size,
     },
   };

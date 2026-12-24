@@ -397,11 +397,12 @@ export default function CdsReports() {
             To <input type="date" value={to} min={from || undefined} onChange={(e) => setTo(e.target.value)} aria-label="To date" />
           </label>
 
-          <label className="small" style={{ display: 'flex', alignItems: 'center', gap: 6, margin: 0, cursor: 'pointer' }}>
+          <label className="small" style={{ display: 'inline-flex', alignItems: 'center', gap: 6, margin: 0, cursor: 'pointer', whiteSpace: 'nowrap' }}>
             <input
               type="checkbox"
               checked={includeNpa}
               onChange={(e) => setIncludeNpa(e.target.checked)}
+              style={{ width: 'auto', minWidth: 0, padding: 0, margin: 0 }}
             />
             Include NPA
           </label>
@@ -488,6 +489,10 @@ export default function CdsReports() {
                 <div>
                   <div className="muted small">Today Receive Amt</div>
                   <strong>{inr(detailData.totals?.todayReceiveAmt)}</strong>
+                </div>
+                <div>
+                  <div className="muted small">Today Due</div>
+                  <strong style={(detailData.totals?.todayDue || 0) > 0 ? { color: 'var(--danger)' } : undefined}>{inr(detailData.totals?.todayDue)}</strong>
                 </div>
                 <div>
                   <div className="muted small">Due Member</div>
