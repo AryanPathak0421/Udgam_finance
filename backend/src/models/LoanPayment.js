@@ -73,6 +73,7 @@ const loanPaymentSchema = new mongoose.Schema(
         actorBranch: { type: mongoose.Schema.Types.ObjectId, ref: 'Branch' },
         actorBranchName: String,
         isOtherBranch: { type: Boolean, default: false },
+        isAdminAction: { type: Boolean, default: false },
         viaAdminApproval: { type: Boolean, default: false },
         approvedBy: { type: mongoose.Schema.Types.ObjectId, ref: 'User' },
         approvedByName: String,

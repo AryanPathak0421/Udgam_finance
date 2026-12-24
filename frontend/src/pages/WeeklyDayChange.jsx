@@ -179,9 +179,9 @@ export function WeeklyDayChangeModal({ loan, branchId, onClose, onUpdated }) {
         <div><div className="muted small">Total Amount (Unchanged)</div><strong>{inr(loan.totalAmount)}</strong></div>
       </div>
 
-      {!isAdmin && loan.isOtherBranch && (
+      {!isAdmin && (
         <div className="muted small" style={{ marginBottom: 10 }}>
-          Other-Branch Day Changes Used: <strong>{used} / {limit}</strong> ({Math.max(0, limit - used)} remaining without approval)
+          Day Changes Used: <strong>{used} / {limit}</strong> ({Math.max(0, limit - used)} remaining without Admin approval)
         </div>
       )}
 
@@ -419,7 +419,7 @@ export default function WeeklyDayChange() {
                           <th>Scheme / Type</th>
                           <th className="num">EMI</th>
                           <th>Current Day</th>
-                          <th>Other-Branch Count</th>
+                          <th>Day Change Count</th>
                           <th className="actions-col">Actions</th>
                         </tr>
                       </thead>
@@ -472,7 +472,7 @@ export default function WeeklyDayChange() {
                       <th>Scheme</th>
                       <th className="num">EMI</th>
                       <th>Collection Day</th>
-                      <th>Other-Branch Changes</th>
+                      <th>Day Change Count</th>
                       <th>Schedule</th>
                       <th className="actions-col">Actions</th>
                     </tr>
@@ -568,6 +568,7 @@ export default function WeeklyDayChange() {
 
       {changeLoan && (
         <WeeklyDayChangeModal
+          key={`${changeLoan.id}-${changeLoan.collectionDay}-${changeLoan.otherBranchDayChangeCount || 0}-${changeLoan.pendingRequest?.id || ''}`}
           loan={changeLoan}
           branchId={branch || undefined}
           onClose={() => setChangeLoan(null)}

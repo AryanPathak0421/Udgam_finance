@@ -185,7 +185,7 @@ export async function preparePayment(req, res) {
 }
 
 const WEEKDAY_NAMES = ['', 'Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday', 'Sunday'];
-const OTHER_BRANCH_DAY_CHANGE_LIMIT = 3;
+const BRANCH_DAY_CHANGE_LIMIT = 3;
 const isWeeklyLoanDoc = (p) => String(p?.mode || p?.modeLabel || '').toLowerCase() === 'weekly';
 const loanIsoWeekday = (p) => {
   if (p?.collectionDay >= 1 && p?.collectionDay <= 7) return p.collectionDay;
@@ -195,6 +195,8 @@ const loanIsoWeekday = (p) => {
 
 const present = (p) => {
   const wDay = isWeeklyLoanDoc(p) ? loanIsoWeekday(p) : null;
+  const nonAdminHistoryCount = (p.dayChangeHistory || []).filter((h) => !h.viaAdminApproval && !h.isAdminAction).length;
+  const usedCount = Math.max(p.otherBranchDayChangeCount || 0, nonAdminHistoryCount);
   return {
     id: p._id,
     receiptNo: p.receiptNo,
@@ -213,7 +215,9 @@ const present = (p) => {
     modeLabel: p.modeLabel,
     collectionDay: wDay,
     collectionDayName: wDay ? WEEKDAY_NAMES[wDay] : '',
-    otherBranchDayChangeCount: p.otherBranchDayChangeCount || 0,
+    otherBranchDayChangeCount: usedCount,
+    otherBranchLimit: BRANCH_DAY_CHANGE_LIMIT,
+    limitReached: usedCount >= BRANCH_DAY_CHANGE_LIMIT,
     dayChangeHistory: (p.dayChangeHistory || []).slice().reverse().map((h) => ({
       oldDay: h.oldDay,
       newDay: h.newDay,
@@ -602,7 +606,7 @@ async function applyWeeklyDayShift(req, loan, newDayNum, actor, { reason = '', v
   loan.collectionDay = newDayNum;
   loan.emiStartDate = loan.schedule[0]?.dueDate || loan.emiStartDate;
   loan.emiEndDate = loan.schedule[loan.schedule.length - 1]?.dueDate || loan.emiEndDate;
-  if (actor.isOtherBranch && !viaAdminApproval) {
+  if (!actor.isAdminUser && !viaAdminApproval) {
     loan.otherBranchDayChangeCount = (loan.otherBranchDayChangeCount || 0) + 1;
   }
 
@@ -623,6 +627,7 @@ async function applyWeeklyDayShift(req, loan, newDayNum, actor, { reason = '', v
     actorBranch: actor.actorBranchId,
     actorBranchName: actor.actorBranchName,
     isOtherBranch: actor.isOtherBranch,
+    isAdminAction: actor.isAdminUser,
     viaAdminApproval,
     approvedBy: approvedBy?._id || undefined,
     approvedByName: approvedBy ? (approvedBy.name || approvedBy.username || approvedBy.employeeCode || 'Admin') : '',
@@ -775,20 +780,22 @@ export async function changeLoanPaymentDate(req, res) {
 
 function presentWeeklyRow(p, actor, pendingReq = null, pinDoc = null) {
   const base = present(p);
-  const used = p.otherBranchDayChangeCount || 0;
-  const remaining = Math.max(0, OTHER_BRANCH_DAY_CHANGE_LIMIT - used);
-  const canDirect = actor.isAdminUser || actor.isSameBranch || remaining > 0;
+  const nonAdminHistoryCount = (p.dayChangeHistory || []).filter((h) => !h.viaAdminApproval && !h.isAdminAction).length;
+  const used = Math.max(p.otherBranchDayChangeCount || 0, nonAdminHistoryCount);
+  const remaining = Math.max(0, BRANCH_DAY_CHANGE_LIMIT - used);
+  const canDirect = actor.isAdminUser || remaining > 0;
   return {
     ...base,
+    otherBranchDayChangeCount: used,
     borrowerCode: p.group?.code ? p.group.code : (p.lines?.[0]?.code || ''),
     borrowerName: p.group?.code ? p.group.name : (p.lines?.[0]?.name || ''),
     remainingOtherBranchChanges: remaining,
-    otherBranchLimit: OTHER_BRANCH_DAY_CHANGE_LIMIT,
+    otherBranchLimit: BRANCH_DAY_CHANGE_LIMIT,
     isOtherBranch: actor.isOtherBranch,
     isSameBranch: actor.isSameBranch,
     isAdminUser: actor.isAdminUser,
     canDirectChange: canDirect,
-    limitReached: actor.isOtherBranch && remaining <= 0,
+    limitReached: !actor.isAdminUser && remaining <= 0,
     pinned: Boolean(pinDoc),
     pinnedAt: pinDoc?.updatedAt || pinDoc?.createdAt || null,
     pinnedByName: pinDoc?.pinnedByName || '',
@@ -814,12 +821,14 @@ export async function searchWeeklyLoanForPin(req, res) {
   const rx = new RegExp(escapeRegex(q), 'i');
   const loans = await LoanPayment.find({
     status: 'paid',
-    mode: 'weekly',
-    $or: [{ loanId: rx }, { formId: rx }, { receiptNo: rx }],
+    $or: [{ mode: /^weekly$/i }, { modeLabel: /^weekly$/i }],
+    $and: [{ $or: [{ loanId: rx }, { formId: rx }, { receiptNo: rx }] }],
   }).populate(POPULATE).sort({ _id: -1 }).limit(20);
 
-  const branchId = (isAdmin(req.user) && mongoose.isValidObjectId(String(req.query.branch || '')))
-    ? req.query.branch
+  const userBranches = (req.user.branches || []).map(String);
+  const reqBranch = String(req.query.branch || '');
+  const branchId = (mongoose.isValidObjectId(reqBranch) && (isAdmin(req.user) || userBranches.includes(reqBranch)))
+    ? reqBranch
     : (req.user.branches?.[0] || null);
   const loanIds = loans.map((l) => l._id);
   const [pins, pendingReqs] = await Promise.all([
@@ -875,8 +884,10 @@ export async function pinLoan(req, res) {
   if (!p) throw new HttpError(404, 'Loan not found');
   if (!isWeeklyLoanDoc(p)) throw new HttpError(422, 'Only Weekly collection loans can be pinned here');
 
-  const branchId = (isAdmin(req.user) && mongoose.isValidObjectId(String(req.body?.branch || '')))
-    ? req.body.branch
+  const userBranches = (req.user.branches || []).map(String);
+  const reqBranch = String(req.body?.branch || '');
+  const branchId = (mongoose.isValidObjectId(reqBranch) && (isAdmin(req.user) || userBranches.includes(reqBranch)))
+    ? reqBranch
     : (req.user.branches?.[0] || p.branch);
   const pin = await PinnedLoan.findOneAndUpdate(
     { branch: branchId, loanPayment: p._id },
@@ -905,14 +916,16 @@ export async function unpinLoan(req, res) {
   res.json({ message: 'Loan unpinned' });
 }
 
-/** Direct Weekly Collection Day Change (Admin: unlimited, Same Branch: allowed, Other Branch: max 3 times). */
+/** Direct Weekly Collection Day Change (Admin: unlimited, Branch Staff: max 3 times before Admin approval). */
 export async function changeWeeklyCollectionDay(req, res) {
   if (!mongoose.isValidObjectId(req.params.id)) throw new HttpError(404, 'Loan not found');
   const p = await LoanPayment.findOne({ _id: req.params.id, status: 'paid' }).populate(POPULATE);
   if (!p) throw new HttpError(404, 'Loan not found');
 
   const actor = await resolveWeeklyActor(req, p, req.body?.branch);
-  if (actor.isOtherBranch && (p.otherBranchDayChangeCount || 0) >= OTHER_BRANCH_DAY_CHANGE_LIMIT) {
+  const nonAdminHistoryCount = (p.dayChangeHistory || []).filter((h) => !h.viaAdminApproval && !h.isAdminAction).length;
+  const usedCount = Math.max(p.otherBranchDayChangeCount || 0, nonAdminHistoryCount);
+  if (!actor.isAdminUser && usedCount >= BRANCH_DAY_CHANGE_LIMIT) {
     throw new HttpError(403, 'Maximum 3 Day Change Limit Reached. Please Contact Admin.', {
       limit: 'Maximum 3 Day Change Limit Reached. Please Contact Admin.',
     });
