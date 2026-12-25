@@ -92,7 +92,7 @@ export async function sendNotification(req, res) {
   const title = asString(b.title).replace(/\s+/g, ' ');
   if (title.length < 3 || title.length > 80) throw invalid({ title: 'Enter the title (3–80 characters)' });
   const message = asString(b.message);
-  if (message.length < 5 || message.length > 300) throw invalid({ message: 'Write the message (5–300 characters)' });
+  if (message.length < 5 || message.length > 2000) throw invalid({ message: 'Write the message (5–2000 characters)' });
   const a = await audienceOf(b);
   const inApp = Boolean(b.inApp) && a.staff;
   const sms = Boolean(b.sms);

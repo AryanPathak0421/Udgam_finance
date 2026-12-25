@@ -62,7 +62,7 @@ export function BulkNotification() {
           {needsBranch && <FormField id="bnbr" label="Branch" required error={errors.branch}><select id="bnbr" value={f.branch} onChange={set('branch')}><option value="">Select</option>{branches.map((b) => <option key={b.id} value={b.id}>{b.code} — {b.name}</option>)}</select></FormField>}
           {f.audience === 'role_staff' && <FormField id="bnrole" label="Role" required error={errors.role}><select id="bnrole" value={f.role} onChange={set('role')}><option value="">Select</option>{ROLE_OPTIONS.map((r) => <option key={r} value={r}>{cap(r)}</option>)}</select></FormField>}
           <FormField id="bntitle" label="Title" required className="span-2" error={errors.title}><input id="bntitle" value={f.title} maxLength={80} onChange={set('title')} /></FormField>
-          <FormField id="bnmsg" label="Message" required className="span-2" error={errors.message} hint={`${f.message.length}/300`}><input id="bnmsg" value={f.message} maxLength={300} onChange={set('message')} /></FormField>
+          <FormField id="bnmsg" label="Message" required className="span-2" error={errors.message} hint={`${f.message.length}/2000`}><textarea id="bnmsg" rows={3} value={f.message} maxLength={2000} onChange={set('message')} /></FormField>
         </div>
         <div style={{ display: 'flex', gap: 20, flexWrap: 'wrap', margin: '4px 0 8px' }}>
           {staff && <label><input type="checkbox" checked={f.inApp} onChange={(e) => setF((x) => ({ ...x, inApp: e.target.checked }))} /> In the app (bell)</label>}
