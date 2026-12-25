@@ -1551,11 +1551,31 @@ export async function markSupervisorFirstMeetingAttendance(req, res) {
 
 export async function getPersonalAttendance(req, res) {
   const code = req.user?.employeeCode;
-  const emp = await Employee.findOne({ employeeCode: code, isDeleted: false });
+  const emp = await Employee.findOne({ employeeCode: code, isDeleted: false }).populate('branch', 'code name pincode');
   if (!emp) throw new HttpError(404, 'Supervisor not found');
 
-  const history = await Attendance.find({ employee: emp._id }).sort({ date: -1 }).limit(90);
+  const today = startOfToday();
+  const nextDay = new Date(today.getTime() + 24 * 3600 * 1000);
+  const [history, todayVisit] = await Promise.all([
+    Attendance.find({ employee: emp._id }).sort({ date: -1 }).limit(90),
+    SupervisorVisit.findOne({
+      supervisor: emp._id,
+      visitDate: { $gte: today, $lt: nextDay },
+      status: { $ne: 'cancelled' },
+    }).populate('branch', 'code name pincode').sort({ createdAt: -1 }).lean(),
+  ]);
+
   res.json({
+    todayVisit: todayVisit ? {
+      branchCode: todayVisit.branch?.code || todayVisit.branchCode || '',
+      branchName: todayVisit.branch?.name || todayVisit.branchName || '',
+      branchPincode: String(todayVisit.branch?.pincode || todayVisit.branchPincode || '').replace(/\D/g, '').slice(0, 6),
+    } : null,
+    homeBranch: emp.branch ? {
+      code: emp.branch.code || '',
+      name: emp.branch.name || '',
+      pincode: String(emp.branch.pincode || '').replace(/\D/g, '').slice(0, 6),
+    } : null,
     attendance: history.map((a) => ({
       id: a._id,
       date: a.date ? a.date.toISOString().slice(0, 10) : '',

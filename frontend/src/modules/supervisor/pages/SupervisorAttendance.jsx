@@ -43,22 +43,9 @@ export default function SupervisorAttendance() {
   // First meeting punch state + Pincode
   const [photo, setPhoto] = useState('');
   const [pincode, setPincode] = useState('');
+  const [todayVisit, setTodayVisit] = useState(null);
   const [punching, setPunching] = useState(false);
   const fileInputRef = useRef(null);
-
-  useEffect(() => {
-    loadProfilePincode();
-  }, []);
-
-  async function loadProfilePincode() {
-    try {
-      const res = await api.supervisorApp.profile();
-      if (res.profile?.branch) {
-        const digits = (res.profile.address || '').match(/\b\d{6}\b/);
-        if (digits) setPincode(digits[0]);
-      }
-    } catch {}
-  }
 
   useEffect(() => {
     if (mode === 'personal') {
@@ -74,6 +61,9 @@ export default function SupervisorAttendance() {
     try {
       const res = await api.supervisorApp.personalAttendance();
       setPersonalList(res.attendance || []);
+      setTodayVisit(res.todayVisit || null);
+      const targetPin = res.todayVisit?.branchPincode || res.homeBranch?.pincode || '';
+      if (targetPin) setPincode(targetPin);
     } catch (err) {
       setError(err.message || 'Failed to load personal attendance');
     } finally {
@@ -224,6 +214,11 @@ export default function SupervisorAttendance() {
           <p style={{ margin: '0 0 10px 0', fontSize: '0.78rem', color: 'var(--sup-text-muted)' }}>
             Take a live photo at branch / morning meeting and verify with Pincode to record official presence.
           </p>
+          {todayVisit && (
+            <div style={{ marginBottom: 10, padding: '8px 10px', borderRadius: 8, background: '#dcfce7', border: '1px solid #86efac', fontSize: '0.78rem', color: '#166534', fontWeight: 700 }}>
+              📍 Today&apos;s Scheduled Branch: {todayVisit.branchCode} — {todayVisit.branchName}{todayVisit.branchPincode ? ` (Pincode: ${todayVisit.branchPincode})` : ''}
+            </div>
+          )}
 
           {/* Point 8: Branch Pincode input */}
           <div className="sup-input-group" style={{ marginBottom: 10 }}>
