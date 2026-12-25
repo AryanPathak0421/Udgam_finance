@@ -170,11 +170,22 @@ export async function preview(req, res) {
 async function prepare(req, b) {
   const p = await loadLoan(req, b.loan);
   const line = findLine(p, b.member);
-  // a settlement is made on the working date of the branch: there is no other date, Sunday & holidays skipped
-  let settledOn = await defaultWorkDate(p.branch?._id || p.branch, req.user);
+  const adminUser = ['super_admin', 'admin'].includes(req.user?.role);
+  // a settlement is made on the working date of the branch: Sundays & holidays skipped; admin may choose a back date
+  let workDate = await defaultWorkDate(p.branch?._id || p.branch, req.user);
   const off = await offDaysFor(p.branch?._id || p.branch);
-  if (isOff(settledOn, off)) settledOn = nextWorking(settledOn, off);
-  if (b.settledOn && iso(parseDateOnly(asString(b.settledOn))) !== iso(settledOn)) throw invalid({ settledOn: 'The settlement date is the working date of the branch and cannot be changed' });
+  if (isOff(workDate, off)) workDate = nextWorking(workDate, off);
+
+  let settledOn = workDate;
+  if (b.settledOn) {
+    const picked = parseDateOnly(asString(b.settledOn));
+    if (!picked) throw invalid({ settledOn: 'Enter a valid settlement date' });
+    if (iso(picked) !== iso(workDate)) {
+      if (!adminUser) throw invalid({ settledOn: 'The settlement date is the working date of the branch and cannot be changed' });
+      if (picked > workDate) throw invalid({ settledOn: 'The settlement date cannot be in the future' });
+      settledOn = picked;
+    }
+  }
   if (settledOn < p.paidOn) throw invalid({ settledOn: 'The settlement cannot be before the loan was paid out' });
   const st = await borrowerState(p, line, settledOn);
   if (st.settled) throw new HttpError(409, `This loan is already settled (${st.settled.receiptNo})`);
@@ -232,13 +243,14 @@ export async function settleLoan(req, res) {
  */
 export async function settleDeath(req, res) {
   const b = { ...(req.body || {}) };
-  // the settlement date is not editable: a death settlement is made on the day it is recorded
-  if (b.settledOn && iso(parseDateOnly(asString(b.settledOn))) !== iso(startOfToday())) throw invalid({ settledOn: 'The settlement date is today and cannot be changed' });
-  delete b.settledOn;
-  const { p, line, settledOn, outstandingPaise } = await prepare(req, b);
+  const isAdminUser = ['super_admin', 'admin'].includes(req.user.role);
   const today = startOfToday();
-  // the settlement date is always today: only the date of death is entered
-  if (settledOn.getTime() !== today.getTime()) throw invalid({ settledOn: 'The settlement date is today and cannot be changed' });
+  if (b.settledOn && !isAdminUser && iso(parseDateOnly(asString(b.settledOn))) !== iso(today)) {
+    throw invalid({ settledOn: 'The settlement date is today and cannot be changed' });
+  }
+  if (!isAdminUser) delete b.settledOn;
+  const { p, line, settledOn, outstandingPaise } = await prepare(req, b);
+  if (!isAdminUser && settledOn.getTime() !== today.getTime()) throw invalid({ settledOn: 'The settlement date is today and cannot be changed' });
   const deathDate = parseDateOnly(asString(b.deathDate));
   if (!deathDate) throw invalid({ deathDate: 'Enter the date of death' });
   if (deathDate > today) throw invalid({ deathDate: 'The date of death cannot be in the future' });
@@ -263,9 +275,7 @@ export async function settleDeath(req, res) {
     throw new HttpError(409, `This loan is already settled (${existing.receiptNo})`);
   }
 
-  // The verifier is the signed-in employee (code and name come from the account, not from the form).
   const verifier = { code: req.user.employeeCode || '', name: req.user.name || '' };
-  const isAdminUser = ['super_admin', 'admin'].includes(req.user.role);
   const status = isAdminUser ? 'active' : 'pending';
 
   const s = await save(req, p, line, {

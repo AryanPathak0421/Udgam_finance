@@ -909,6 +909,17 @@ const present = (r, user, { detail = false } = {}) => {
       })),
       formFrontPhoto: r.formFrontPhoto || null,
       formBackPhoto: r.formBackPhoto || null,
+      formPhotoReview: r.formPhotoReview?.status ? {
+        status: r.formPhotoReview.status,
+        reason: r.formPhotoReview.reason || '',
+        reviewedAt: r.formPhotoReview.reviewedAt || null,
+        reviewedByCode: r.formPhotoReview.reviewedByCode || '',
+      } : { status: 'pending', reason: '', reviewedAt: null, reviewedByCode: '' },
+      visitVerification: r.visitVerification?.visitType ? {
+        visitType: r.visitVerification.visitType,
+        photos: r.visitVerification.photos || [],
+        otpVerifiedAt: r.visitVerification.otpVerifiedAt || null,
+      } : null,
       memberForms: (r.memberForms || []).map((f) => ({
         memberCode: f.memberCode,
         member: f.member,
@@ -1125,6 +1136,33 @@ export function createRequisition(kind) {
       if (Object.keys(errors).length) throw invalid(Object.fromEntries(Object.entries(errors).map(([k, v]) => [`business.${k}`, v])));
     }
 
+    // Personal / Product loan: Mobile OTP + visit type (Customer Business / Customer Home) + 2 home/business photos + 1 staff selfie
+    let visitVerification = null;
+    if (kind === 'personal' || kind === 'product') {
+      const visitErrors = {};
+      const visitType = asString(b.visitType);
+      if (!['customer_business', 'customer_home'].includes(visitType)) {
+        visitErrors.visitType = 'Select Customer Business or Customer Home Visit';
+      }
+      const rawShots = Array.isArray(b.visitPhotos) ? b.visitPhotos.map((p) => (typeof p === 'string' ? p : '')) : [];
+      const visitPhotos = rawShots.slice(0, 3);
+      if (visitPhotos.filter(Boolean).length < 3) {
+        visitErrors.visitPhotos = 'Upload 2 Home/Business photos and 1 Staff selfie photo';
+      } else if (visitPhotos.some((p) => !IMAGE_RE.test(p))) {
+        visitErrors.visitPhotos = 'Visit photos must be PNG or JPEG images';
+      } else if (visitPhotos.some((p) => p.length > MAX_PHOTO_CHARS)) {
+        visitErrors.visitPhotos = 'A visit photo is too large';
+      }
+      otpCh = m && b.otpChallengeId ? await takeVerified(b.otpChallengeId, req.user, 'member_mobile', m.mobile) : null;
+      if (!otpCh) visitErrors.otp = "Verify the borrower's registered mobile OTP";
+      if (Object.keys(visitErrors).length) throw invalid(visitErrors);
+      visitVerification = {
+        visitType,
+        photos: visitPhotos,
+        otpVerifiedAt: otpCh.verifiedAt,
+      };
+    }
+
     // Product loan: the stock product and the number of units decide the loan amount.
     let product = null;
     let productId = null;
@@ -1297,6 +1335,7 @@ export function createRequisition(kind) {
             },
           }
         : {}),
+      ...(visitVerification ? { visitVerification } : {}),
       ...(kind === 'group' ? { memberForms } : { formFrontPhoto, formBackPhoto }),
       scheme: scheme._id,
       schemeCode: scheme.code,
@@ -1474,7 +1513,7 @@ export async function gstCheck(req, res) {
 export async function getRequisition(req, res) {
   if (!mongoose.isValidObjectId(req.params.id)) throw new HttpError(404, 'Requisition not found');
   const r = await LoanRequisition.findOne({ _id: req.params.id, isDeleted: false, ...branchFilter(req.user) })
-    .select('+business.shopPhoto +business.shopPhotos +business.bankStatement +business.itr +business.agreement +business.udyamCertificate +formFrontPhoto +formBackPhoto +memberForms.front +memberForms.back')
+    .select('+business.shopPhoto +business.shopPhotos +business.bankStatement +business.itr +business.agreement +business.udyamCertificate +formFrontPhoto +formBackPhoto +memberForms.front +memberForms.back +visitVerification.photos')
     .populate(POPULATE)
     .populate('createdBy', 'employeeCode name username');
   if (!r) throw new HttpError(404, 'Requisition not found');
@@ -1491,6 +1530,62 @@ export async function getRequisition(req, res) {
   const today0 = startOfToday();
   out.approvalWorkDate = (working && working <= today0 ? working : today0).toISOString().slice(0, 10);
   res.json({ requisition: out });
+}
+
+/** Approver: approve or request reupload for the application form photos on a loan requisition. */
+export async function reviewFormPhotos(req, res) {
+  if (!mongoose.isValidObjectId(req.params.id)) throw new HttpError(404, 'Requisition not found');
+  const action = asString(req.body?.action);
+  const reason = asString(req.body?.reason).slice(0, 300);
+  if (!['approve', 'reupload'].includes(action)) throw invalid({ action: 'Select approve or reupload' });
+  if (action === 'reupload' && !reason) throw invalid({ reason: 'Enter a reason for requesting form reupload' });
+
+  const r = await LoanRequisition.findOne({ _id: req.params.id, isDeleted: false, ...branchFilter(req.user) });
+  if (!r) throw new HttpError(404, 'Requisition not found');
+
+  r.formPhotoReview = {
+    status: action === 'approve' ? 'approved' : 'reupload_requested',
+    reason: action === 'reupload' ? reason : '',
+    reviewedAt: new Date(),
+    reviewedBy: req.user._id,
+    reviewedByCode: req.user.employeeCode || '',
+  };
+  r.updatedBy = req.user._id;
+  await r.save();
+  await audit(req, { action: 'loanRequisition.formPhotoReview', entity: 'LoanRequisition', entityId: r._id, after: { formId: r.formId, status: r.formPhotoReview.status, reason } });
+  res.json({ formPhotoReview: r.formPhotoReview });
+}
+
+/** Reupload front/back application form photos when requested or before approval. */
+export async function reuploadFormPhotos(req, res) {
+  if (!mongoose.isValidObjectId(req.params.id)) throw new HttpError(404, 'Requisition not found');
+  const r = await LoanRequisition.findOne({ _id: req.params.id, isDeleted: false, ...branchFilter(req.user) })
+    .select('+formFrontPhoto +formBackPhoto +memberForms.front +memberForms.back');
+  if (!r) throw new HttpError(404, 'Requisition not found');
+
+  const b = req.body || {};
+  const formErrors = {};
+  if (r.kind === 'group') {
+    const incoming = Array.isArray(b.memberForms) ? b.memberForms : [];
+    if (!incoming.length) throw invalid({ memberForms: 'Upload at least one member form photo' });
+    for (const item of incoming) {
+      const target = (r.memberForms || []).find((mf) => String(mf.member) === String(item.member) || mf.memberCode === item.memberCode);
+      if (!target) continue;
+      if (item.front) target.front = checkFormPhoto(item.front, `memberForms.${target.member}.front`, `Form front photo of ${target.memberCode}`, formErrors);
+      if (item.back) target.back = checkFormPhoto(item.back, `memberForms.${target.member}.back`, `Form back photo of ${target.memberCode}`, formErrors);
+    }
+  } else {
+    if (!b.formFrontPhoto && !b.formBackPhoto) throw invalid({ formFrontPhoto: 'Upload form front or back photo' });
+    if (b.formFrontPhoto) r.formFrontPhoto = checkFormPhoto(b.formFrontPhoto, 'formFrontPhoto', 'Form front photo', formErrors);
+    if (b.formBackPhoto) r.formBackPhoto = checkFormPhoto(b.formBackPhoto, 'formBackPhoto', 'Form back photo', formErrors);
+  }
+  if (Object.keys(formErrors).length) throw invalid(formErrors);
+
+  r.formPhotoReview = { status: 'pending', reason: '', reviewedAt: null, reviewedBy: null, reviewedByCode: '' };
+  r.updatedBy = req.user._id;
+  await r.save();
+  await audit(req, { action: 'loanRequisition.formPhotoReupload', entity: 'LoanRequisition', entityId: r._id, after: { formId: r.formId } });
+  res.json({ ok: true, formPhotoReview: r.formPhotoReview });
 }
 
 /** OTP to the mobile registered on the borrower (the Aadhaar / consent check of a business loan). */

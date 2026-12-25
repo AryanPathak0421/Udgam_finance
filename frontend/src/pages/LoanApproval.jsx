@@ -48,6 +48,9 @@ function ReviewDialog({ id, onClose, onDone }) {
   const [busy, setBusy] = useState(false);
   const [full, setFull] = useState(false);
   const [zoom, setZoom] = useState(null);
+  const [formReuploadMode, setFormReuploadMode] = useState(false);
+  const [formReuploadReason, setFormReuploadReason] = useState('');
+  const [formBusy, setFormBusy] = useState(false);
   const debounced = useDebounce(JSON.stringify(f), 400);
 
   useEffect(() => {
@@ -163,6 +166,67 @@ function ReviewDialog({ id, onClose, onDone }) {
               </>
             )}
             <h3 className="section-title" style={{ marginTop: 14 }}>Offline application form</h3>
+            {r.formPhotoReview && (
+              <div style={{ display: 'flex', gap: 8, alignItems: 'center', flexWrap: 'wrap', marginBottom: 10 }}>
+                <span className={`badge ${r.formPhotoReview.status === 'approved' ? 'green' : r.formPhotoReview.status === 'reupload_requested' ? 'danger' : 'grey'}`}>
+                  Form photos: {r.formPhotoReview.status === 'approved' ? 'Approved' : r.formPhotoReview.status === 'reupload_requested' ? `Reupload requested${r.formPhotoReview.reason ? ` — ${r.formPhotoReview.reason}` : ''}` : 'Pending review'}
+                </span>
+                <button type="button" className="btn sm primary" disabled={formBusy || r.formPhotoReview.status === 'approved'}
+                  onClick={async () => {
+                    setFormBusy(true);
+                    try {
+                      const res = await api.loanRequisitions.reviewFormPhotos(r.id, { action: 'approve' });
+                      setR((prev) => ({ ...prev, formPhotoReview: res.formPhotoReview }));
+                      toast.success('Application form photos approved');
+                    } catch (err) { toast.error(err.message); } finally { setFormBusy(false); }
+                  }}>
+                  Approve Form Photo
+                </button>
+                <button type="button" className="btn sm danger-outline" disabled={formBusy}
+                  onClick={() => setFormReuploadMode((v) => !v)}>
+                  Reupload Form Photo
+                </button>
+              </div>
+            )}
+            {formReuploadMode && (
+              <div className="panel" style={{ padding: 10, marginBottom: 10, display: 'flex', gap: 8, alignItems: 'center', flexWrap: 'wrap' }}>
+                <input
+                  placeholder="Reason for requesting form reupload"
+                  value={formReuploadReason}
+                  onChange={(e) => setFormReuploadReason(e.target.value)}
+                  style={{ flex: '1 1 240px' }}
+                />
+                <button type="button" className="btn sm danger" disabled={formBusy || !formReuploadReason.trim()}
+                  onClick={async () => {
+                    setFormBusy(true);
+                    try {
+                      const res = await api.loanRequisitions.reviewFormPhotos(r.id, { action: 'reupload', reason: formReuploadReason.trim() });
+                      setR((prev) => ({ ...prev, formPhotoReview: res.formPhotoReview }));
+                      setFormReuploadMode(false);
+                      setFormReuploadReason('');
+                      toast.success('Form reupload requested');
+                    } catch (err) { toast.error(err.message); } finally { setFormBusy(false); }
+                  }}>
+                  Send Reupload Request
+                </button>
+              </div>
+            )}
+            {r.visitVerification && (
+              <div style={{ marginBottom: 12 }}>
+                <div className="detail-label" style={{ marginBottom: 6 }}>
+                  Visit Verification ({r.visitVerification.visitType === 'customer_business' ? 'Customer Business' : 'Customer Home Visit'})
+                  {r.visitVerification.otpVerifiedAt && <span className="badge green" style={{ marginLeft: 8 }}>Mobile OTP Verified</span>}
+                </div>
+                <div className="stamp-view sign-row">
+                  {(r.visitVerification.photos || []).map((p, i) => (
+                    <div key={`visit-${i}`}>
+                      <div className="detail-label">{i === 2 ? 'Staff selfie photo' : `Home / Business photo ${i + 1}`}</div>
+                      <Img src={p} alt={`Visit photo ${i + 1}`} />
+                    </div>
+                  ))}
+                </div>
+              </div>
+            )}
             {forms.map((x) => (
               <div key={x.label} style={{ marginBottom: 10 }}>
                 <div className="detail-label">{x.label}</div>

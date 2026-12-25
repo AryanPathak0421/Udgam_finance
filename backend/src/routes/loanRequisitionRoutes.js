@@ -3,7 +3,7 @@ import { requireAuth, requireRole } from '../middleware/auth.js';
 import { asyncHandler as h } from '../utils/http.js';
 import {
   schemes, borrowers, borrowerDetail, groups, groupDetail, preview, productLoanPreview, createRequisition, listRequisitions, getRequisition, deleteRequisition, gstCheck, stockProducts, verificationStatus, borrowerOtp, addGroupTopUp, approveRequisition, rejectRequisition, unapproveRequisition, createGroupRequisition, approveBatch, rejectBatch,
-  listDirectProductSales, createDirectProductSell, cancelDirectProductSell,
+  listDirectProductSales, createDirectProductSell, cancelDirectProductSell, reviewFormPhotos, reuploadFormPhotos,
 } from '../controllers/loanRequisitionController.js';
 
 const router = Router();
@@ -40,6 +40,8 @@ router.post('/loan-requisitions/batch/:batchId/reject', requireAuth, requireRole
 router.post('/loan-requisitions/:id/approve', requireAuth, requireRole(...APPROVE), h(approveRequisition));
 router.post('/loan-requisitions/:id/unapprove', requireAuth, requireRole(...APPROVE), h(unapproveRequisition));
 router.post('/loan-requisitions/:id/reject', requireAuth, requireRole(...APPROVE), h(rejectRequisition));
+router.post('/loan-requisitions/:id/form-photos/review', requireAuth, requireRole(...APPROVE), h(reviewFormPhotos));
+router.post('/loan-requisitions/:id/form-photos/reupload', requireAuth, requireRole(...CREATE), h(reuploadFormPhotos));
 router.get('/loan-requisitions/:id', requireAuth, requireRole(...READ), h(getRequisition));
 router.delete('/loan-requisitions/:id', requireAuth, requireRole('super_admin', 'admin', 'branch_manager'), h(deleteRequisition));
 

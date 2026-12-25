@@ -137,6 +137,19 @@ const loanRequisitionSchema = new mongoose.Schema(
     // The filled-in application form, front and back.
     formFrontPhoto: { type: String, select: false },
     formBackPhoto: { type: String, select: false },
+    formPhotoReview: {
+      status: { type: String, enum: ['pending', 'approved', 'reupload_requested'], default: 'pending' },
+      reason: String,
+      reviewedAt: Date,
+      reviewedBy: { type: mongoose.Schema.Types.ObjectId, ref: 'User' },
+      reviewedByCode: String,
+    },
+    // Personal & Product loan: mobile OTP + visit type (Customer Business / Customer Home) + 2 home/business photos + 1 staff selfie.
+    visitVerification: {
+      visitType: { type: String, enum: ['customer_business', 'customer_home'] },
+      photos: { type: [String], select: false },
+      otpVerifiedAt: Date,
+    },
 
     scheme: { type: mongoose.Schema.Types.ObjectId, ref: 'LoanScheme', required: true },
     schemeCode: String,

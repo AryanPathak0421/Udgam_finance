@@ -377,6 +377,8 @@ function LoanSummary({ d }) {
 
 // ---- loan settlement ---------------------------------------------------------------------------------------------------
 function LoanSettleForm({ loanId, member, canSettle, onDone }) {
+  const { user } = useAuth();
+  const isAdmin = ['super_admin', 'admin'].includes(user?.role);
   const toast = useToast();
   const { data: d, error, load } = usePreview(loanId, member);
   const [form, setForm] = useState({ settledOn: todayISO(), amount: '', payMode: 'cash', bankAccount: '', reference: '', remark: '' });
@@ -384,8 +386,8 @@ function LoanSettleForm({ loanId, member, canSettle, onDone }) {
   const [busy, setBusy] = useState(false);
   const [qrOpen, setQrOpen] = useState(false);
   useEffect(() => {
-    if (d) setForm((f) => ({ ...f, amount: String(d.state.outstanding) }));
-  }, [d?.state.outstanding]); // eslint-disable-line react-hooks/exhaustive-deps
+    if (d) setForm((f) => ({ ...f, amount: String(d.state.outstanding), settledOn: d.today || todayISO() }));
+  }, [d?.state.outstanding, d?.today]); // eslint-disable-line react-hooks/exhaustive-deps
   if (error) return <ErrorState message={error} onRetry={load} />;
   if (!d) return <Spinner label="Loading…" />;
   const set = (k) => (e) => { setForm((f) => ({ ...f, [k]: e.target.value })); setErrors((x) => ({ ...x, [k]: undefined })); };
@@ -397,7 +399,7 @@ function LoanSettleForm({ loanId, member, canSettle, onDone }) {
     setBusy(true);
     setErrors({});
     try {
-      const r = await api.settlements.settleLoan({ loan: loanId, member, ...form, settledOn: undefined });
+      const r = await api.settlements.settleLoan({ loan: loanId, member, ...form, settledOn: isAdmin ? form.settledOn : undefined });
       toast.success(`Loan settled — ${r.settlement.receiptNo}`);
       onDone(r.settlement);
     } catch (err) {
@@ -422,8 +424,8 @@ function LoanSettleForm({ loanId, member, canSettle, onDone }) {
         <div className="panel" style={{ padding: 16 }}>
           <h3 className="section-title">Settle the loan</h3>
           <div className="form-grid">
-            <FormField id="sdate" label="Settlement date" hint="Branch working date (Sundays & holidays skipped)" error={errors.settledOn}>
-              <input id="sdate" type="date" value={d.today} disabled readOnly />
+            <FormField id="sdate" label="Settlement date" hint={isAdmin ? 'Admin may choose a back date (on or after paid-out date)' : 'Branch working date (Sundays & holidays skipped)'} error={errors.settledOn}>
+              <input id="sdate" type="date" min={d.loan.paidOn} max={d.today} value={isAdmin ? form.settledOn : d.today} disabled={!isAdmin} readOnly={!isAdmin} onChange={set('settledOn')} />
             </FormField>
             <FormField id="samount" label="Settlement amount received (₹)" required error={errors.amount} hint={`Must be exactly the outstanding ${inr(d.state.outstanding)}; a lower amount does not settle the loan`}>
               <input id="samount" inputMode="decimal" value={form.amount} onChange={(e) => { setForm((f) => ({ ...f, amount: e.target.value.replace(/[^\d.]/g, '') })); setErrors((x) => ({ ...x, amount: undefined })); }} />
@@ -472,6 +474,9 @@ function DeathSettleForm({ loanId, member, canSettle, onDone }) {
   const [busy, setBusy] = useState(false);
   const fileRef = useRef(null);
   const photoRef = useRef(null);
+  useEffect(() => {
+    if (d?.today) setForm((f) => ({ ...f, settledOn: d.today }));
+  }, [d?.today]);
   if (error) return <ErrorState message={error} onRetry={load} />;
   if (!d) return <Spinner label="Loading…" />;
   const set = (k) => (e) => { setForm((f) => ({ ...f, [k]: e.target.value })); setErrors((x) => ({ ...x, [k]: undefined })); };
@@ -513,7 +518,7 @@ function DeathSettleForm({ loanId, member, canSettle, onDone }) {
     if (Object.keys(found).length) return;
     setBusy(true);
     try {
-      const r = await api.settlements.settleDeath({ loan: loanId, member, ...form, settledOn: undefined });
+      const r = await api.settlements.settleDeath({ loan: loanId, member, ...form, settledOn: isAdmin ? form.settledOn : undefined });
       if (r.pending) {
         toast.success(`Death settlement request submitted (${r.settlement.receiptNo}) — awaiting Admin approval`);
       } else {
@@ -546,8 +551,8 @@ function DeathSettleForm({ loanId, member, canSettle, onDone }) {
             <FormField id="ddeath" label="Date of death" required error={errors.deathDate}>
               <input id="ddeath" type="date" max={todayISO()} min={d.loan.paidOn} value={form.deathDate} onChange={set('deathDate')} />
             </FormField>
-            <FormField id="dsettle" label="Settlement date" hint="Branch working date (Sundays & holidays skipped)" error={errors.settledOn}>
-              <input id="dsettle" type="date" value={d.today} disabled readOnly />
+            <FormField id="dsettle" label="Settlement date" hint={isAdmin ? 'Admin may choose a back date (on or after paid-out & death date)' : 'Branch working date (Sundays & holidays skipped)'} error={errors.settledOn}>
+              <input id="dsettle" type="date" min={form.deathDate || d.loan.paidOn} max={d.today} value={isAdmin ? form.settledOn : d.today} disabled={!isAdmin} readOnly={!isAdmin} onChange={set('settledOn')} />
             </FormField>
             <FormField id="dclaim" label="Insurance claim reference" hint="Optional" error={errors.claimRef}>
               <input id="dclaim" value={form.claimRef} maxLength={60} onChange={set('claimRef')} />

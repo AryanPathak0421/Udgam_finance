@@ -273,6 +273,7 @@ export default function BorrowerSynopsis() {
   const isAdmin = ['super_admin', 'admin'].includes(user?.role);
   const [editing, setEditing] = useState(null); // { branches, options } while the admin edits
   const [payingWo, setPayingWo] = useState(false);
+  const [photoLoan, setPhotoLoan] = useState(null);
   const [completing, setCompleting] = useState(null); // form options while the branch completes an imported member's details
   const [updatingPhone, setUpdatingPhone] = useState(false);
   const [search, setSearch] = useState('');
@@ -443,6 +444,68 @@ export default function BorrowerSynopsis() {
         </div>
       )}
       {payingWo && <WriteOffPay member={m} onClose={() => setPayingWo(false)} onDone={async () => { setPayingWo(false); setData(await api.members.synopsis(m.id)); }} />}
+      {photoLoan && (
+        <Modal
+          open
+          title={`Form & Visit Photos — ${photoLoan.loanId || photoLoan.formId}`}
+          onClose={() => setPhotoLoan(null)}
+          size="lg"
+          footer={<button type="button" className="btn" onClick={() => setPhotoLoan(null)}>Close</button>}
+        >
+          {photoLoan.formPhotoReview && (
+            <div style={{ marginBottom: 10 }}>
+              <span className={`badge ${photoLoan.formPhotoReview.status === 'approved' ? 'green' : photoLoan.formPhotoReview.status === 'reupload_requested' ? 'danger' : 'grey'}`}>
+                Form status: {photoLoan.formPhotoReview.status === 'approved' ? 'Approved' : photoLoan.formPhotoReview.status === 'reupload_requested' ? `Reupload requested${photoLoan.formPhotoReview.reason ? ` — ${photoLoan.formPhotoReview.reason}` : ''}` : 'Pending'}
+              </span>
+            </div>
+          )}
+          {(photoLoan.formFrontPhoto || photoLoan.formBackPhoto) && (
+            <div style={{ marginBottom: 16 }}>
+              <h4 className="section-title">Application Form</h4>
+              <div className="stamp-view sign-row">
+                {[['Form Front', photoLoan.formFrontPhoto, `${photoLoan.formId}-form-front.jpg`], ['Form Back', photoLoan.formBackPhoto, `${photoLoan.formId}-form-back.jpg`]].map(([lbl, src, fname]) => src ? (
+                  <div key={lbl}>
+                    <div className="detail-label">{lbl}</div>
+                    <img src={src} alt={lbl} className="stamp-img" style={{ maxHeight: 200, display: 'block', marginBottom: 6 }} />
+                    <a className="btn sm" href={src} download={fname}>Download</a>
+                  </div>
+                ) : null)}
+              </div>
+            </div>
+          )}
+          {photoLoan.memberForms?.length > 0 && photoLoan.memberForms.map((mf, idx) => (
+            <div key={idx} style={{ marginBottom: 16 }}>
+              <h4 className="section-title">Application Form — {mf.memberCode}{mf.topUp ? ' (Product Loan)' : ''}</h4>
+              <div className="stamp-view sign-row">
+                {[['Form Front', mf.front, `${photoLoan.formId}-${mf.memberCode}-front.jpg`], ['Form Back', mf.back, `${photoLoan.formId}-${mf.memberCode}-back.jpg`]].map(([lbl, src, fname]) => src ? (
+                  <div key={lbl}>
+                    <div className="detail-label">{lbl}</div>
+                    <img src={src} alt={lbl} className="stamp-img" style={{ maxHeight: 200, display: 'block', marginBottom: 6 }} />
+                    <a className="btn sm" href={src} download={fname}>Download</a>
+                  </div>
+                ) : null)}
+              </div>
+            </div>
+          ))}
+          {photoLoan.visitVerification && (
+            <div>
+              <h4 className="section-title">
+                Visit Verification — {photoLoan.visitVerification.visitType === 'customer_business' ? 'Customer Business' : 'Customer Home Visit'}
+                {photoLoan.visitVerification.otpVerifiedAt && <span className="badge green" style={{ marginLeft: 8 }}>Mobile OTP Verified</span>}
+              </h4>
+              <div className="stamp-view sign-row">
+                {(photoLoan.visitVerification.photos || []).map((src, idx) => (
+                  <div key={idx}>
+                    <div className="detail-label">{idx === 2 ? 'Staff selfie' : `Home / Business photo ${idx + 1}`}</div>
+                    <img src={src} alt={`Visit ${idx + 1}`} className="stamp-img" style={{ maxHeight: 200, display: 'block', marginBottom: 6 }} />
+                    <a className="btn sm" href={src} download={`${photoLoan.formId}-visit-${idx + 1}.jpg`}>Download</a>
+                  </div>
+                ))}
+              </div>
+            </div>
+          )}
+        </Modal>
+      )}
       {m.isBlocked && <div className="notice warn">Blocked — {m.blockReason}</div>}
 
       <Section title="Personal details">
@@ -603,9 +666,11 @@ export default function BorrowerSynopsis() {
         ) : (
           <div className="table-wrap">
             <table className="data-table">
-              <thead><tr><th>Loan ID</th><th>Date</th><th>Type</th><th>Scheme</th><th className="num">Amount</th><th className="num">Cash in hand</th><th className="num">EMI</th><th>Term</th><th>Status</th><th>Details</th></tr></thead>
+              <thead><tr><th>Loan ID</th><th>Date</th><th>Type</th><th>Scheme</th><th className="num">Amount</th><th className="num">Cash in hand</th><th className="num">EMI</th><th>Term</th><th>Status</th><th>Details</th><th>Forms &amp; Visit</th></tr></thead>
               <tbody>
-                {loans.map((l) => (
+                {loans.map((l) => {
+                  const hasForms = Boolean(l.formFrontPhoto || l.formBackPhoto || l.memberForms?.length || l.visitVerification?.photos?.length);
+                  return (
                   <tr key={l.id}>
                     <td data-label="Loan ID">{l.loanId ? <strong>{l.loanId}</strong> : <span className="muted">Not paid out yet</span>}<div className="muted small">Form {l.formId}</div></td>
                     <td data-label="Date">{fmtDate(l.loanDate)}</td>
@@ -622,8 +687,16 @@ export default function BorrowerSynopsis() {
                       {l.productLoans.map((p, i) => <div key={i}>Product loan: {p.product} = {inr(p.value)} (EMI {inr(p.emi)})</div>)}
                       <div className="muted small">Employee {l.employeeCode}</div>
                     </td>
+                    <td data-label="Forms & Visit">
+                      {hasForms ? (
+                        <button type="button" className="btn sm" onClick={() => setPhotoLoan(l)}>View / Download</button>
+                      ) : (
+                        <span className="muted small">—</span>
+                      )}
+                    </td>
                   </tr>
-                ))}
+                  );
+                })}
               </tbody>
             </table>
           </div>

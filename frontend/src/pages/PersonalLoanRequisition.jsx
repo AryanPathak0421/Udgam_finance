@@ -311,6 +311,7 @@ function RequisitionForm({ kind }) {
   const cfg = KINDS[kind];
   const isGroup = kind === 'group';
   const isBusiness = kind === 'business';
+  const isPersonal = kind === 'personal';
   const toast = useToast();
   const navigate = useNavigate();
   const { user } = useAuth();
@@ -336,7 +337,9 @@ function RequisitionForm({ kind }) {
   const [chosen, setChosen] = useState([]); // group loan: ids of the members who get the loan
   const [civilScore, setCivilScore] = useState('');
   const [biz, setBiz] = useState({ loanType: '', businessName: '', gstNumber: '', udgamNumber: '', civilScore: '', shopPhotos: ['', '', ''], bankStatement: '', bankStatementName: '', itr: '', itrName: '', agreement: '', agreementName: '', udyamCertificate: '', udyamCertificateName: '' });
-  const [otpId, setOtpId] = useState(''); // business loan: OTP sent to the borrower's registered mobile, verified
+  const [otpId, setOtpId] = useState(''); // borrower's registered mobile OTP verified
+  const [visitType, setVisitType] = useState(''); // personal / product: customer_business | customer_home
+  const [visitPhotos, setVisitPhotos] = useState(['', '', '']); // personal / product: 2 home/business + 1 staff selfie
   const [okycVerified, setOkycVerified] = useState(false);
   const [okycData, setOkycData] = useState(null);
   const [memberForms, setMemberForms] = useState({}); // group loan: form photos of each member { memberId: { front, back } }
@@ -556,6 +559,11 @@ function RequisitionForm({ kind }) {
       if (!form.formFrontPhoto) found.formFrontPhoto = 'Upload the front photo of the form';
       if (!form.formBackPhoto) found.formBackPhoto = 'Upload the back photo of the form';
     }
+    if (isPersonal || isProduct) {
+      if (!otpId) found.otp = "Verify the borrower's registered mobile OTP";
+      if (!visitType) found.visitType = 'Select Customer Business or Customer Home Visit';
+      if (visitPhotos.filter(Boolean).length < 3) found.visitPhotos = 'Upload 2 Home/Business photos and 1 Staff selfie photo';
+    }
     if (isBusiness) {
       if (!biz.loanType) found['business.loanType'] = 'Select Business or MSME';
       if (biz.businessName.trim().length < 2) found['business.businessName'] = 'Enter the business name';
@@ -616,6 +624,7 @@ function RequisitionForm({ kind }) {
         ...(isProduct ? { stockProduct: prod.id, quantity: qtyNum } : {}),
         ...(isGroup && extraRows.length ? { additional: extraRows.map((r) => ({ member: r.m.id, stockProduct: r.p.id, quantity: r.qty })) } : {}),
         ...(isGroup ? { group: picked.id, memberIds: effective.map((m) => m.id) } : { member: picked.id }),
+        ...((isPersonal || isProduct) ? { otpChallengeId: otpId, visitType, visitPhotos } : {}),
         ...(isBusiness
           ? { business: { loanType: biz.loanType, businessName: biz.businessName.trim(), gstNumber: biz.gstNumber.trim(), udgamNumber: ['business', 'msme'].includes(biz.loanType) ? biz.udgamNumber.trim() : '', civilScore: Number(biz.civilScore), shopPhotos: biz.shopPhotos, bankStatement: biz.bankStatement, itr: biz.itr, agreement: biz.agreement, udyamCertificate: biz.udyamCertificate, otpChallengeId: otpId || undefined, aadhaarOkycVerified: okycVerified, aadhaarOkycData: okycData || undefined, panDetails: verif?.pan?.details || undefined } }
           : {}),
@@ -885,6 +894,44 @@ function RequisitionForm({ kind }) {
         )}
 
         {isGroup && g && <GroupTopUp members={g.members} stock={stock} onDone={() => pick(picked)} />}
+
+        {(isPersonal || isProduct) && (
+          <div className="panel" style={{ padding: 18, marginBottom: 14 }}>
+            <h3 className="section-title">Mobile OTP & Visit Verification</h3>
+            {!picked ? (
+              <div className="muted">Select the borrower first to verify mobile OTP and upload visit photos.</div>
+            ) : (
+              <div className="form-grid">
+                <FormField id="visitOtp" label="Borrower Mobile OTP" required error={errors.otp} className="span-2">
+                  <BorrowerOtp member={picked.id} verified={Boolean(otpId)} onVerified={(id) => { setOtpId(id); setErrors((er) => ({ ...er, otp: undefined })); }} onReset={() => setOtpId('')} />
+                </FormField>
+                <FormField id="visitType" label="Visit type" required error={errors.visitType}>
+                  <select id="visitType" value={visitType} onChange={(e) => { setVisitType(e.target.value); setErrors((er) => ({ ...er, visitType: undefined })); }}>
+                    <option value="">Select visit type</option>
+                    <option value="customer_business">Customer Business</option>
+                    <option value="customer_home">Customer Home Visit</option>
+                  </select>
+                </FormField>
+                <div />
+                {[0, 1, 2].map((i) => (
+                  <PhotoField
+                    key={i}
+                    id={`visitPhoto${i + 1}`}
+                    label={i === 2 ? 'Staff selfie photo (with Home / Business)' : `Home / Business photo ${i + 1}`}
+                    cameraOnly
+                    required
+                    value={visitPhotos[i]}
+                    error={i === 0 ? errors.visitPhotos : undefined}
+                    onChange={(v) => {
+                      setVisitPhotos((prev) => prev.map((p, j) => (j === i ? v : p)));
+                      setErrors((er) => ({ ...er, visitPhotos: undefined }));
+                    }}
+                  />
+                ))}
+              </div>
+            )}
+          </div>
+        )}
 
         {isBusiness && (
           <div className="panel" style={{ padding: 18, marginBottom: 14 }}>

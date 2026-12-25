@@ -1538,11 +1538,14 @@ export async function synopsis(req, res) {
 
   const base = present(m, req.user, { detail: true });
   // Every loan requisition of the member (own loans, product loans, and the group loans the member is part of).
-  const reqs = await LoanRequisition.find({ isDeleted: false, $or: [{ member: m._id }, { members: m._id }] }).sort({ createdAt: -1 });
+  const reqs = await LoanRequisition.find({ isDeleted: false, $or: [{ member: m._id }, { members: m._id }] })
+    .select('+formFrontPhoto +formBackPhoto +memberForms.front +memberForms.back +visitVerification.photos')
+    .sort({ createdAt: -1 });
   // the Loan ID is given when the loan is paid out; until then the loan has only its form ID
   const paidLoanIds = new Map((await LoanPayment.find({ requisition: { $in: reqs.map((r) => r._id) }, status: 'paid' }).select('requisition loanId').lean()).map((p) => [String(p.requisition), p.loanId || '']));
   const loans = reqs.map((r) => {
     const mine = (r.additionalProducts || []).filter((a) => String(a.member) === String(m._id));
+    const mineForms = (r.memberForms || []).filter((f) => String(f.member) === String(m._id));
     return {
       id: r._id,
       loanId: paidLoanIds.get(String(r._id)) || '',
@@ -1561,6 +1564,20 @@ export async function synopsis(req, res) {
       productLoans: mine.map((a) => ({ product: `${a.product?.name} × ${a.product?.quantity}`, value: a.valuePaise / 100, emi: a.installmentPaise / 100 })),
       status: r.status,
       employeeCode: r.employeeCode,
+      formFrontPhoto: r.formFrontPhoto || null,
+      formBackPhoto: r.formBackPhoto || null,
+      memberForms: mineForms.map((f) => ({ memberCode: f.memberCode, front: f.front || null, back: f.back || null, topUp: Boolean(f.topUp) })),
+      formPhotoReview: r.formPhotoReview?.status ? {
+        status: r.formPhotoReview.status,
+        reason: r.formPhotoReview.reason || '',
+        reviewedAt: r.formPhotoReview.reviewedAt || null,
+        reviewedByCode: r.formPhotoReview.reviewedByCode || '',
+      } : { status: 'pending', reason: '', reviewedAt: null, reviewedByCode: '' },
+      visitVerification: r.visitVerification?.visitType ? {
+        visitType: r.visitVerification.visitType,
+        photos: r.visitVerification.photos || [],
+        otpVerifiedAt: r.visitVerification.otpVerifiedAt || null,
+      } : null,
     };
   });
   // the groups the member was moved between (Group Master → Member Group Transfer)
