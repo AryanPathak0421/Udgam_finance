@@ -26,6 +26,7 @@ import { issueOtp, takeVerified, consumeChallenge } from '../../services/otpChal
 import { sendSms } from '../../services/sms.js';
 import { notifyEmployee } from '../../services/hrNotify.js';
 import { elBalance, elBalances } from '../../services/earnedLeave.js';
+import { resolveSupervisorHierarchy, getHierarchyConsolidatedReport } from '../../services/supervisorHierarchy.js';
 import { borrowerState, dueSummary, receivedMap } from '../../controllers/emiController.js';
 import { toMinor } from '../../utils/money.js';
 import { asString, parseDateOnly, HttpError, startOfToday, todayDateString } from '../../utils/http.js';
@@ -131,54 +132,35 @@ async function ensureUserForSupervisor(emp) {
   return user;
 }
 
-// Get all branch IDs under this supervisor
+// Get all branch IDs under this supervisor's recursive hierarchy (ZM -> RM -> AM -> Branches)
 async function getSupervisorBranchIds(emp, user) {
-  const branchIds = [];
-  if (emp?.branch?._id) branchIds.push(String(emp.branch._id));
-  else if (emp?.branch) branchIds.push(String(emp.branch));
-
-  if (Array.isArray(emp?.supervisedBranches)) {
-    for (const b of emp.supervisedBranches) {
-      const id = String(b._id || b);
-      if (id && !branchIds.includes(id)) branchIds.push(id);
-    }
-  }
-  if (Array.isArray(user?.branches)) {
-    for (const b of user.branches) {
-      const id = String(b._id || b);
-      if (id && !branchIds.includes(id)) branchIds.push(id);
-    }
-  }
-  const validIds = branchIds.filter((id) => mongoose.isValidObjectId(id));
-  if (validIds.length === 0) {
+  if (user?.role === 'super_admin' && !emp) {
     const all = await Branch.find({ isActive: true }).select('_id');
     return all.map((b) => b._id);
   }
-  return validIds.map((id) => new mongoose.Types.ObjectId(id));
+  const h = await resolveSupervisorHierarchy(emp);
+  return h.branchIds;
 }
 
-// Get all employees attached to this supervisor by ID, employeeCode, email, or supervised branches
-async function getSupervisedEmployees(emp, user) {
-  const branchIds = await getSupervisorBranchIds(emp, user);
-  const conditions = [
-    { branch: { $in: branchIds } },
-    { supervisor: emp._id },
-  ];
-  if (emp.employeeCode) conditions.push({ supervisorCode: emp.employeeCode });
-  if (emp.email) conditions.push({ supervisorEmail: emp.email.toLowerCase() });
-
-  return await Employee.find({
-    $or: conditions,
-    isDeleted: false,
-    status: 'active',
-  })
-    .populate('branch', 'code name city')
-    .populate('designation', 'name')
-    .sort({ name: 1 });
+// Get all employees attached to this supervisor across their full hierarchy subtree
+async function getSupervisedEmployees(emp) {
+  const h = await resolveSupervisorHierarchy(emp);
+  return h.staff;
 }
 
-// -----------------------------------------------------------------------------
-// 1. AUTHENTICATION & MPIN
+export async function getSupervisorHierarchyReport(req, res) {
+  const code = req.user?.employeeCode;
+  const emp = await Employee.findOne({ employeeCode: code, isDeleted: false });
+  if (!emp) throw new HttpError(404, 'Supervisor not found');
+  const report = await getHierarchyConsolidatedReport({
+    emp,
+    isSuperAdmin: req.user?.role === 'super_admin',
+    from: req.query.from,
+    to: req.query.to,
+    branchId: req.query.branchId,
+  });
+  res.json(report);
+}
 // -----------------------------------------------------------------------------
 
 export async function lookupSupervisor(req, res) {
@@ -519,19 +501,14 @@ export async function getSupervisorDashboard(req, res) {
     .populate('supervisedBranches', 'code name city');
   if (!emp) throw new HttpError(404, 'Supervisor not found');
 
-  const branchIds = await getSupervisorBranchIds(emp, req.user);
+  const hierarchy = await resolveSupervisorHierarchy(emp);
+  const branchIds = hierarchy.branchIds;
 
-  // Managed branches & strictly active, unblocked staff under this supervisor
-  const branches = await Branch.find({ _id: { $in: branchIds } }).select('code name city');
-  const staffMembers = await Employee.find({
-    supervisor: emp._id,
-    isDeleted: false,
-    status: 'active',
-    isBlocked: { $ne: true },
-  })
-    .select('employeeCode name designation branch mobile')
-    .populate('branch', 'code name')
-    .populate('designation', 'name');
+  // Managed branches & strictly active, unblocked staff across the full hierarchy
+  const branches = branchIds.length
+    ? await Branch.find({ _id: { $in: branchIds } }).select('code name city')
+    : [];
+  const staffMembers = hierarchy.staff;
   const allowedStaffCodes = new Set(staffMembers.map((s) => s.employeeCode).filter(Boolean));
 
   // Today / selected date Dues from LoanPayment (status: 'paid'), excluding settled & already-paid installments
@@ -815,18 +792,14 @@ export async function getSupervisorTodayDue(req, res) {
   const ledgerMaps = await loadSupervisorLoanLedgerMaps(loans);
 
   const groupCodes = [...new Set(loans.map((l) => l.group?.code).filter(Boolean))];
-  const [groupDocs, branches, staffList] = await Promise.all([
+  const [groupDocs, branches, hierarchy] = await Promise.all([
     groupCodes.length
       ? Group.find({ code: { $in: groupCodes } }).select('code meetingType collectionDay dayOfWeek').lean()
       : Promise.resolve([]),
     Branch.find({ _id: { $in: branchIds } }).select('code name').lean(),
-    Employee.find({
-      supervisor: emp._id,
-      isDeleted: false,
-      status: 'active',
-      isBlocked: { $ne: true },
-    }).select('employeeCode name designation branch').lean(),
+    resolveSupervisorHierarchy(emp),
   ]);
+  const staffList = hierarchy.staff;
   const groupMap = new Map(groupDocs.map((g) => [g.code, g]));
   const allowedStaffCodes = new Set(staffList.map((s) => s.employeeCode).filter(Boolean));
 
@@ -939,15 +912,11 @@ export async function getSupervisorCollectionPaid(req, res) {
   const todayStart = new Date(new Date().setHours(0, 0, 0, 0));
   const todayEnd = new Date(new Date().setHours(23, 59, 59, 999));
 
-  const [branches, staffList] = await Promise.all([
+  const [branches, hierarchy] = await Promise.all([
     Branch.find({ _id: { $in: branchIds } }).select('code name').lean(),
-    Employee.find({
-      supervisor: emp._id,
-      isDeleted: false,
-      status: 'active',
-      isBlocked: { $ne: true },
-    }).select('employeeCode name designation').lean(),
+    resolveSupervisorHierarchy(emp),
   ]);
+  const staffList = hierarchy.staff;
   const staffCodes = staffList.map((s) => s.employeeCode).filter(Boolean);
 
   const collections = staffCodes.length

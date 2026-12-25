@@ -13,7 +13,13 @@ import { asString, parseDateOnly, HttpError, startOfToday, todayDateString } fro
 import { toMinor } from '../utils/money.js';
 import { lookupPincode } from '../services/lookup.js';
 import crypto from 'crypto';
-import { Leave, SupervisorVisit, Resignation, LeaveEncashment } from '../models/HrExtra.js';
+import { Leave, SupervisorVisit, Resignation, LeaveEncashment, HierarchyHistory } from '../models/HrExtra.js';
+import {
+  ensureHierarchyDesignations,
+  detectHierarchyLevel,
+  recordHierarchyChange,
+  getHierarchyConsolidatedReport,
+} from '../services/supervisorHierarchy.js';
 import { offDaysFor, isOff, nextWorking } from '../services/holidays.js';
 import { notifyEmployee } from '../services/hrNotify.js';
 import { ensureEmployees } from '../services/employeeSync.js';
@@ -1804,4 +1810,196 @@ export async function branchWiseSalary(req, res) {
   }).sort((a, b) => a.branch.localeCompare(b.branch));
   const sum = (f) => Math.round(rows.reduce((t, r) => t + r[f], 0) * 100) / 100;
   res.json({ month, rows, totals: { employees: sum('employees'), gross: sum('gross'), earned: sum('earned'), bonus: sum('bonus'), deduction: sum('deduction'), net: sum('net'), paid: sum('paid'), due: sum('due') } });
+}
+
+// -----------------------------------------------------------------------------
+// SUPERVISOR HIERARCHY & REPORTING SYSTEM (ZM -> RM -> AM -> Branches -> Staff)
+// -----------------------------------------------------------------------------
+
+export async function getHierarchyOverview(req, res) {
+  await ensureHierarchyDesignations();
+  const [designations, branches, employees, history] = await Promise.all([
+    Designation.find({ isDeleted: false }).sort({ name: 1 }).lean(),
+    Branch.find({ isActive: true }).select('code name city').sort({ code: 1 }).lean(),
+    Employee.find({ isDeleted: false, status: 'active', isBlocked: { $ne: true } })
+      .select('employeeCode name branch designation supervisor supervisedBranches mobile email')
+      .populate('branch', 'code name')
+      .populate('designation', 'name')
+      .populate('supervisor', 'employeeCode name')
+      .populate('supervisedBranches', 'code name')
+      .sort({ employeeCode: 1 })
+      .lean(),
+    HierarchyHistory.find({}).sort({ createdAt: -1 }).limit(100).lean(),
+  ]);
+
+  res.json({
+    designations: designations.map((d) => ({
+      id: d._id,
+      name: d.name,
+      level: detectHierarchyLevel(d.name),
+    })),
+    branches: branches.map((b) => ({ id: b._id, code: b.code, name: b.name, city: b.city || '' })),
+    employees: employees.map((e) => ({
+      id: e._id,
+      employeeCode: e.employeeCode,
+      name: e.name,
+      branch: e.branch ? { id: e.branch._id, code: e.branch.code, name: e.branch.name } : null,
+      designation: e.designation ? { id: e.designation._id, name: e.designation.name } : null,
+      level: detectHierarchyLevel(e.designation?.name),
+      supervisor: e.supervisor ? { id: e.supervisor._id, employeeCode: e.supervisor.employeeCode, name: e.supervisor.name } : null,
+      supervisedBranches: (e.supervisedBranches || []).map((b) => ({ id: b._id, code: b.code, name: b.name })),
+    })),
+    history,
+  });
+}
+
+export async function assignHierarchyNode(req, res) {
+  const b = req.body || {};
+  const byCode = req.user?.employeeCode || 'ADMIN';
+  const note = asString(b.note);
+
+  // Bulk assign subordinate managers/employees under a reporting manager (e.g. RMs -> ZM, AMs -> RM)
+  if (Array.isArray(b.subordinateIds) && b.subordinateIds.length > 0 && b.supervisorId !== undefined) {
+    const newSup = b.supervisorId && mongoose.isValidObjectId(b.supervisorId)
+      ? await Employee.findById(b.supervisorId).select('employeeCode name').lean()
+      : null;
+    if (b.supervisorId && !newSup) throw new HttpError(404, 'Reporting manager not found');
+
+    let updatedCount = 0;
+    for (const subId of b.subordinateIds) {
+      if (!mongoose.isValidObjectId(subId)) continue;
+      if (newSup && String(subId) === String(newSup._id)) continue;
+      const target = await Employee.findById(subId).populate('supervisor', 'employeeCode name');
+      if (!target) continue;
+      const oldSup = target.supervisor;
+      if (String(oldSup?._id || '') === String(newSup?._id || '')) continue;
+      target.supervisor = newSup ? newSup._id : undefined;
+      await target.save();
+      updatedCount += 1;
+      await recordHierarchyChange({
+        employee: target._id,
+        employeeCode: target.employeeCode,
+        employeeName: target.name,
+        action: oldSup ? 'transfer' : 'reporting',
+        fromSupervisor: oldSup?._id || undefined,
+        fromSupervisorCode: oldSup?.employeeCode || '',
+        fromSupervisorName: oldSup?.name || '',
+        toSupervisor: newSup?._id || undefined,
+        toSupervisorCode: newSup?.employeeCode || '',
+        toSupervisorName: newSup?.name || '',
+        note: note || `Reporting manager updated by ${byCode}`,
+        byCode,
+      });
+    }
+    return res.json({ ok: true, updatedCount });
+  }
+
+  const empId = b.employeeId;
+  if (!mongoose.isValidObjectId(empId)) throw new HttpError(400, 'Select a valid employee');
+  const target = await Employee.findById(empId)
+    .populate('designation', 'name')
+    .populate('supervisor', 'employeeCode name')
+    .populate('supervisedBranches', 'code name');
+  if (!target) throw new HttpError(404, 'Employee not found');
+
+  // 1. Update Designation if provided
+  if (b.designationId && mongoose.isValidObjectId(b.designationId)) {
+    const newDesig = await Designation.findById(b.designationId).lean();
+    if (!newDesig) throw new HttpError(404, 'Designation not found');
+    const oldName = target.designation?.name || '';
+    if (String(target.designation?._id || '') !== String(newDesig._id)) {
+      target.designation = newDesig._id;
+      await recordHierarchyChange({
+        employee: target._id,
+        employeeCode: target.employeeCode,
+        employeeName: target.name,
+        action: 'designation',
+        fromDesignation: oldName,
+        toDesignation: newDesig.name,
+        note: note || `Designation changed by ${byCode}`,
+        byCode,
+      });
+    }
+  }
+
+  // 2. Update Reporting Manager (supervisor) if provided
+  if (b.supervisorId !== undefined) {
+    if (b.supervisorId && !mongoose.isValidObjectId(b.supervisorId)) {
+      throw new HttpError(400, 'Invalid reporting manager ID');
+    }
+    if (b.supervisorId && String(b.supervisorId) === String(target._id)) {
+      throw new HttpError(400, 'An employee cannot report to themselves');
+    }
+    const newSup = b.supervisorId
+      ? await Employee.findById(b.supervisorId).select('employeeCode name').lean()
+      : null;
+    if (b.supervisorId && !newSup) throw new HttpError(404, 'Reporting manager not found');
+
+    const oldSup = target.supervisor;
+    if (String(oldSup?._id || '') !== String(newSup?._id || '')) {
+      target.supervisor = newSup ? newSup._id : undefined;
+      await recordHierarchyChange({
+        employee: target._id,
+        employeeCode: target.employeeCode,
+        employeeName: target.name,
+        action: oldSup ? 'transfer' : 'reporting',
+        fromSupervisor: oldSup?._id || undefined,
+        fromSupervisorCode: oldSup?.employeeCode || '',
+        fromSupervisorName: oldSup?.name || '',
+        toSupervisor: newSup?._id || undefined,
+        toSupervisorCode: newSup?.employeeCode || '',
+        toSupervisorName: newSup?.name || '',
+        note: note || `Reporting manager updated by ${byCode}`,
+        byCode,
+      });
+    }
+  }
+
+  // 3. Update Supervised Branches if provided (Area Manager / Manager multiple branches)
+  if (Array.isArray(b.supervisedBranchIds)) {
+    const validBranchIds = b.supervisedBranchIds.filter((id) => mongoose.isValidObjectId(id));
+    const newBranches = validBranchIds.length
+      ? await Branch.find({ _id: { $in: validBranchIds } }).select('code name').lean()
+      : [];
+    const oldCodes = (target.supervisedBranches || []).map((br) => br.code || String(br._id));
+    const newCodes = newBranches.map((br) => br.code || String(br._id));
+    if (JSON.stringify([...oldCodes].sort()) !== JSON.stringify([...newCodes].sort())) {
+      target.supervisedBranches = newBranches.map((br) => br._id);
+      await recordHierarchyChange({
+        employee: target._id,
+        employeeCode: target.employeeCode,
+        employeeName: target.name,
+        action: 'branches',
+        fromBranches: oldCodes,
+        toBranches: newCodes,
+        note: note || `Supervised branches updated by ${byCode}`,
+        byCode,
+      });
+    }
+  }
+
+  await target.save();
+  await audit(req, { action: 'hr.hierarchy.assign', entity: 'Employee', entityId: target._id, after: { employeeCode: target.employeeCode } });
+  res.json({ ok: true });
+}
+
+export async function getAdminHierarchyReport(req, res) {
+  const isSuperAdmin = req.user?.role === 'super_admin';
+  const managerId = asString(req.query.managerId);
+  let targetEmp = null;
+
+  if (managerId && mongoose.isValidObjectId(managerId)) {
+    targetEmp = await Employee.findById(managerId).select('_id employeeCode name').lean();
+  } else if (!isSuperAdmin && req.user?.employeeCode) {
+    targetEmp = await Employee.findOne({ employeeCode: req.user.employeeCode, isDeleted: false }).select('_id employeeCode name').lean();
+  }
+
+  const report = await getHierarchyConsolidatedReport({
+    emp: targetEmp,
+    isSuperAdmin: isSuperAdmin && !targetEmp,
+    from: asString(req.query.from) || null,
+    to: asString(req.query.to) || null,
+    branchId: asString(req.query.branchId) || null,
+  });
+  res.json(report);
 }

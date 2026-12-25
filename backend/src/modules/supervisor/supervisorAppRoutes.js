@@ -10,6 +10,7 @@ import {
   forgotMpinVerifyAndReset,
   getSupervisorProfile,
   getSupervisorDashboard,
+  getSupervisorHierarchyReport,
   getSupervisorTodayDue,
   getSupervisorCollectionPaid,
   getSupervisorNewMemberReport,
@@ -65,6 +66,7 @@ router.post('/auth/forgot-mpin/reset', h(forgotMpinVerifyAndReset));
 // Protected supervisor routes
 router.get('/profile', requireAuth, h(getSupervisorProfile));
 router.get('/dashboard', requireAuth, h(getSupervisorDashboard));
+router.get('/hierarchy-report', requireAuth, h(getSupervisorHierarchyReport));
 router.get('/today-due', requireAuth, h(getSupervisorTodayDue));
 router.get('/collection-paid', requireAuth, h(getSupervisorCollectionPaid));
 router.get('/new-member-report', requireAuth, h(getSupervisorNewMemberReport));

@@ -285,3 +285,28 @@ const leaveEncashmentSchema = new mongoose.Schema(
 leaveEncashmentSchema.index({ employee: 1, financialYear: 1 }, { unique: true });
 leaveEncashmentSchema.index({ salaryMonth: 1 });
 export const LeaveEncashment = mongoose.model('LeaveEncashment', leaveEncashmentSchema);
+
+const hierarchyHistorySchema = new mongoose.Schema(
+  {
+    employee: { ...ref('Employee'), required: true },
+    employeeCode: String,
+    employeeName: String,
+    action: { type: String, enum: ['designation', 'branches', 'reporting', 'transfer'], required: true },
+    fromDesignation: String,
+    toDesignation: String,
+    fromSupervisor: ref('Employee'),
+    fromSupervisorCode: String,
+    fromSupervisorName: String,
+    toSupervisor: ref('Employee'),
+    toSupervisorCode: String,
+    toSupervisorName: String,
+    fromBranches: [String],
+    toBranches: [String],
+    note: String,
+    byCode: String,
+  },
+  { timestamps: true }
+);
+hierarchyHistorySchema.index({ employee: 1, createdAt: -1 });
+hierarchyHistorySchema.index({ createdAt: -1 });
+export const HierarchyHistory = mongoose.model('HierarchyHistory', hierarchyHistorySchema);

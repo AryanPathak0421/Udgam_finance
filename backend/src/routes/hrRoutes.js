@@ -4,6 +4,7 @@ import { asyncHandler as h } from '../utils/http.js';
 import {
   departments, designations, listEmployees, getEmployee, employeePincode, pendingVerification, supervisorAssign, supervisorBranches, supervisorTransfer, supervisorBranchTransfer, listSupervisorVisits, createSupervisorVisit, cancelSupervisorVisit, sendEmployeeOtp, verifyEmployeeOtp, verifyEmployeeDocuments, saveSalarySetup, employeeStaffOptions, createEmployee, updateEmployee, setEmployeeStatus, syncFromUsers, hrOptions,
   hrBranchOptions, sendNewEmployeeOtp, verifyNewEmployeeOtp, attendanceDay, markAttendance, setAttendanceLocation, setAttendanceTime, bulkAttendanceSettings, punchAttendance, autoAttendance, generateSalary, listSalary, adjustSalary, sendSalary, paySalary, branchWiseSalary, monthWiseSalary, mySalarySlips,
+  getHierarchyOverview, assignHierarchyNode, getAdminHierarchyReport,
 } from '../controllers/hrController.js';
 
 const router = Router();
@@ -67,5 +68,9 @@ router.post('/hr/salary/pay', requireAuth, requireRole(...PAYER), h(paySalary));
 router.get('/hr/salary/month-wise', requireAuth, requireRole(...HR), h(monthWiseSalary));
 router.get('/hr/my-salary-slips', requireAuth, h(mySalarySlips));
 router.get('/app/my-salary-slips', requireAuth, h(mySalarySlips));
+
+router.get('/hr/hierarchy', requireAuth, requireRole(...ADMIN), h(getHierarchyOverview));
+router.post('/hr/hierarchy/assign', requireAuth, requireRole(...ADMIN), h(assignHierarchyNode));
+router.get('/hr/hierarchy/report', requireAuth, requireRole(...HR), h(getAdminHierarchyReport));
 
 export default router;

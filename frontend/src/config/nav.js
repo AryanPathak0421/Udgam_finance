@@ -240,6 +240,7 @@ export const NAV_SECTIONS = [
           { label: 'Employee Registration', path: '/hr/employees', icon: 'userplus', roles: ALL_ADMIN },
           { label: 'Supervisors', path: '/hr/supervisors', icon: 'users', roles: ALL_ADMIN },
           { label: 'Supervisor Assign', path: '/hr/supervisor-assign', icon: 'users', roles: ALL_ADMIN },
+          { label: 'Supervisor Hierarchy', path: '/hr/supervisor-hierarchy', icon: 'users', roles: ALL_ADMIN },
           { label: 'Set Salary', path: '/hr/set-salary', icon: 'cash', roles: ALL_ADMIN },
           { label: 'Attendance', path: '/hr/attendance', icon: 'calendar' },
           { label: 'Employee Salary Generate & Send', path: '/hr/salary', icon: 'file', roles: [...ALL_ADMIN, 'accountant'] },
