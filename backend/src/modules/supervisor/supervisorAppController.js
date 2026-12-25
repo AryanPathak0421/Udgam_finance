@@ -148,11 +148,12 @@ async function getSupervisorBranchIds(emp, user) {
       if (id && !branchIds.includes(id)) branchIds.push(id);
     }
   }
-  if (branchIds.length === 0) {
+  const validIds = branchIds.filter((id) => mongoose.isValidObjectId(id));
+  if (validIds.length === 0) {
     const all = await Branch.find({ isActive: true }).select('_id');
     return all.map((b) => b._id);
   }
-  return branchIds.map((id) => new mongoose.Types.ObjectId(id));
+  return validIds.map((id) => new mongoose.Types.ObjectId(id));
 }
 
 // Get all employees attached to this supervisor by ID, employeeCode, email, or supervised branches
@@ -1651,9 +1652,10 @@ export async function getTeamAttendance(req, res) {
 
   const branchIds = await getSupervisorBranchIds(emp, req.user);
   const { date } = req.query;
-  const targetDate = date ? new Date(date) : new Date();
-  const startOfDay = new Date(targetDate.setHours(0, 0, 0, 0));
-  const endOfDay = new Date(targetDate.setHours(23, 59, 59, 999));
+  const parsedTarget = date ? new Date(date) : new Date();
+  const targetDate = Number.isNaN(parsedTarget.getTime()) ? new Date() : parsedTarget;
+  const startOfDay = new Date(new Date(targetDate).setHours(0, 0, 0, 0));
+  const endOfDay = new Date(new Date(targetDate).setHours(23, 59, 59, 999));
 
   const staffList = await Employee.find({
     branch: { $in: branchIds },
@@ -1714,6 +1716,7 @@ export async function updateCenterVisitStatus(req, res) {
     throw new HttpError(400, 'Status must be done, not_done, or cancelled');
   }
 
+  if (!mongoose.isValidObjectId(id)) throw new HttpError(400, 'Invalid visit ID');
   const visit = await CenterVisit.findById(id);
   if (!visit) throw new HttpError(404, 'Center visit record not found');
 
@@ -1758,6 +1761,7 @@ export async function decideStaffLeave(req, res) {
     throw new HttpError(400, "Action must be 'approved' or 'rejected'");
   }
 
+  if (!mongoose.isValidObjectId(id)) throw new HttpError(400, 'Invalid leave ID');
   const leave = await Leave.findById(id);
   if (!leave) throw new HttpError(404, 'Leave request not found');
 
@@ -1951,6 +1955,9 @@ export async function requestStaffBranchTransfer(req, res) {
   const { employeeId, toBranchId, effectiveDate, reason } = req.body || {};
   if (!employeeId || !toBranchId) {
     throw new HttpError(400, 'Staff member and Target Branch are required');
+  }
+  if (!mongoose.isValidObjectId(employeeId) || !mongoose.isValidObjectId(toBranchId)) {
+    throw new HttpError(400, 'Invalid staff or branch ID');
   }
   const [targetEmp, toBranch] = await Promise.all([
     Employee.findById(employeeId).populate('branch', 'code name').populate('designation', 'name'),
@@ -2305,6 +2312,7 @@ export async function getSupervisedEmployeesList(req, res) {
 
 export async function getEmployeeFullDossier(req, res) {
   const { id } = req.params;
+  if (!mongoose.isValidObjectId(id)) throw new HttpError(400, 'Invalid employee ID');
   const emp = await Employee.findById(id)
     .populate('branch', 'code name city pincode')
     .populate('department', 'name')
@@ -2644,6 +2652,7 @@ export async function updateSupervisorTaskStatus(req, res) {
   const { id } = req.params;
   const { status, remark } = req.body || {};
 
+  if (!mongoose.isValidObjectId(id)) throw new HttpError(400, 'Invalid task ID');
   const task = await Task.findById(id);
   if (!task) throw new HttpError(404, 'Task not found');
 
@@ -2741,6 +2750,7 @@ export async function updateSupervisorBranchVisitStatus(req, res) {
   const { id } = req.params;
   const { status, notes, reason, presentBranchId } = req.body || {};
 
+  if (!mongoose.isValidObjectId(id)) throw new HttpError(400, 'Invalid branch visit ID');
   const visit = await SupervisorVisit.findById(id);
   if (!visit) throw new HttpError(404, 'Branch visit record not found');
 
