@@ -914,6 +914,7 @@ export function LeaveApproval() {
   const list = useLoad(() => api.hr.leaves({ branch, status, q, mine: mine ? 1 : '' }), [branch, status, q, mine]);
   const [rejecting, setRejecting] = useState(null);
   const [approving, setApproving] = useState(null);
+  const [revoking, setRevoking] = useState(null);
   const items = list.data?.items || [];
   return (
     <>
@@ -937,7 +938,10 @@ export function LeaveApproval() {
                     <td data-label="Employee"><strong>{l.employeeCode}</strong> {l.employeeName}<div className="muted small">applied by {l.appliedBy}</div></td><td data-label="Branch">{branchLabel(l.branch)}</td><td data-label="Supervisor">{l.approver || <span className="muted">none set</span>}</td><td data-label="Kind">{cap(l.type)}</td>
                     <td data-label="From – To">{dmy(l.from)} – {dmy(l.to)}</td><td data-label="Days" className="num">{l.days}</td><td data-label="Reason">{l.reason}</td>
                     <td data-label="Status"><Badge s={l.status} />{l.rejectReason && <div className="muted small">{l.rejectReason}</div>}{l.decisionRemark && <div className="muted small">{l.decisionRemark}</div>}{l.decidedBy && <div className="muted small">{l.decidedBy}</div>}</td>
-                    <td>{l.status === 'pending' && <div style={{ display: 'flex', gap: 6 }}><button className="btn sm primary" onClick={() => setApproving(l)}>Approve</button><button className="btn sm danger-outline" onClick={() => setRejecting(l)}>Reject</button></div>}</td>
+                    <td>
+                      {l.status === 'pending' && <div style={{ display: 'flex', gap: 6 }}><button className="btn sm primary" onClick={() => setApproving(l)}>Approve</button><button className="btn sm danger-outline" onClick={() => setRejecting(l)}>Reject</button></div>}
+                      {l.status === 'approved' && <button className="btn sm danger-outline" onClick={() => setRevoking(l)}>Revoke</button>}
+                    </td>
                   </tr>
                 ))}
               </tbody>
@@ -947,6 +951,7 @@ export function LeaveApproval() {
       </div>
       {approving && <ApproveLeave leave={approving} onClose={() => setApproving(null)} onDone={() => { setApproving(null); list.load(); }} />}
       {rejecting && <ReasonModal title="Reject the leave" subject={`${rejecting.employeeCode} ${rejecting.employeeName}: ${dmy(rejecting.from)} – ${dmy(rejecting.to)}`} onClose={() => setRejecting(null)} onSend={async (reason) => { await api.hr.decideLeave(rejecting.id, { status: 'rejected', reason }); toast.success('Leave rejected'); setRejecting(null); list.load(); }} />}
+      {revoking && <ReasonModal title="Revoke approved leave" subject={`${revoking.employeeCode} ${revoking.employeeName}: ${dmy(revoking.from)} – ${dmy(revoking.to)} (${revoking.days} days)`} onClose={() => setRevoking(null)} onSend={async (reason) => { await api.hr.revokeLeave(revoking.id, { reason }); toast.success('Approved leave revoked'); setRevoking(null); list.load(); }} />}
     </>
   );
 }
@@ -964,6 +969,7 @@ export function Resignations() {
   const [f, setF] = useState({});
   const [rejecting, setRejecting] = useState(null);
   const [approving, setApproving] = useState(null);
+  const [revoking, setRevoking] = useState(null);
   const [notice, setNotice] = useState('');
   const [noticeError, setNoticeError] = useState('');
   const [busy, setBusy] = useState('');

@@ -564,6 +564,37 @@ export async function decideLeave(req, res) {
   res.json({ item: presentLeave(l) });
 }
 
+export async function revokeLeave(req, res) {
+  if (!oid(req.params.id)) throw new HttpError(404, 'Leave not found');
+  const l = await Leave.findOne({ _id: req.params.id, ...branchFilter(req.user) });
+  if (!l) throw new HttpError(404, 'Leave not found');
+  await l.populate(POP_BRANCH);
+  if (l.status !== 'approved') throw new HttpError(409, `Only approved leaves can be revoked (current status: ${l.status})`);
+
+  const reason = asString(req.body?.reason).slice(0, 200);
+  if (reason.length < 3) throw invalid({ reason: 'Enter the revoke reason' });
+
+  l.status = 'rejected';
+  l.rejectReason = `Revoked: ${reason}`;
+  l.decidedByCode = req.user.employeeCode || '';
+  l.decidedAt = new Date();
+  await l.save();
+
+  const dates = leaveDates(l.from, l.to);
+  if (dates.length) {
+    await Attendance.deleteMany({
+      employee: l.employee,
+      date: { $in: dates },
+      status: 'leave',
+      remark: 'Leave approved',
+    });
+  }
+
+  notifyEmployee(l.employee, 'Leave revoked', `Your approved leave from ${iso(l.from)} to ${iso(l.to)} (${l.days} day${l.days === 1 ? '' : 's'}) has been revoked by Admin: ${reason}.`);
+  await audit(req, { action: 'leave.revoke', entity: 'Leave', entityId: l._id, after: { employee: l.employeeCode, days: l.days, reason } });
+  res.json({ item: presentLeave(l) });
+}
+
 // ---- Resignation approval ---------------------------------------------------------------------------------------------------
 
 const presentResign = (r) => ({ id: r._id, employeeCode: r.employeeCode, employeeName: r.employeeName, branch: brRef(r.branch), appliedOn: iso(r.appliedOn), lastWorkingDate: iso(r.lastWorkingDate), noticePeriodDate: iso(r.noticePeriodDate), reason: r.reason || '', status: r.status, rejectReason: r.rejectReason || '', decidedBy: r.decidedByCode || '' });

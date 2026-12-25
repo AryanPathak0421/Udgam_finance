@@ -290,6 +290,7 @@ export const api = {
     leaves: (params) => request(`/hr/leaves${qs(params)}`),
     applyLeave: (data) => request('/hr/leaves', { method: 'POST', body: data }),
     decideLeave: (id, data) => request(`/hr/leaves/${id}/decide`, { method: 'POST', body: data }),
+    revokeLeave: (id, data) => request(`/hr/leaves/${id}/revoke`, { method: 'POST', body: data }),
     resignations: (params) => request(`/hr/resignations${qs(params)}`),
     applyResignation: (data) => request('/hr/resignations', { method: 'POST', body: data }),
     decideResignation: (id, data) => request(`/hr/resignations/${id}/decide`, { method: 'POST', body: data }),

@@ -3,7 +3,7 @@ import { requireAuth, requireRole } from '../middleware/auth.js';
 import { asyncHandler as h } from '../utils/http.js';
 import {
   leaveBalance, leaveBalances, payLeaveBalance, targetOptions, createTargetTask, listTargetTasks, pendingOldTargets, setTargetD6, cancelTargetTask, listRoomRents, createRoomRent, cancelRoomRent, roomRentPhoto, listRentParties, getRentParty, createRentParty, updateRentParty, deleteRentParty, listTasks, createTask, setTaskStatus, listComplaints, createComplaint, setComplaintStatus,
-  listRequirements, createRequirement, decideRequirement, listLeaves, applyLeave, decideLeave, listResignations, applyResignation, decideResignation,
+  listRequirements, createRequirement, decideRequirement, listLeaves, applyLeave, decideLeave, revokeLeave, listResignations, applyResignation, decideResignation,
   listChanges, createChange, decideChange, sendJoiningLetterEmail, letterhead, blockEmployee,
 } from '../controllers/hrExtraController.js';
 
@@ -46,6 +46,7 @@ router.post('/hr/requirements/:id/decide', requireAuth, requireRole(...ADMIN), h
 router.get('/hr/leaves', requireAuth, h(listLeaves)); // a supervisor sees the leaves that came to them
 router.post('/hr/leaves', requireAuth, requireRole(...HR), h(applyLeave));
 router.post('/hr/leaves/:id/decide', requireAuth, h(decideLeave));
+router.post('/hr/leaves/:id/revoke', requireAuth, requireRole(...ADMIN), h(revokeLeave));
 
 router.get('/hr/resignations', requireAuth, requireRole(...HR), h(listResignations));
 router.post('/hr/resignations', requireAuth, requireRole(...MGMT), h(applyResignation));
