@@ -25,7 +25,7 @@ import { generateCode } from '../../services/codeSequence.js';
 import { issueOtp, takeVerified, consumeChallenge } from '../../services/otpChallenges.js';
 import { sendSms } from '../../services/sms.js';
 import { notifyEmployee } from '../../services/hrNotify.js';
-import { elBalance } from '../../services/earnedLeave.js';
+import { elBalance, elBalances } from '../../services/earnedLeave.js';
 import { borrowerState, dueSummary, receivedMap } from '../../controllers/emiController.js';
 import { toMinor } from '../../utils/money.js';
 import { asString, parseDateOnly, HttpError, startOfToday, todayDateString } from '../../utils/http.js';
@@ -1747,11 +1747,41 @@ export async function getStaffLeaves(req, res) {
 
   const branchIds = await getSupervisorBranchIds(emp, req.user);
   const leaves = await Leave.find({ branch: { $in: branchIds } })
-    .populate('employee', 'name employeeCode mobile designation photo')
+    .populate('employee', 'name employeeCode mobile designation photo joiningDate')
     .populate('branch', 'code name')
-    .sort({ createdAt: -1 });
+    .sort({ createdAt: -1 })
+    .lean();
 
-  res.json({ leaves });
+  const empDocs = [];
+  const seenEmp = new Set();
+  for (const l of leaves) {
+    if (l.employee?._id && !seenEmp.has(String(l.employee._id))) {
+      seenEmp.add(String(l.employee._id));
+      empDocs.push(l.employee);
+    }
+  }
+  const balMap = empDocs.length ? await elBalances(empDocs) : new Map();
+
+  const enriched = leaves.map((l) => {
+    const rawBal = l.employee?._id ? balMap.get(String(l.employee._id)) : null;
+    if (!rawBal) return l;
+    const isThisPendingEl = l.status === 'pending' && ['earned', 'el'].includes(String(l.type || '').toLowerCase());
+    const alreadyCounted = isThisPendingEl ? Number(l.days || 0) : 0;
+    const usedWithoutThis = Math.max(0, (rawBal.used || 0) - alreadyCounted);
+    const effectiveAvailable = Math.max(0, (rawBal.opening || 0) + (rawBal.earned || 0) - usedWithoutThis);
+    return {
+      ...l,
+      elBalance: {
+        financialYear: rawBal.financialYear,
+        opening: rawBal.opening || 0,
+        earned: rawBal.earned || 0,
+        used: usedWithoutThis,
+        available: effectiveAvailable,
+      },
+    };
+  });
+
+  res.json({ leaves: enriched });
 }
 
 export async function decideStaffLeave(req, res) {

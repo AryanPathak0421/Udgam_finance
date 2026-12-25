@@ -347,6 +347,37 @@ export default function SupervisorLeaveApproval() {
                 </select>
               </div>
 
+              {editLeaveType === 'earned' && selectedLeave.elBalance && (() => {
+                const b = selectedLeave.elBalance;
+                const remaining = b.available - (Number(editDays) || 0);
+                const insufficient = decisionAction === 'approved' && remaining < 0;
+                return (
+                  <div
+                    style={{
+                      padding: '8px 10px',
+                      borderRadius: 8,
+                      marginBottom: 10,
+                      fontSize: '0.76rem',
+                      background: insufficient ? '#fef2f2' : '#f0fdf4',
+                      border: `1px solid ${insufficient ? '#fecaca' : '#bbf7d0'}`,
+                      color: insufficient ? '#b91c1c' : '#166534',
+                    }}
+                  >
+                    <div style={{ fontWeight: 700 }}>
+                      EL {b.financialYear}: Carried {b.opening} + Earned {b.earned} − Taken {b.used} = {b.available} Available
+                    </div>
+                    <div style={{ marginTop: 2 }}>
+                      Approving: <strong>{editDays} day(s)</strong> | Remaining after deduction: <strong>{b.available} − {editDays} = {remaining} days</strong>
+                    </div>
+                    {insufficient && (
+                      <div style={{ marginTop: 3, fontWeight: 700 }}>
+                        ⚠ Insufficient EL balance! You cannot approve more days than available EL balance.
+                      </div>
+                    )}
+                  </div>
+                );
+              })()}
+
               {/* Editable From & To Dates */}
               <div style={{ display: 'flex', gap: 10 }}>
                 <div className="sup-input-group" style={{ flex: 1 }}>
@@ -405,7 +436,7 @@ export default function SupervisorLeaveApproval() {
                 type="submit"
                 className="sup-btn"
                 style={{ background: decisionAction === 'approved' ? 'var(--sup-success)' : 'var(--sup-danger)' }}
-                disabled={busy}
+                disabled={busy || (decisionAction === 'approved' && editLeaveType === 'earned' && selectedLeave.elBalance && Number(editDays) > selectedLeave.elBalance.available)}
               >
                 {busy ? 'Saving…' : decisionAction === 'approved' ? 'Confirm Approval with Edited Dates' : 'Confirm Rejection'}
               </button>
