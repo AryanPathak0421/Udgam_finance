@@ -25,6 +25,7 @@ import { generateCode } from '../../services/codeSequence.js';
 import { issueOtp, takeVerified, consumeChallenge } from '../../services/otpChallenges.js';
 import { sendSms } from '../../services/sms.js';
 import { notifyEmployee } from '../../services/hrNotify.js';
+import { elBalance } from '../../services/earnedLeave.js';
 import { borrowerState, dueSummary, receivedMap } from '../../controllers/emiController.js';
 import { toMinor } from '../../utils/money.js';
 import { asString, parseDateOnly, HttpError, startOfToday, todayDateString } from '../../utils/http.js';
@@ -1765,6 +1766,10 @@ export async function decideStaffLeave(req, res) {
   const leave = await Leave.findById(id);
   if (!leave) throw new HttpError(404, 'Leave request not found');
 
+  const originalStatus = leave.status;
+  const originalType = String(leave.type || '').toLowerCase();
+  const originalDays = Number(leave.days || 0);
+
   const resolvedType = String(leaveType || type || '').toLowerCase().trim();
   if (['casual', 'sick', 'earned', 'other'].includes(resolvedType)) {
     leave.type = resolvedType;
@@ -1780,6 +1785,22 @@ export async function decideStaffLeave(req, res) {
   } else if (leave.from && leave.to) {
     const diffDays = Math.max(1, Math.round((new Date(leave.to) - new Date(leave.from)) / (24 * 60 * 60 * 1000)) + 1);
     leave.days = diffDays;
+  }
+
+  // Enforce EL balance check when approving Earned Leave (EL)
+  if (action === 'approved' && String(leave.type || '').toLowerCase() === 'earned') {
+    const targetEmp = await Employee.findById(leave.employee).select('joiningDate').lean();
+    if (targetEmp) {
+      const bal = await elBalance(targetEmp);
+      const alreadyCounted = originalStatus === 'pending' && ['earned', 'el'].includes(originalType) ? originalDays : 0;
+      const effectiveAvailable = Math.max(0, (bal.available || 0) + alreadyCounted);
+      if (Number(leave.days || 0) > effectiveAvailable) {
+        throw new HttpError(
+          422,
+          `Cannot approve ${leave.days} day(s) of Earned Leave. Available EL balance is only ${effectiveAvailable} day(s) (Carried: ${bal.opening}, Earned: ${bal.earned}, Used: ${Math.max(0, (bal.used || 0) - alreadyCounted)}).`
+        );
+      }
+    }
   }
 
   leave.status = action;
