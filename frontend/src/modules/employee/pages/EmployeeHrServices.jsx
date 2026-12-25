@@ -219,7 +219,7 @@ export default function EmployeeHrServices() {
                   </div>
                   {leaveData.balances.basicSalary > 0 && (
                     <div style={{ fontSize: '0.74rem', color: '#1e3a8a', marginTop: 6, background: '#e0f2fe', padding: '6px 8px', borderRadius: 6, fontWeight: 600 }}>
-                      Due Leave Pay: ₹{Number(leaveData.balances.dueAmount || 0).toLocaleString('en-IN', { minimumFractionDigits: 2, maximumFractionDigits: 2 })} (Basic ₹{Number(leaveData.balances.basicSalary).toLocaleString('en-IN')} ÷ 30 = ₹{Number(leaveData.balances.perDayRate || 0).toLocaleString('en-IN', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}/day) · <span style={{ color: '#047857' }}>April salary me pay hoga</span>
+                      Due Leave Pay: ₹{Number(leaveData.balances.dueAmount || 0).toLocaleString('en-IN', { minimumFractionDigits: 2, maximumFractionDigits: 2 })} (Basic ₹{Number(leaveData.balances.basicSalary).toLocaleString('en-IN')} ÷ 30 = ₹{Number(leaveData.balances.perDayRate || 0).toLocaleString('en-IN', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}/day) · <span style={{ color: '#047857' }}>Payable in April salary</span>
                     </div>
                   )}
                 </div>

@@ -830,12 +830,12 @@ export function LeaveApply() {
                           type="button"
                           className="btn sm primary"
                           disabled={sv.busy || !balances.data?.canPayNow}
-                          title={!balances.data?.canPayNow ? 'April month me pay hoga' : 'Pay into April salary'}
+                          title={!balances.data?.canPayNow ? 'Payable in April' : 'Pay into April salary'}
                           onClick={() => sv.run(() => api.hr.payLeaveBalance({ employee: b.id }), (r) => r.message || 'Paid into April salary')}
                         >
                           Pay {inr(b.dueAmount)}
                         </button>
-                        {!balances.data?.canPayNow && <span className="muted small">April me pay hoga</span>}
+                        {!balances.data?.canPayNow && <span className="muted small">Payable in April</span>}
                       </div>
                     ) : (
                       <span className="muted small">—</span>
