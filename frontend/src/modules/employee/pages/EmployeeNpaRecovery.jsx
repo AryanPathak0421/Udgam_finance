@@ -161,6 +161,10 @@ export default function EmployeeNpaRecovery() {
   // Filter NPA loans by dropdowns, search, category, and Point 15 Loan Kind
   const settlementsInBranch = settlements.filter((item) => {
     if (!inBranch(item)) return false;
+    if (selectedStaff !== 'all') {
+      const ss = selectedStaff.toLowerCase();
+      if (!(item.staffCode && item.staffCode.toLowerCase() === ss)) return false;
+    }
     if (searchQuery.trim()) {
       const q = searchQuery.toLowerCase().trim();
       const match =
