@@ -825,14 +825,18 @@ export function LeaveApply() {
                     {b.encashed ? (
                       <span className="badge green">Paid ({b.encashed.salaryMonth}: {inr(b.encashed.amount)})</span>
                     ) : b.available > 0 && b.basicSalary > 0 ? (
-                      <button
-                        type="button"
-                        className="btn sm primary"
-                        disabled={sv.busy}
-                        onClick={() => sv.run(() => api.hr.payLeaveBalance({ employee: b.id }), (r) => r.message || 'Paid into April salary')}
-                      >
-                        Pay {inr(b.dueAmount)}
-                      </button>
+                      <div style={{ display: 'flex', flexDirection: 'column', gap: 2, alignItems: 'flex-start' }}>
+                        <button
+                          type="button"
+                          className="btn sm primary"
+                          disabled={sv.busy || !balances.data?.canPayNow}
+                          title={!balances.data?.canPayNow ? 'April month me pay hoga' : 'Pay into April salary'}
+                          onClick={() => sv.run(() => api.hr.payLeaveBalance({ employee: b.id }), (r) => r.message || 'Paid into April salary')}
+                        >
+                          Pay {inr(b.dueAmount)}
+                        </button>
+                        {!balances.data?.canPayNow && <span className="muted small">April me pay hoga</span>}
+                      </div>
                     ) : (
                       <span className="muted small">—</span>
                     )}

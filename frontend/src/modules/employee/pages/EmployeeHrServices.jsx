@@ -12,7 +12,7 @@ export default function EmployeeHrServices() {
 
   // Leave state
   const [leaveData, setLeaveData] = useState(null);
-  const [leaveForm, setLeaveForm] = useState({ type: 'casual', from: '', to: '', reason: '' });
+  const [leaveForm, setLeaveForm] = useState({ type: 'earned', from: '', to: '', reason: '' });
   const [leaveSubmitting, setLeaveSubmitting] = useState(false);
 
   // Complaint state
@@ -208,13 +208,7 @@ export default function EmployeeHrServices() {
               <div style={{ fontSize: '0.8rem', fontWeight: 700, color: 'var(--emp-text-muted)', marginBottom: 8 }}>
                 LEAVE BALANCES
               </div>
-              <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 10 }}>
-                <div style={{ background: '#ecfdf5', border: '1px solid #10b981', padding: 10, borderRadius: 8 }}>
-                  <div style={{ fontSize: '0.72rem', color: '#047857' }}>Casual Leave (CL)</div>
-                  <div style={{ fontSize: '1.4rem', fontWeight: 800, color: '#047857' }}>
-                    {leaveData.balances.clBalance} <span style={{ fontSize: '0.75rem', fontWeight: 500 }}>/ {leaveData.balances.clTotal}</span>
-                  </div>
-                </div>
+              <div style={{ display: 'grid', gridTemplateColumns: '1fr', gap: 10 }}>
                 <div style={{ background: '#eff6ff', border: '1px solid #3b82f6', padding: 10, borderRadius: 8 }}>
                   <div style={{ fontSize: '0.72rem', color: '#1e40af' }}>Earned Leave (EL)</div>
                   <div style={{ fontSize: '1.4rem', fontWeight: 800, color: '#1e40af' }}>
@@ -223,6 +217,11 @@ export default function EmployeeHrServices() {
                   <div style={{ fontSize: '0.72rem', color: '#1e40af', marginTop: 4, background: '#dbeafe', padding: '6px 8px', borderRadius: 6 }}>
                     <strong>Balance Formula:</strong> Opening ({leaveData.balances.elOpening || 0}) + Accrued ({leaveData.balances.elEarned || 0}) <strong style={{ color: '#b91c1c' }}>− Taken ({leaveData.balances.elUsed || 0})</strong> = <strong style={{ color: '#15803d' }}>{leaveData.balances.elBalance} Available</strong>
                   </div>
+                  {leaveData.balances.basicSalary > 0 && (
+                    <div style={{ fontSize: '0.74rem', color: '#1e3a8a', marginTop: 6, background: '#e0f2fe', padding: '6px 8px', borderRadius: 6, fontWeight: 600 }}>
+                      Due Leave Pay: ₹{Number(leaveData.balances.dueAmount || 0).toLocaleString('en-IN', { minimumFractionDigits: 2, maximumFractionDigits: 2 })} (Basic ₹{Number(leaveData.balances.basicSalary).toLocaleString('en-IN')} ÷ 30 = ₹{Number(leaveData.balances.perDayRate || 0).toLocaleString('en-IN', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}/day) · <span style={{ color: '#047857' }}>April salary me pay hoga</span>
+                    </div>
+                  )}
                 </div>
               </div>
               <div style={{ marginTop: 8, fontSize: '0.72rem', color: 'var(--emp-text-muted)', background: '#f8fafc', padding: '6px 8px', borderRadius: 6 }}>
@@ -238,10 +237,7 @@ export default function EmployeeHrServices() {
               <div>
                 <label style={{ fontSize: '0.78rem', fontWeight: 600, display: 'block', marginBottom: 2 }}>Leave Type</label>
                 <select className="emp-input" value={leaveForm.type} onChange={(e) => setLeaveForm({ ...leaveForm, type: e.target.value })}>
-                  <option value="casual">Casual Leave (CL)</option>
                   <option value="earned">Earned Leave (EL)</option>
-                  <option value="sick">Sick / Medical Leave</option>
-                  <option value="other">Other</option>
                 </select>
               </div>
 

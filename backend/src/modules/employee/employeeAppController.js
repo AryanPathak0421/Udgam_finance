@@ -6063,14 +6063,13 @@ export async function getLeaveOverview(req, res) {
 
   const leaves = await Leave.find({ employee: emp._id }).sort({ createdAt: -1 }).limit(30).lean();
 
-  const approvedCasual = leaves.filter((l) => l.type === 'casual' && l.status === 'approved').reduce((s, l) => s + (l.days || 1), 0);
   const realEl = await elBalance(emp);
+  const basicPaise = emp.salaryStructure?.basic || 0;
+  const perDayPaise = Math.round(basicPaise / 30);
+  const dueAmountPaise = Math.round((basicPaise / 30) * (realEl.available || 0));
 
   res.json({
     balances: {
-      clTotal: 12,
-      clUsed: approvedCasual,
-      clBalance: Math.max(0, 12 - approvedCasual),
       elTotal: 12, // Fixed standard: 12 EL per Financial Year (1 EL per month)
       elAccumulated: (realEl.opening || 0) + (realEl.earned || 0),
       elUsed: realEl.used || 0,
@@ -6078,6 +6077,9 @@ export async function getLeaveOverview(req, res) {
       elOpening: realEl.opening || 0,
       elEarned: realEl.earned || 0,
       financialYear: realEl.financialYear,
+      basicSalary: basicPaise / 100,
+      perDayRate: perDayPaise / 100,
+      dueAmount: dueAmountPaise / 100,
     },
     leaves,
   });
@@ -6087,7 +6089,7 @@ export async function applyLeave(req, res) {
   const code = req.user?.employeeCode;
   const emp = await Employee.findOne({ employeeCode: code });
   if (!emp) throw new HttpError(404, 'Employee not found');
-  const { type = 'casual', from, to, reason } = req.body || {};
+  const { type = 'earned', from, to, reason } = req.body || {};
 
   if (!from || !to) throw new HttpError(400, 'From date and To date are required');
 

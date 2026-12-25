@@ -1013,11 +1013,15 @@ export async function leaveBalances(req, res) {
       encashed: ec ? { salaryMonth: ec.salaryMonth, days: ec.days, amount: rupees(ec.amountPaise), paidAt: ec.paidAt } : null,
     };
   }).filter((x) => !q || [x.employeeCode, x.name].some((v) => String(v).toLowerCase().includes(q)));
-  res.json({ items, financialYear: items[0]?.financialYear || fy });
+  res.json({ items, financialYear: items[0]?.financialYear || fy, canPayNow: new Date().getMonth() === 3 });
 }
 
-/** Pay due EL balance: calculated from Basic / 30 * remaining EL, and scheduled into April month's salary (not before April). */
+/** Pay due EL balance: calculated from Basic / 30 * remaining EL, and scheduled into April month's salary (only payable in April). */
 export async function payLeaveBalance(req, res) {
+  const now = new Date();
+  if (now.getMonth() !== 3) {
+    throw invalid({ employee: 'Due EL balance can only be paid in April (not before April)' });
+  }
   const e = await employeeOf(req, req.body?.employee);
   const b = await elBalance(e);
   if (!b.available || b.available <= 0) throw invalid({ employee: 'No due EL balance left to pay' });
@@ -1029,9 +1033,8 @@ export async function payLeaveBalance(req, res) {
   const perDayPaise = Math.round(basicPaise / 30);
   const amountPaise = Math.round((basicPaise / 30) * b.available);
 
-  // Target April month salary (April at the end of this financial year, never before April)
-  const fyStart = fyStartOf(new Date());
-  const salaryMonth = `${fyStart.getUTCFullYear() + 1}-04`;
+  // Target April month salary
+  const salaryMonth = `${now.getFullYear()}-04`;
 
   const ec = await LeaveEncashment.create({
     employee: e._id,
