@@ -180,6 +180,14 @@ export default function SupervisorStaffList() {
                     <div style={{ fontSize: '0.75rem', color: 'var(--sup-primary)' }}>
                       {dossier.employee?.branch} • {dossier.employee?.mobile}
                     </div>
+                    <div style={{ fontSize: '0.72rem', color: 'var(--sup-text-muted)', marginTop: 2 }}>
+                      {dossier.employee?.department || 'Operations'} • Joined: {dossier.employee?.joiningDate || '—'} • ★ {Number(dossier.employee?.averageRating || 5).toFixed(1)}
+                    </div>
+                    {dossier.employee?.email && (
+                      <div style={{ fontSize: '0.72rem', color: 'var(--sup-text-muted)' }}>
+                        {dossier.employee.email}
+                      </div>
+                    )}
                     <div style={{ display: 'flex', gap: 6, marginTop: 4 }}>
                       <span style={{ fontSize: '0.68rem', background: '#dcfce7', color: '#166534', padding: '1px 6px', borderRadius: 4, fontWeight: 700 }}>
                         ✓ Aadhaar Verified
@@ -192,20 +200,26 @@ export default function SupervisorStaffList() {
                 </div>
 
                 {/* Performance Stats */}
-                <div style={{ display: 'flex', gap: 8, marginBottom: 14 }}>
-                  <div className="sup-metric-card" style={{ flex: 1, padding: 10 }}>
+                <div style={{ display: 'grid', gridTemplateColumns: 'repeat(2, 1fr)', gap: 8, marginBottom: 14 }}>
+                  <div className="sup-metric-card" style={{ padding: 10 }}>
                     <span style={{ fontSize: '0.72rem', color: 'var(--sup-text-muted)' }}>Collected Today</span>
                     <strong style={{ fontSize: '1rem', color: 'var(--sup-success)', display: 'block' }}>
-                      ₹{(dossier.performance?.todayCollectedAmount || 0).toLocaleString('en-IN')}
+                      ₹{(dossier.performance?.todayCollectedAmount || 0).toLocaleString('en-IN')} ({dossier.performance?.todayReceiptsCount || 0})
                     </strong>
                   </div>
-                  <div className="sup-metric-card" style={{ flex: 1, padding: 10 }}>
-                    <span style={{ fontSize: '0.72rem', color: 'var(--sup-text-muted)' }}>Receipts</span>
+                  <div className="sup-metric-card" style={{ padding: 10 }}>
+                    <span style={{ fontSize: '0.72rem', color: 'var(--sup-text-muted)' }}>This Month Collection</span>
+                    <strong style={{ fontSize: '1rem', color: 'var(--sup-primary)', display: 'block' }}>
+                      ₹{(dossier.performance?.monthCollectedAmount || 0).toLocaleString('en-IN')}
+                    </strong>
+                  </div>
+                  <div className="sup-metric-card" style={{ padding: 10 }}>
+                    <span style={{ fontSize: '0.72rem', color: 'var(--sup-text-muted)' }}>New Members (Month)</span>
                     <strong style={{ fontSize: '1rem', display: 'block' }}>
-                      {dossier.performance?.todayReceiptsCount || 0}
+                      {dossier.performance?.monthNewMembersCount || 0}
                     </strong>
                   </div>
-                  <div className="sup-metric-card" style={{ flex: 1, padding: 10 }}>
+                  <div className="sup-metric-card" style={{ padding: 10 }}>
                     <span style={{ fontSize: '0.72rem', color: 'var(--sup-text-muted)' }}>Pending Tasks</span>
                     <strong style={{ fontSize: '1rem', color: 'var(--sup-danger)', display: 'block' }}>
                       {dossier.performance?.pendingTasksCount || 0}
@@ -250,7 +264,7 @@ export default function SupervisorStaffList() {
                 </div>
 
                 {/* Section: Center Visits */}
-                <div>
+                <div style={{ marginBottom: 12 }}>
                   <strong style={{ fontSize: '0.88rem', display: 'block', marginBottom: 6 }}>Center Visits & Inspection</strong>
                   {(dossier.visits || []).length === 0 ? (
                     <div style={{ fontSize: '0.75rem', color: 'var(--sup-text-muted)' }}>No center visits recorded</div>
@@ -261,6 +275,36 @@ export default function SupervisorStaffList() {
                         <div style={{ fontSize: '0.7rem', color: 'var(--sup-text-muted)' }}>
                           {v.visitDate ? new Date(v.visitDate).toLocaleDateString() : ''}
                         </div>
+                      </div>
+                    ))
+                  )}
+                </div>
+
+                {/* Section: Leave History */}
+                <div style={{ marginBottom: 12 }}>
+                  <strong style={{ fontSize: '0.88rem', display: 'block', marginBottom: 6 }}>Leave Applications</strong>
+                  {(dossier.leaves || []).length === 0 ? (
+                    <div style={{ fontSize: '0.75rem', color: 'var(--sup-text-muted)' }}>No leave applications</div>
+                  ) : (
+                    dossier.leaves.slice(0, 4).map((l) => (
+                      <div key={l._id} style={{ padding: '5px 8px', background: 'var(--sup-bg)', borderRadius: 6, marginBottom: 4, display: 'flex', justifyContent: 'space-between', fontSize: '0.76rem' }}>
+                        <span>{(l.type || 'casual').toUpperCase()} ({l.days || 1}d)</span>
+                        <span style={{ fontWeight: 700, textTransform: 'capitalize' }}>{l.status}</span>
+                      </div>
+                    ))
+                  )}
+                </div>
+
+                {/* Section: Recent Salary Slips */}
+                <div>
+                  <strong style={{ fontSize: '0.88rem', display: 'block', marginBottom: 6 }}>Recent Salary Slips</strong>
+                  {(dossier.salarySlips || []).length === 0 ? (
+                    <div style={{ fontSize: '0.75rem', color: 'var(--sup-text-muted)' }}>No salary slips generated</div>
+                  ) : (
+                    dossier.salarySlips.map((sl) => (
+                      <div key={sl.id} style={{ padding: '5px 8px', background: 'var(--sup-bg)', borderRadius: 6, marginBottom: 4, display: 'flex', justifyContent: 'space-between', fontSize: '0.76rem' }}>
+                        <span>Month: <strong>{sl.month}</strong></span>
+                        <strong style={{ color: 'var(--sup-success)' }}>₹{(sl.netPay || 0).toLocaleString('en-IN')}</strong>
                       </div>
                     ))
                   )}

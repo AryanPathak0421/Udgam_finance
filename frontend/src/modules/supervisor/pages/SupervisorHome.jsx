@@ -491,6 +491,13 @@ export default function SupervisorHome() {
           <span style={{ fontSize: '0.76rem', fontWeight: 600 }}>New Member</span>
         </Link>
 
+        <Link to="/supervisor/guarantor-nominee" className="sup-action-card">
+          <div className="sup-action-icon" style={{ background: '#ecfdf5', color: '#059669' }}>
+            <Icon name="shield" size={20} />
+          </div>
+          <span style={{ fontSize: '0.76rem', fontWeight: 600 }}>Guarantor &amp; Nominee</span>
+        </Link>
+
         <Link to="/supervisor/center-visits" className="sup-action-card">
           <div className="sup-action-icon" style={{ background: '#faf5ff', color: '#9333ea' }}>
             <Icon name="map" size={20} />

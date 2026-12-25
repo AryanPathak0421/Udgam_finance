@@ -29,6 +29,8 @@ import {
   submitSupervisorResignation,
   getResignationsReport,
   getBranchTransferReport,
+  decideBranchTransfer,
+  requestStaffBranchTransfer,
   getProductSalesReport,
   rateStaffMember,
   getStaffRatingsList,
@@ -90,6 +92,8 @@ router.post('/resignation', requireAuth, h(submitSupervisorResignation));
 router.get('/resignations/report', requireAuth, h(getResignationsReport));
 
 router.get('/branch-transfers/report', requireAuth, h(getBranchTransferReport));
+router.post('/branch-transfers/:id/decide', requireAuth, h(decideBranchTransfer));
+router.post('/branch-transfers/request', requireAuth, h(requestStaffBranchTransfer));
 router.get('/products/sales-report', requireAuth, h(getProductSalesReport));
 
 router.post('/staff/rate', requireAuth, h(rateStaffMember));

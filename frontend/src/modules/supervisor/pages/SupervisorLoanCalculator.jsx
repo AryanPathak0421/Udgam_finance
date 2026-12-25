@@ -2,284 +2,304 @@ import React, { useEffect, useState } from 'react';
 import { api } from '../../../api/client.js';
 import Icon from '../../../components/Icon.jsx';
 
+function computeLocalLoan(amt, annualRate, termNum, repayMode, type, scheme) {
+  const amount = Number(amt) || 0;
+  const rate = Number(annualRate) || 0;
+  const n = Number(termNum) || 1;
+  const freqPerYear = repayMode === 'daily' ? 365 : repayMode === 'weekly' ? 52 : 12;
+
+  let emi = 0;
+  let totalInterest = 0;
+  let totalPayable = 0;
+
+  if (type === 'flat') {
+    totalInterest = Math.round((amount * rate * (n / freqPerYear)) / 100);
+    totalPayable = amount + totalInterest;
+    emi = Math.round(totalPayable / n);
+  } else {
+    const r = rate / (freqPerYear * 100);
+    if (r === 0) {
+      emi = Math.round(amount / n);
+      totalPayable = amount;
+      totalInterest = 0;
+    } else {
+      emi = Math.round((amount * r * Math.pow(1 + r, n)) / (Math.pow(1 + r, n) - 1));
+      totalPayable = emi * n;
+      totalInterest = Math.max(0, totalPayable - amount);
+    }
+  }
+
+  let processingFee = 0;
+  let procDesc = '0%';
+  let insurance = 0;
+  let insDesc = '0%';
+  let security = 0;
+  let secDesc = 'None (0%)';
+  const securityType = scheme?.securityType || 'none';
+
+  if (scheme) {
+    if (scheme.processingFee) {
+      if (scheme.processingFee.type === 'fixed') {
+        processingFee = Math.round((scheme.processingFee.value || 0) / 100);
+        procDesc = `Fixed ₹${processingFee.toLocaleString('en-IN')}`;
+      } else {
+        const bp = scheme.processingFee.value || 0;
+        processingFee = Math.round((amount * bp) / 10000);
+        procDesc = `${bp / 100}%`;
+      }
+    } else if (scheme.processingFeeBp != null || scheme.processingFeePercent != null) {
+      const pct = scheme.processingFeeBp != null ? scheme.processingFeeBp / 100 : Number(scheme.processingFeePercent || 0);
+      processingFee = Math.round((amount * pct) / 100);
+      procDesc = `${pct}%`;
+    }
+
+    if (scheme.cost) {
+      if (scheme.cost.type === 'fixed') {
+        insurance = Math.round((scheme.cost.value || 0) / 100);
+        insDesc = `Fixed ₹${insurance.toLocaleString('en-IN')}`;
+      } else {
+        const bp = scheme.cost.value || 0;
+        insurance = Math.round((amount * bp) / 10000);
+        insDesc = `${bp / 100}%`;
+      }
+    } else if (scheme.insurancePercent != null) {
+      const pct = Number(scheme.insurancePercent || 0);
+      insurance = Math.round((amount * pct) / 100);
+      insDesc = `${pct}%`;
+    }
+
+    if (securityType !== 'none') {
+      if (scheme.securityDeposit?.type === 'fixed') {
+        security = Math.round((scheme.securityDeposit.value || 0) / 100);
+        secDesc = `Fixed ₹${security.toLocaleString('en-IN')}`;
+      } else {
+        const bp = scheme.securityDeposit?.value ?? scheme.securityBp ?? scheme.securityDepositBp ?? 0;
+        security = Math.round((amount * bp) / 10000);
+        secDesc = `${bp / 100}%`;
+      }
+    }
+  } else {
+    processingFee = Math.round(amount * 0.02);
+    procDesc = '2%';
+    insurance = Math.round(amount * 0.015);
+    insDesc = '1.5%';
+    security = Math.round(amount * 0.05);
+    secDesc = '5%';
+  }
+
+  const totalDeductions = processingFee + insurance + security;
+  const netDisbursed = Math.max(0, amount - totalDeductions);
+
+  return {
+    principal: amount,
+    emi,
+    totalInterest,
+    totalPayable,
+    procDesc,
+    processingFee,
+    insDesc,
+    insurance,
+    secDesc,
+    security,
+    totalDeductions,
+    netDisbursed,
+  };
+}
+
 export default function SupervisorLoanCalculator() {
   const [schemes, setSchemes] = useState([]);
   const [selectedSchemeId, setSelectedSchemeId] = useState('');
-  const [amount, setAmount] = useState(30000);
-  const [rate, setRate] = useState(18); // annual %
-  const [tenureWeeks, setTenureWeeks] = useState(50);
-  const [frequency, setFrequency] = useState('weekly'); // 'weekly' | 'monthly'
-  const [calcType, setCalcType] = useState('flat');
-  const [securityRate, setSecurityRate] = useState(5); // %
-  const [processingRate, setProcessingRate] = useState(2); // %
-  const [insuranceRate, setInsuranceRate] = useState(1.5); // %
+  const [amount, setAmount] = useState(25000);
+  const [rate, setRate] = useState(18);
+  const [term, setTerm] = useState(12);
+  const [mode, setMode] = useState('monthly');
+  const [calculationType, setCalculationType] = useState('flat');
+  const [showSchedule, setShowSchedule] = useState(false);
 
   useEffect(() => {
-    if (api.loanSchemes?.options) {
-      api.loanSchemes
-        .options()
-        .then((res) => {
-          const list = res.items || [];
-          setSchemes(list);
-          if (list.length > 0) {
-            handleSchemeSelect(list[0]);
-          }
-        })
-        .catch(() => {});
-    }
+    const loadSchemes = async () => {
+      try {
+        let list = [];
+        if (api.employeeApp?.loanSchemes) {
+          const res = await api.employeeApp.loanSchemes().catch(() => null);
+          if (res?.items?.length) list = res.items;
+        }
+        if (!list.length && api.loanSchemes?.options) {
+          const res = await api.loanSchemes.options().catch(() => null);
+          if (res?.items?.length) list = res.items;
+        }
+        setSchemes(list);
+        if (list.length > 0) handleSchemeSelect(list[0]);
+      } catch {
+        setSchemes([]);
+      }
+    };
+    loadSchemes();
   }, []);
 
   const handleSchemeSelect = (scheme) => {
     if (!scheme) return;
     setSelectedSchemeId(scheme.id || scheme._id);
-    if (scheme.interestRate !== undefined) setRate(Number(scheme.interestRate));
-    if (scheme.term) setTenureWeeks(Number(scheme.term));
-    if (scheme.repaymentMode) setFrequency(scheme.repaymentMode.toLowerCase());
-    if (scheme.interestType) setCalcType(scheme.interestType.toLowerCase());
-    if (scheme.minAmount && amount < scheme.minAmount) setAmount(scheme.minAmount);
-    else if (scheme.maxAmount && amount > scheme.maxAmount) setAmount(scheme.maxAmount);
-
-    const sec = scheme.securityDepositBp != null ? (scheme.securityDepositBp / 100) : (scheme.securityDepositPercent != null ? Number(scheme.securityDepositPercent) : 5);
-    setSecurityRate(sec);
-    const proc = scheme.processingFeeBp != null ? (scheme.processingFeeBp / 100) : (scheme.processingFeePercent != null ? Number(scheme.processingFeePercent) : 2);
-    setProcessingRate(proc);
-    if (scheme.insurancePercent != null) setInsuranceRate(Number(scheme.insurancePercent));
+    const r = scheme.roiMin != null ? scheme.roiMin : (scheme.interestRate != null ? scheme.interestRate : 18);
+    setRate(Number(r));
+    const t = scheme.termMax || scheme.termMin || scheme.term || 12;
+    setTerm(Number(t));
+    const m = (Array.isArray(scheme.modes) && scheme.modes[0]?.value) || scheme.modes?.[0] || scheme.repaymentMode || 'monthly';
+    setMode(String(m).toLowerCase());
+    const cType = scheme.calculationType || scheme.interestType || 'flat';
+    setCalculationType(String(cType).toLowerCase());
+    const minAmt = scheme.amountMin || scheme.minAmount || 25000;
+    setAmount(minAmt);
   };
 
-  const onSchemeChange = (e) => {
-    const sId = e.target.value;
-    setSelectedSchemeId(sId);
-    const found = schemes.find((s) => (s.id || s._id) === sId);
-    if (found) handleSchemeSelect(found);
-  };
+  const activeScheme = schemes.find((s) => (s.id || s._id) === selectedSchemeId) || null;
+  const result = computeLocalLoan(amount, rate, term, mode, calculationType, activeScheme);
 
-  // Calculation
-  const totalPeriods = frequency === 'weekly' ? tenureWeeks : Math.max(1, Math.round(tenureWeeks / 4));
-  let emi = 0;
-  let totalInterest = 0;
-  let totalPayable = 0;
-
-  if (calcType === 'flat') {
-    const annualRate = rate / 100;
-    totalInterest = Math.round(amount * annualRate * (tenureWeeks / 52));
-    totalPayable = amount + totalInterest;
-    emi = totalPeriods > 0 ? Math.ceil(totalPayable / totalPeriods) : 0;
-  } else {
-    const freqPerYear = frequency === 'weekly' ? 52 : 12;
-    const r = rate / (freqPerYear * 100);
-    if (r === 0) {
-      emi = Math.round(amount / totalPeriods);
-      totalPayable = amount;
-    } else {
-      emi = Math.round((amount * r * Math.pow(1 + r, totalPeriods)) / (Math.pow(1 + r, totalPeriods) - 1));
-      totalPayable = emi * totalPeriods;
-      totalInterest = Math.max(0, totalPayable - amount);
+  const scheduleRows = [];
+  if (showSchedule && term > 0) {
+    let remaining = result.totalPayable;
+    for (let i = 1; i <= Math.min(term, 104); i += 1) {
+      const inst = i === term ? remaining : result.emi;
+      remaining = Math.max(0, remaining - inst);
+      scheduleRows.push({ no: i, emi: inst, balance: remaining });
     }
   }
-
-  const processingFee = Math.round((amount * processingRate) / 100);
-  const insurance = Math.round((amount * insuranceRate) / 100);
-  const security = Math.round((amount * securityRate) / 100);
-  const totalDeductions = processingFee + insurance + security;
-  const netDisbursed = Math.max(0, amount - totalDeductions);
 
   return (
     <div className="sup-page-container">
       <div style={{ marginBottom: 14 }}>
         <h2 style={{ margin: 0, fontSize: '1.25rem', fontWeight: 800 }}>Loan EMI Calculator</h2>
-        <div style={{ fontSize: '0.8rem', color: 'var(--sup-text-muted)' }}>Microfinance Repayment Schedule Estimator</div>
+        <div style={{ fontSize: '0.8rem', color: 'var(--sup-text-muted)' }}>
+          Staff App Scheme-Based Calculator (Select Scheme &amp; Enter Amount)
+        </div>
       </div>
 
       <div className="sup-card" style={{ borderTop: '4px solid var(--sup-primary)' }}>
-        {/* Scheme Selector */}
         <div className="sup-input-group">
-          <label className="sup-label">Select Loan Scheme</label>
+          <label className="sup-label">Select Loan Scheme *</label>
           <select
-            className="sup-input"
+            className="sup-select"
             value={selectedSchemeId}
-            onChange={onSchemeChange}
-            style={{ fontWeight: 600, background: '#f8fafc' }}
+            onChange={(e) => {
+              const found = schemes.find((s) => (s.id || s._id) === e.target.value);
+              if (found) handleSchemeSelect(found);
+            }}
+            style={{ fontWeight: 700 }}
           >
-            <option value="">-- Choose Loan Scheme --</option>
+            {schemes.length === 0 && <option value="">Default Loan Scheme</option>}
             {schemes.map((s) => (
               <option key={s.id || s._id} value={s.id || s._id}>
-                {s.name} ({s.code || s.repaymentMode} • {s.interestRate}% {s.interestType})
+                {s.name} ({s.code || (Array.isArray(s.modes) ? s.modes[0]?.value || s.modes[0] : s.repaymentMode) || 'monthly'})
               </option>
             ))}
           </select>
         </div>
 
         <div className="sup-input-group">
-          <div style={{ display: 'flex', justifyContent: 'space-between', marginBottom: 4 }}>
-            <label className="sup-label">Loan Amount (₹)</label>
-            <strong style={{ color: 'var(--sup-primary)' }}>₹{Number(amount).toLocaleString('en-IN')}</strong>
-          </div>
+          <label className="sup-label">Enter Loan Amount (₹) *</label>
           <input
-            type="range"
-            min="5000"
-            max="150000"
-            step="1000"
+            type="number"
+            className="sup-input"
+            min={activeScheme?.amountMin || 1000}
+            max={activeScheme?.amountMax || 500000}
+            step="500"
             value={amount}
-            onChange={(e) => setAmount(Number(e.target.value))}
-            style={{ width: '100%', accentColor: 'var(--sup-primary)' }}
+            onChange={(e) => setAmount(Number(e.target.value) || 0)}
+            style={{ fontSize: '1.05rem', fontWeight: 800, color: 'var(--sup-primary)' }}
           />
+          {activeScheme && (
+            <div style={{ fontSize: '0.72rem', color: 'var(--sup-text-muted)', marginTop: 4 }}>
+              Scheme Range: ₹{(activeScheme.amountMin || activeScheme.minAmount || 0).toLocaleString('en-IN')} – ₹{(activeScheme.amountMax || activeScheme.maxAmount || 0).toLocaleString('en-IN')}
+            </div>
+          )}
         </div>
 
-        <div className="sup-input-group">
-          <div style={{ display: 'flex', justifyContent: 'space-between', marginBottom: 4 }}>
-            <label className="sup-label">Annual Interest Rate (%)</label>
-            <strong style={{ color: 'var(--sup-primary)' }}>{rate}% p.a.</strong>
+        {/* Auto-filled Scheme Terms (Read-only summary matching Staff App) */}
+        <div style={{ display: 'grid', gridTemplateColumns: 'repeat(2, 1fr)', gap: 8, padding: 10, background: 'var(--sup-bg)', borderRadius: 10, marginTop: 10, fontSize: '0.8rem' }}>
+          <div>
+            <span style={{ color: 'var(--sup-text-muted)' }}>Interest Rate:</span>{' '}
+            <strong>{rate}% ({calculationType.toUpperCase()})</strong>
           </div>
-          <input
-            type="range"
-            min="8"
-            max="30"
-            step="0.5"
-            value={rate}
-            onChange={(e) => setRate(Number(e.target.value))}
-            style={{ width: '100%', accentColor: 'var(--sup-primary)' }}
-          />
-        </div>
-
-        <div className="sup-input-group">
-          <div style={{ display: 'flex', justifyContent: 'space-between', marginBottom: 4 }}>
-            <label className="sup-label">Tenure ({frequency === 'weekly' ? 'Weeks' : 'Months'})</label>
-            <strong style={{ color: 'var(--sup-primary)' }}>
-              {frequency === 'weekly' ? `${tenureWeeks} Weeks` : `${totalPeriods} Months`}
-            </strong>
+          <div>
+            <span style={{ color: 'var(--sup-text-muted)' }}>Tenure:</span>{' '}
+            <strong>{term} {mode === 'daily' ? 'Days' : mode === 'weekly' ? 'Weeks' : 'Months'}</strong>
           </div>
-          <input
-            type="range"
-            min="12"
-            max="104"
-            step="1"
-            value={tenureWeeks}
-            onChange={(e) => setTenureWeeks(Number(e.target.value))}
-            style={{ width: '100%', accentColor: 'var(--sup-primary)' }}
-          />
-        </div>
-
-        <div className="sup-input-group">
-          <div style={{ display: 'flex', justifyContent: 'space-between', marginBottom: 4 }}>
-            <label className="sup-label">Security Deposit Amount (₹)</label>
-            <strong style={{ color: 'var(--sup-danger)', fontSize: '0.95rem' }}>
-              ₹{security.toLocaleString('en-IN')} <span style={{ fontSize: '0.75rem', fontWeight: 500, color: 'var(--sup-text-muted)' }}>({securityRate}%)</span>
-            </strong>
+          <div>
+            <span style={{ color: 'var(--sup-text-muted)' }}>Mode:</span>{' '}
+            <strong style={{ textTransform: 'capitalize' }}>{mode}</strong>
           </div>
-          <input
-            type="range"
-            min="0"
-            max="15"
-            step="0.5"
-            value={securityRate}
-            onChange={(e) => setSecurityRate(Number(e.target.value))}
-            style={{ width: '100%', accentColor: 'var(--sup-danger)' }}
-          />
-        </div>
-
-        <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 10, marginTop: 10 }}>
-          <div className="sup-input-group">
-            <label className="sup-label">Frequency</label>
-            <select
-              className="sup-input"
-              value={frequency}
-              onChange={(e) => setFrequency(e.target.value)}
-            >
-              <option value="weekly">Weekly</option>
-              <option value="monthly">Monthly</option>
-            </select>
-          </div>
-          <div className="sup-input-group">
-            <label className="sup-label">Interest Method</label>
-            <select
-              className="sup-input"
-              value={calcType}
-              onChange={(e) => setCalcType(e.target.value)}
-            >
-              <option value="flat">Flat Interest</option>
-              <option value="reducing">Reducing Balance</option>
-            </select>
+          <div>
+            <span style={{ color: 'var(--sup-text-muted)' }}>Security:</span>{' '}
+            <strong>{result.secDesc}</strong>
           </div>
         </div>
       </div>
 
-      {/* Result Card */}
-      <div
-        className="sup-card"
-        style={{
-          background: 'linear-gradient(135deg, var(--sup-primary), var(--sup-primary-dark))',
-          color: '#fff',
-          textAlign: 'center',
-          padding: '20px 14px',
-        }}
-      >
-        <div style={{ fontSize: '0.8rem', opacity: 0.9, textTransform: 'uppercase' }}>
-          Estimated {frequency === 'weekly' ? 'Weekly' : 'Monthly'} EMI
-        </div>
-        <div style={{ fontSize: '2.4rem', fontWeight: 900, marginTop: 4 }}>
-          ₹{emi.toLocaleString('en-IN')}
-        </div>
-        <div style={{ fontSize: '0.85rem', opacity: 0.85, marginTop: 4 }}>
-          Payable over {totalPeriods} {frequency} installments
-        </div>
-
-        <div
-          style={{
-            display: 'grid',
-            gridTemplateColumns: '1fr 1fr',
-            gap: 12,
-            marginTop: 16,
-            paddingTop: 14,
-            borderTop: '1px solid rgba(255,255,255,0.2)',
-          }}
-        >
+      {/* Results Card */}
+      <div className="sup-card" style={{ borderLeft: '4px solid var(--sup-success)' }}>
+        <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: 10 }}>
           <div>
-            <div style={{ fontSize: '0.72rem', opacity: 0.85 }}>Total Interest</div>
-            <div style={{ fontSize: '1rem', fontWeight: 700 }}>₹{totalInterest.toLocaleString('en-IN')}</div>
+            <span style={{ fontSize: '0.75rem', color: 'var(--sup-text-muted)' }}>Installment ({mode})</span>
+            <div style={{ fontSize: '1.5rem', fontWeight: 900, color: 'var(--sup-primary)' }}>
+              ₹{result.emi.toLocaleString('en-IN')}
+            </div>
           </div>
-          <div>
-            <div style={{ fontSize: '0.72rem', opacity: 0.85 }}>Total Repayable</div>
-            <div style={{ fontSize: '1rem', fontWeight: 700 }}>₹{totalPayable.toLocaleString('en-IN')}</div>
+          <div style={{ textAlign: 'right' }}>
+            <span style={{ fontSize: '0.75rem', color: 'var(--sup-text-muted)' }}>Net Disbursed</span>
+            <div style={{ fontSize: '1.3rem', fontWeight: 800, color: 'var(--sup-success)' }}>
+              ₹{result.netDisbursed.toLocaleString('en-IN')}
+            </div>
           </div>
         </div>
-      </div>
 
-      {/* Disbursal Breakdown */}
-      <div className="sup-card">
-        <h4 style={{ margin: '0 0 10px 0', fontSize: '0.95rem', fontWeight: 700 }}>Disbursement Deductions</h4>
-        <div style={{ display: 'flex', flexDirection: 'column', gap: 6, fontSize: '0.82rem' }}>
+        <div style={{ borderTop: '1px solid var(--sup-border)', paddingTop: 10, fontSize: '0.82rem' }}>
+          <div style={{ display: 'flex', justifyContent: 'space-between', marginBottom: 4 }}>
+            <span style={{ color: 'var(--sup-text-muted)' }}>Principal Amount</span>
+            <strong>₹{result.principal.toLocaleString('en-IN')}</strong>
+          </div>
+          <div style={{ display: 'flex', justifyContent: 'space-between', marginBottom: 4 }}>
+            <span style={{ color: 'var(--sup-text-muted)' }}>Total Interest</span>
+            <strong>₹{result.totalInterest.toLocaleString('en-IN')}</strong>
+          </div>
+          <div style={{ display: 'flex', justifyContent: 'space-between', marginBottom: 4 }}>
+            <span style={{ color: 'var(--sup-text-muted)' }}>Total Payable</span>
+            <strong>₹{result.totalPayable.toLocaleString('en-IN')}</strong>
+          </div>
+          <div style={{ display: 'flex', justifyContent: 'space-between', marginBottom: 4 }}>
+            <span style={{ color: 'var(--sup-text-muted)' }}>Processing Fee ({result.procDesc})</span>
+            <strong style={{ color: 'var(--sup-danger)' }}>-₹{result.processingFee.toLocaleString('en-IN')}</strong>
+          </div>
+          <div style={{ display: 'flex', justifyContent: 'space-between', marginBottom: 4 }}>
+            <span style={{ color: 'var(--sup-text-muted)' }}>Insurance / Cost ({result.insDesc})</span>
+            <strong style={{ color: 'var(--sup-danger)' }}>-₹{result.insurance.toLocaleString('en-IN')}</strong>
+          </div>
           <div style={{ display: 'flex', justifyContent: 'space-between' }}>
-            <span style={{ color: 'var(--sup-text-muted)' }}>Sanctioned Principal:</span>
-            <strong>₹{amount.toLocaleString('en-IN')}</strong>
-          </div>
-          <div style={{ display: 'flex', justifyContent: 'space-between', color: 'var(--sup-danger)' }}>
-            <span>- Processing Fee ({processingRate}%):</span>
-            <strong>-₹{processingFee.toLocaleString('en-IN')}</strong>
-          </div>
-          <div style={{ display: 'flex', justifyContent: 'space-between', color: 'var(--sup-danger)' }}>
-            <span>- Insurance / Verification ({insuranceRate}%):</span>
-            <strong>-₹{insurance.toLocaleString('en-IN')}</strong>
-          </div>
-          <div style={{ display: 'flex', justifyContent: 'space-between', color: 'var(--sup-danger)' }}>
-            <span>- Security Deposit ({securityRate}%):</span>
-            <strong style={{ fontSize: '0.88rem' }}>-₹{security.toLocaleString('en-IN')}</strong>
-          </div>
-          <div
-            style={{
-              display: 'flex',
-              justifyContent: 'space-between',
-              borderTop: '1px solid var(--sup-border)',
-              paddingTop: 8,
-              marginTop: 4,
-              fontWeight: 800,
-              fontSize: '0.95rem',
-              color: 'var(--sup-primary)',
-            }}
-          >
-            <span>Net In-Hand Disbursed:</span>
-            <span>₹{netDisbursed.toLocaleString('en-IN')}</span>
+            <span style={{ color: 'var(--sup-text-muted)' }}>Security Deposit ({result.secDesc})</span>
+            <strong style={{ color: 'var(--sup-danger)' }}>-₹{result.security.toLocaleString('en-IN')}</strong>
           </div>
         </div>
+
+        <button
+          type="button"
+          className="sup-btn sm secondary"
+          style={{ marginTop: 12 }}
+          onClick={() => setShowSchedule((s) => !s)}
+        >
+          <Icon name={showSchedule ? 'chevronup' : 'chevrondown'} size={14} />
+          <span>{showSchedule ? 'Hide Repayment Schedule' : 'View Repayment Schedule'}</span>
+        </button>
+
+        {showSchedule && scheduleRows.length > 0 && (
+          <div style={{ marginTop: 10, maxHeight: 220, overflowY: 'auto', border: '1px solid var(--sup-border)', borderRadius: 8 }}>
+            {scheduleRows.map((row) => (
+              <div key={row.no} style={{ display: 'flex', justifyContent: 'space-between', padding: '6px 10px', fontSize: '0.76rem', borderBottom: '1px solid var(--sup-border)' }}>
+                <span>#{row.no}</span>
+                <strong>₹{row.emi.toLocaleString('en-IN')}</strong>
+                <span style={{ color: 'var(--sup-text-muted)' }}>Bal: ₹{row.balance.toLocaleString('en-IN')}</span>
+              </div>
+            ))}
+          </div>
+        )}
       </div>
     </div>
   );

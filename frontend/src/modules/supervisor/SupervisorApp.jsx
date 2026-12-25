@@ -31,8 +31,20 @@ import SupervisorStaffRequisition from './pages/SupervisorStaffRequisition.jsx';
 import SupervisorStaffList from './pages/SupervisorStaffList.jsx';
 import SupervisorTasks from './pages/SupervisorTasks.jsx';
 import SupervisorDeathRequest from './pages/SupervisorDeathRequest.jsx';
+import { EmployeeAppContext } from '../employee/EmployeeAppContext.jsx';
+import EmployeeNewMember from '../employee/pages/EmployeeNewMember.jsx';
+import EmployeeGuarantorNominee from '../employee/pages/EmployeeGuarantorNominee.jsx';
 
 import './supervisor.css';
+import '../employee/employee.css';
+
+function SupervisorEmployeeBridge({ supUser, children }) {
+  return (
+    <EmployeeAppContext.Provider value={{ empUser: supUser, t: (k) => k }}>
+      {children}
+    </EmployeeAppContext.Provider>
+  );
+}
 
 function SupervisorAppRoutes() {
   const { supUser } = useSupervisorApp();
@@ -97,7 +109,8 @@ function SupervisorAppRoutes() {
             <Route path="loan-calculator" element={supUser ? <SupervisorLoanCalculator /> : <Navigate to="/supervisor/login" replace />} />
             <Route path="today-due" element={supUser ? <SupervisorTodayDue /> : <Navigate to="/supervisor/login" replace />} />
             <Route path="collection-paid" element={supUser ? <SupervisorCollectionReport /> : <Navigate to="/supervisor/login" replace />} />
-            <Route path="new-member" element={supUser ? <SupervisorNewMember /> : <Navigate to="/supervisor/login" replace />} />
+            <Route path="new-member" element={supUser ? <SupervisorEmployeeBridge supUser={supUser}><EmployeeNewMember /></SupervisorEmployeeBridge> : <Navigate to="/supervisor/login" replace />} />
+            <Route path="guarantor-nominee" element={supUser ? <SupervisorEmployeeBridge supUser={supUser}><EmployeeGuarantorNominee /></SupervisorEmployeeBridge> : <Navigate to="/supervisor/login" replace />} />
             <Route path="new-member-report" element={supUser ? <SupervisorNewMemberReport /> : <Navigate to="/supervisor/login" replace />} />
             <Route path="emi-payment" element={supUser ? <SupervisorEmiPayment /> : <Navigate to="/supervisor/login" replace />} />
             <Route path="npa-recovery" element={supUser ? <SupervisorNpaRecovery /> : <Navigate to="/supervisor/login" replace />} />

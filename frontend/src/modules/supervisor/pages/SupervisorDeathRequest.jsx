@@ -1,4 +1,4 @@
-import { useState, useEffect } from 'react';
+import { useState, useEffect, useRef } from 'react';
 import { api } from '../../../api/client.js';
 import Icon from '../../../components/Icon.jsx';
 import { compressImage } from '../../../utils/image.js';
@@ -27,6 +27,12 @@ export default function SupervisorDeathRequest() {
 
   // 1 Death certificate
   const [deathCertificate, setDeathCertificate] = useState('');
+
+  // Live Camera capture (Same as EmployeeDeathRequest)
+  const [cameraTarget, setCameraTarget] = useState(null); // { label, setter }
+  const [facingMode, setFacingMode] = useState('environment');
+  const videoRef = useRef(null);
+  const streamRef = useRef(null);
 
   // Claimant / Nominee state
   const [claimantName, setClaimantName] = useState('');
@@ -161,6 +167,38 @@ export default function SupervisorDeathRequest() {
     } catch {
       setError('Image compression failed');
     }
+  };
+
+  const stopCamera = () => {
+    if (streamRef.current) {
+      streamRef.current.getTracks().forEach((tr) => tr.stop());
+      streamRef.current = null;
+    }
+    setCameraTarget(null);
+  };
+
+  const startCamera = async (label, setter, mode = facingMode) => {
+    try {
+      if (streamRef.current) streamRef.current.getTracks().forEach((tr) => tr.stop());
+      const stream = await navigator.mediaDevices.getUserMedia({ video: { facingMode: mode } });
+      streamRef.current = stream;
+      setCameraTarget({ label, setter });
+      setTimeout(() => {
+        if (videoRef.current) videoRef.current.srcObject = stream;
+      }, 60);
+    } catch {
+      setError('Camera access denied or unavailable');
+    }
+  };
+
+  const capturePhoto = () => {
+    if (!videoRef.current || !cameraTarget) return;
+    const canvas = document.createElement('canvas');
+    canvas.width = videoRef.current.videoWidth || 640;
+    canvas.height = videoRef.current.videoHeight || 480;
+    canvas.getContext('2d').drawImage(videoRef.current, 0, 0, canvas.width, canvas.height);
+    cameraTarget.setter(canvas.toDataURL('image/jpeg', 0.8));
+    stopCamera();
   };
 
   const handleSubmit = async (e) => {
@@ -661,12 +699,24 @@ export default function SupervisorDeathRequest() {
                 {/* House Visit Photo */}
                 <div className="sup-input-group">
                   <label className="sup-label">Verification / House Visit Photo *</label>
-                  <input
-                    type="file"
-                    accept="image/*"
-                    className="sup-input"
-                    onChange={(e) => handleImageFile(e, setHouseVisitPhoto)}
-                  />
+                  <div style={{ display: 'flex', gap: 8, alignItems: 'center' }}>
+                    <input
+                      type="file"
+                      accept="image/*"
+                      capture="environment"
+                      className="sup-input"
+                      onChange={(e) => handleImageFile(e, setHouseVisitPhoto)}
+                      style={{ flex: 1 }}
+                    />
+                    <button
+                      type="button"
+                      className="sup-btn sm secondary"
+                      style={{ width: 'auto' }}
+                      onClick={() => startCamera('House Visit Photo', setHouseVisitPhoto)}
+                    >
+                      📷 Camera
+                    </button>
+                  </div>
                   {houseVisitPhoto && (
                     <div style={{ position: 'relative', marginTop: 6, display: 'inline-block' }}>
                       <img src={houseVisitPhoto} alt="Visit Verification" style={{ width: 80, height: 60, objectFit: 'cover', borderRadius: 6 }} />
@@ -866,6 +916,33 @@ export default function SupervisorDeathRequest() {
                 {verifyingClaimant.okycOtp ? 'Verifying…' : 'Submit OTP'}
               </button>
             </div>
+          </div>
+        </div>
+      )}
+      {/* Live Camera Modal */}
+      {cameraTarget && (
+        <div style={{ position: 'fixed', inset: 0, zIndex: 110, background: 'rgba(0,0,0,0.85)', display: 'flex', flexDirection: 'column', alignItems: 'center', justifyContent: 'center', padding: 16 }}>
+          <div style={{ color: '#fff', fontWeight: 700, marginBottom: 10 }}>{cameraTarget.label}</div>
+          <video ref={videoRef} autoPlay playsInline style={{ width: '100%', maxWidth: 400, borderRadius: 12, background: '#000' }} />
+          <div style={{ display: 'flex', gap: 10, marginTop: 14 }}>
+            <button
+              type="button"
+              className="sup-btn sm secondary"
+              style={{ width: 'auto' }}
+              onClick={() => {
+                const next = facingMode === 'environment' ? 'user' : 'environment';
+                setFacingMode(next);
+                startCamera(cameraTarget.label, cameraTarget.setter, next);
+              }}
+            >
+              🔄 Flip
+            </button>
+            <button type="button" className="sup-btn sm primary" style={{ width: 'auto' }} onClick={capturePhoto}>
+              📸 Capture
+            </button>
+            <button type="button" className="sup-btn sm" style={{ width: 'auto', background: 'var(--sup-danger)' }} onClick={stopCamera}>
+              Cancel
+            </button>
           </div>
         </div>
       )}

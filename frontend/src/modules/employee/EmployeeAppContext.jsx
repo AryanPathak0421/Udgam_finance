@@ -1,7 +1,7 @@
 import React, { createContext, useContext, useState, useEffect } from 'react';
 import { api } from '../../api/client.js';
 
-const EmployeeAppContext = createContext(null);
+export const EmployeeAppContext = createContext(null);
 
 const TRANSLATIONS = {
   en: {

@@ -656,12 +656,19 @@ export async function getSupervisorDashboard(req, res) {
     });
   });
 
-  // Today collected EMIs from EmiPayment
-  const collectionsToday = await EmiPayment.find({
-    branch: { $in: branchIds },
-    status: 'paid',
-    paidOn: { $gte: todayStart, $lte: todayEnd },
-  }).lean();
+  // Today collected EMIs from EmiPayment (strictly for this supervisor's active unblocked staff)
+  const allowedStaffArr = [...allowedStaffCodes];
+  const collectionsToday = allowedStaffArr.length
+    ? await EmiPayment.find({
+        branch: { $in: branchIds },
+        status: 'paid',
+        paidOn: { $gte: todayStart, $lte: todayEnd },
+        $or: [
+          { employeeCode: { $in: allowedStaffArr } },
+          { collectedByCode: { $in: allowedStaffArr } },
+        ],
+      }).lean()
+    : [];
 
   for (const col of collectionsToday) {
     const amt = (col.amountPaise || 0) / 100;
@@ -1307,7 +1314,12 @@ export async function getSupervisorStaffAttendance(req, res) {
   const today = todayDateString();
   const todayStart = new Date(new Date().setHours(0, 0, 0, 0));
 
-  const staffMembers = await Employee.find({ branch: { $in: branchIds }, isDeleted: false, status: 'active' })
+  const staffMembers = await Employee.find({
+    branch: { $in: branchIds },
+    isDeleted: false,
+    status: 'active',
+    isBlocked: { $ne: true },
+  })
     .populate('branch', 'code name')
     .populate('designation', 'name');
 
@@ -1643,7 +1655,12 @@ export async function getTeamAttendance(req, res) {
   const startOfDay = new Date(targetDate.setHours(0, 0, 0, 0));
   const endOfDay = new Date(targetDate.setHours(23, 59, 59, 999));
 
-  const staffList = await Employee.find({ branch: { $in: branchIds }, isDeleted: false, status: 'active' })
+  const staffList = await Employee.find({
+    branch: { $in: branchIds },
+    isDeleted: false,
+    status: 'active',
+    isBlocked: { $ne: true },
+  })
     .populate('branch', 'code name')
     .populate('designation', 'name');
 
@@ -1878,16 +1895,90 @@ export async function getBranchTransferReport(req, res) {
   if (!emp) throw new HttpError(404, 'Supervisor not found');
 
   const branchIds = await getSupervisorBranchIds(emp, req.user);
-  const transfers = await EmployeeChange.find({
-    kind: 'transfer',
-    $or: [{ fromBranch: { $in: branchIds } }, { toBranch: { $in: branchIds } }],
-  })
-    .populate('employee', 'name employeeCode designation mobile')
-    .populate('fromBranch', 'code name')
-    .populate('toBranch', 'code name')
-    .sort({ createdAt: -1 });
+  const [transfers, allBranches, staff] = await Promise.all([
+    EmployeeChange.find({
+      kind: 'transfer',
+      $or: [{ fromBranch: { $in: branchIds } }, { toBranch: { $in: branchIds } }],
+    })
+      .populate('employee', 'name employeeCode designation mobile')
+      .populate('fromBranch', 'code name')
+      .populate('toBranch', 'code name')
+      .sort({ createdAt: -1 }),
+    Branch.find({ isActive: true }).select('code name city').sort({ name: 1 }).lean(),
+    getSupervisedEmployees(emp, req.user),
+  ]);
 
-  res.json({ transfers });
+  res.json({
+    transfers,
+    branches: allBranches,
+    staff: staff.map((s) => ({
+      id: s._id,
+      code: s.employeeCode,
+      name: s.name,
+      branchId: s.branch?._id || s.branch,
+      branchName: s.branch?.name || '',
+    })),
+  });
+}
+
+export async function decideBranchTransfer(req, res) {
+  const code = req.user?.employeeCode;
+  const { id } = req.params;
+  const { action, remark, rejectReason } = req.body || {};
+  if (!['approved', 'rejected'].includes(action)) {
+    throw new HttpError(400, "Action must be 'approved' or 'rejected'");
+  }
+  const transfer = await EmployeeChange.findOne({ _id: id, kind: 'transfer' });
+  if (!transfer) throw new HttpError(404, 'Branch transfer request not found');
+
+  transfer.status = action;
+  transfer.decidedByCode = code;
+  transfer.decidedAt = new Date();
+  if (action === 'rejected') {
+    transfer.rejectReason = rejectReason || remark || 'Rejected by Supervisor';
+  } else {
+    transfer.remark = remark || transfer.remark || 'Approved by Supervisor';
+    if (transfer.toBranch && transfer.employee) {
+      await Employee.findByIdAndUpdate(transfer.employee, { branch: transfer.toBranch });
+    }
+  }
+  await transfer.save();
+  res.json({ status: 'ok', message: `Branch transfer ${action} successfully`, transfer });
+}
+
+export async function requestStaffBranchTransfer(req, res) {
+  const code = req.user?.employeeCode;
+  const { employeeId, toBranchId, effectiveDate, reason } = req.body || {};
+  if (!employeeId || !toBranchId) {
+    throw new HttpError(400, 'Staff member and Target Branch are required');
+  }
+  const [targetEmp, toBranch] = await Promise.all([
+    Employee.findById(employeeId).populate('branch', 'code name').populate('designation', 'name'),
+    Branch.findById(toBranchId).select('code name'),
+  ]);
+  if (!targetEmp) throw new HttpError(404, 'Staff member not found');
+  if (!toBranch) throw new HttpError(404, 'Target branch not found');
+
+  const letterNo = await generateCode('transferLetter').catch(() => `TRF${Date.now().toString().slice(-6)}`);
+  const doc = await EmployeeChange.create({
+    letterNo,
+    kind: 'transfer',
+    employee: targetEmp._id,
+    employeeCode: targetEmp.employeeCode,
+    employeeName: targetEmp.name,
+    effectiveDate: effectiveDate ? new Date(effectiveDate) : new Date(),
+    fromBranch: targetEmp.branch?._id || targetEmp.branch || null,
+    toBranch: toBranch._id,
+    fromBranchName: targetEmp.branch?.name || '',
+    toBranchName: toBranch.name,
+    fromDesignation: targetEmp.designation?.name || '',
+    toDesignation: targetEmp.designation?.name || '',
+    remark: reason || `Transfer requested by Supervisor ${code}`,
+    status: 'pending',
+    byCode: code,
+  });
+
+  res.status(201).json({ status: 'ok', message: `Transfer request to ${toBranch.name} submitted`, transfer: doc });
 }
 
 // -----------------------------------------------------------------------------
@@ -1900,27 +1991,90 @@ export async function getProductSalesReport(req, res) {
   if (!emp) throw new HttpError(404, 'Supervisor not found');
 
   const branchIds = await getSupervisorBranchIds(emp, req.user);
-  const sales = await ProductSaleOrder.find({ branch: { $in: branchIds } })
-    .populate('branch', 'code name')
-    .sort({ createdAt: -1 });
+  const [branches, sales] = await Promise.all([
+    Branch.find({ _id: { $in: branchIds } }).select('code name').lean(),
+    ProductSaleOrder.find({ branch: { $in: branchIds } })
+      .populate('branch', 'code name')
+      .sort({ createdAt: -1 }),
+  ]);
 
-  const actualSales = sales.filter((s) => s.status === 'completed' || s.status === 'approved');
-  const bookings = sales.filter((s) => s.status !== 'completed' && s.status !== 'approved');
+  const isActualSold = (s) => s.status === 'completed' || s.status === 'approved';
+  const isBooking = (s) => !['completed', 'approved', 'cancelled', 'rejected'].includes(s.status);
+
+  const actualSales = sales.filter(isActualSold);
+  const bookings = sales.filter(isBooking);
   const actualSoldAmount = actualSales.reduce((acc, s) => acc + (s.totalAmount || 0), 0);
   const actualSoldUnits = actualSales.reduce((acc, s) => acc + (s.quantity || 0), 0);
+  const bookingAmount = bookings.reduce((acc, s) => acc + (s.totalAmount || 0), 0);
+  const bookingUnits = bookings.reduce((acc, s) => acc + (s.quantity || 0), 0);
   const totalAmount = sales.reduce((acc, s) => acc + (s.totalAmount || 0), 0);
   const totalUnits = sales.reduce((acc, s) => acc + (s.quantity || 0), 0);
+
+  const branchMap = {};
+  for (const b of branches) {
+    branchMap[String(b._id)] = {
+      branchId: b._id,
+      branchCode: b.code,
+      branchName: b.name,
+      actualSoldOrders: 0,
+      actualSoldUnits: 0,
+      actualSoldAmount: 0,
+      bookingOrders: 0,
+      bookingUnits: 0,
+      bookingAmount: 0,
+      totalOrders: 0,
+      totalUnits: 0,
+      totalAmount: 0,
+    };
+  }
+  for (const s of sales) {
+    const bId = String(s.branch?._id || s.branch || '');
+    if (!branchMap[bId]) {
+      branchMap[bId] = {
+        branchId: bId,
+        branchCode: s.branch?.code || '',
+        branchName: s.branch?.name || 'Branch',
+        actualSoldOrders: 0,
+        actualSoldUnits: 0,
+        actualSoldAmount: 0,
+        bookingOrders: 0,
+        bookingUnits: 0,
+        bookingAmount: 0,
+        totalOrders: 0,
+        totalUnits: 0,
+        totalAmount: 0,
+      };
+    }
+    const row = branchMap[bId];
+    const qty = Number(s.quantity || 1);
+    const amt = Number(s.totalAmount || 0);
+    row.totalOrders += 1;
+    row.totalUnits += qty;
+    row.totalAmount += amt;
+    if (isActualSold(s)) {
+      row.actualSoldOrders += 1;
+      row.actualSoldUnits += qty;
+      row.actualSoldAmount += amt;
+    } else if (isBooking(s)) {
+      row.bookingOrders += 1;
+      row.bookingUnits += qty;
+      row.bookingAmount += amt;
+    }
+  }
 
   res.json({
     summary: {
       actualSoldAmount,
       actualSoldUnits,
       actualSoldOrders: actualSales.length,
+      bookingAmount,
+      bookingUnits,
       totalAmount,
       totalUnits,
       totalOrders: sales.length,
       pendingOrders: bookings.length,
     },
+    branchWise: Object.values(branchMap),
     sales,
   });
 }
@@ -2190,13 +2344,27 @@ export async function getEmployeeFullDossier(req, res) {
   // 6. Today's collections
   const todayStart = new Date(new Date().setHours(0, 0, 0, 0));
   const todayEnd = new Date(new Date().setHours(23, 59, 59, 999));
-  const todayCollections = await EmiPayment.find({
-    $or: [{ employeeCode: emp.employeeCode }, { collectedByCode: emp.employeeCode }],
-    status: 'paid',
-    paidOn: { $gte: todayStart, $lte: todayEnd },
-  }).lean();
+  const monthStart = new Date(new Date().getFullYear(), new Date().getMonth(), 1);
+  const [todayCollections, monthCollections, newMembersCount, salarySlips] = await Promise.all([
+    EmiPayment.find({
+      $or: [{ employeeCode: emp.employeeCode }, { collectedByCode: emp.employeeCode }],
+      status: 'paid',
+      paidOn: { $gte: todayStart, $lte: todayEnd },
+    }).lean(),
+    EmiPayment.find({
+      $or: [{ employeeCode: emp.employeeCode }, { collectedByCode: emp.employeeCode }],
+      status: 'paid',
+      paidOn: { $gte: monthStart },
+    }).select('amountPaise').lean(),
+    Member.countDocuments({
+      $or: [{ employeeCode: emp.employeeCode }, { createdByCode: emp.employeeCode }],
+      createdAt: { $gte: monthStart },
+    }),
+    Salary.find({ employee: emp._id }).sort({ month: -1 }).limit(3).lean(),
+  ]);
 
   const totalCollectedToday = todayCollections.reduce((acc, c) => acc + (c.amountPaise || 0) / 100, 0);
+  const monthCollectedAmount = monthCollections.reduce((acc, c) => acc + (c.amountPaise || 0) / 100, 0);
 
   res.json({
     employee: {
@@ -2216,6 +2384,8 @@ export async function getEmployeeFullDossier(req, res) {
     performance: {
       todayCollectedAmount: Math.round(totalCollectedToday),
       todayReceiptsCount: todayCollections.length,
+      monthCollectedAmount: Math.round(monthCollectedAmount),
+      monthNewMembersCount: newMembersCount,
       pendingTasksCount: tasks.filter((t) => t.status === 'open' || t.status === 'in_progress').length,
     },
     attendance: attendance.map((a) => ({
@@ -2227,6 +2397,12 @@ export async function getEmployeeFullDossier(req, res) {
     tasks,
     visits,
     leaves,
+    salarySlips: salarySlips.map((s) => ({
+      id: s._id,
+      month: s.month,
+      netPay: Math.round((s.netPayPaise || 0) / 100),
+      status: s.status || 'generated',
+    })),
   });
 }
 

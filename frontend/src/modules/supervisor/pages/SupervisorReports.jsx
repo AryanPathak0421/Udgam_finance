@@ -112,15 +112,23 @@ export default function SupervisorReports() {
             </div>
             <div style={{ display: 'flex', justifyContent: 'space-between', padding: '6px 0', borderBottom: '1px solid var(--sup-border)', fontSize: '0.85rem' }}>
               <span style={{ color: 'var(--sup-text-muted)' }}>Active Field Officers:</span>
-              <strong>{metrics.totalStaffCount}</strong>
+              <strong>{metrics.totalStaffCount || 0}</strong>
+            </div>
+            <div style={{ display: 'flex', justifyContent: 'space-between', padding: '6px 0', borderBottom: '1px solid var(--sup-border)', fontSize: '0.85rem' }}>
+              <span style={{ color: 'var(--sup-text-muted)' }}>New Members (This Month):</span>
+              <strong>{metrics.newMembersCount || 0}</strong>
             </div>
             <div style={{ display: 'flex', justifyContent: 'space-between', padding: '6px 0', borderBottom: '1px solid var(--sup-border)', fontSize: '0.85rem' }}>
               <span style={{ color: 'var(--sup-text-muted)' }}>Today Due Total:</span>
-              <strong style={{ color: 'var(--sup-danger)' }}>₹{(metrics.totalDueToday || 0).toLocaleString('en-IN')}</strong>
+              <strong style={{ color: 'var(--sup-danger)' }}>₹{(metrics.totalDueToday || 0).toLocaleString('en-IN')} ({metrics.totalDueCount || 0})</strong>
             </div>
             <div style={{ display: 'flex', justifyContent: 'space-between', padding: '6px 0', borderBottom: '1px solid var(--sup-border)', fontSize: '0.85rem' }}>
               <span style={{ color: 'var(--sup-text-muted)' }}>Today Collected Total:</span>
-              <strong style={{ color: 'var(--sup-success)' }}>₹{(metrics.totalCollectedToday || 0).toLocaleString('en-IN')}</strong>
+              <strong style={{ color: 'var(--sup-success)' }}>₹{(metrics.totalCollectedToday || 0).toLocaleString('en-IN')} ({metrics.totalCollectedCount || 0})</strong>
+            </div>
+            <div style={{ display: 'flex', justifyContent: 'space-between', padding: '6px 0', borderBottom: '1px solid var(--sup-border)', fontSize: '0.85rem' }}>
+              <span style={{ color: 'var(--sup-text-muted)' }}>NPA Overdue Accounts:</span>
+              <strong style={{ color: 'var(--sup-warning)' }}>{metrics.npaCount || 0} Loans</strong>
             </div>
             <div style={{ display: 'flex', justifyContent: 'space-between', padding: '6px 0', fontSize: '0.85rem' }}>
               <span style={{ color: 'var(--sup-text-muted)' }}>NPA Overdue Portfolio:</span>

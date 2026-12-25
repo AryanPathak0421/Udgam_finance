@@ -8,11 +8,14 @@ export default function SupervisorProductSaleReport() {
       actualSoldAmount: 0,
       actualSoldUnits: 0,
       actualSoldOrders: 0,
+      bookingAmount: 0,
+      bookingUnits: 0,
       totalAmount: 0,
       totalUnits: 0,
       totalOrders: 0,
       pendingOrders: 0,
     },
+    branchWise: [],
     sales: [],
   });
   const [filter, setFilter] = useState('all'); // 'all' | 'sold' | 'pending'
@@ -36,11 +39,11 @@ export default function SupervisorProductSaleReport() {
     }
   }
 
-  const { summary = {}, sales = [] } = report;
+  const { summary = {}, branchWise = [], sales = [] } = report;
 
   const filteredSales = sales.filter((s) => {
     if (filter === 'sold') return s.status === 'completed' || s.status === 'approved';
-    if (filter === 'pending') return s.status === 'pending' || !s.status;
+    if (filter === 'pending') return !['completed', 'approved', 'cancelled', 'rejected'].includes(s.status);
     return true;
   });
 
@@ -81,15 +84,35 @@ export default function SupervisorProductSaleReport() {
           </div>
         </div>
         <div className="sup-metric-card" style={{ flex: 1, borderLeft: '4px solid var(--sup-accent)' }}>
-          <span style={{ fontSize: '0.75rem', fontWeight: 700, color: 'var(--sup-text-muted)' }}>Orders</span>
+          <span style={{ fontSize: '0.75rem', fontWeight: 700, color: 'var(--sup-text-muted)' }}>Bookings</span>
           <div style={{ fontSize: '1.25rem', fontWeight: 800, color: 'var(--sup-accent)', marginTop: 4 }}>
-            {summary.actualSoldOrders ?? summary.totalOrders ?? 0}
+            {summary.pendingOrders || 0}
           </div>
           <div style={{ fontSize: '0.68rem', color: 'var(--sup-text-muted)', marginTop: 2 }}>
-            Total {summary.totalOrders || 0} Booked
+            Sold: {summary.actualSoldOrders || 0} / Total: {summary.totalOrders || 0}
           </div>
         </div>
       </div>
+
+      {/* Branch-wise Count Summary */}
+      {branchWise.length > 0 && (
+        <div className="sup-card" style={{ padding: 12, marginBottom: 14 }}>
+          <div style={{ fontSize: '0.8rem', fontWeight: 700, color: 'var(--sup-text-muted)', marginBottom: 8 }}>
+            BRANCH-WISE PRODUCT SELL &amp; BOOKING COUNT
+          </div>
+          {branchWise.map((b) => (
+            <div key={b.branchId || b.branchName} style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', padding: '6px 0', borderBottom: '1px solid var(--sup-border)', fontSize: '0.8rem' }}>
+              <div>
+                <strong>{b.branchName}</strong>
+                <div style={{ fontSize: '0.7rem', color: 'var(--sup-text-muted)' }}>
+                  Sold: {b.actualSoldOrders} ({b.actualSoldUnits} qty) • Bookings: {b.bookingOrders} ({b.bookingUnits} qty)
+                </div>
+              </div>
+              <strong style={{ color: 'var(--sup-success)' }}>₹{(b.actualSoldAmount || 0).toLocaleString('en-IN')}</strong>
+            </div>
+          ))}
+        </div>
+      )}
 
       {/* Filter Tabs */}
       <div style={{ display: 'flex', background: 'var(--sup-border)', borderRadius: 10, padding: 3, marginBottom: 14 }}>
