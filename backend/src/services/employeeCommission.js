@@ -549,11 +549,38 @@ export async function generateEmployeeCommission(month, by) {
     else if (rule.minEligibility !== undefined && rule.minEligibility !== null && st.best < rule.minEligibility) notes.push(`${label} (${who}): paid nobody. The best result was ${fmt(rule, st.best)} but the minimum is ${fmt(rule, rule.minEligibility)}.`);
     else notes.push(`${label} (${who}): paid nobody. The best result was ${fmt(rule, st.best)} and no slab of the rule covers it.`);
   }
+  // Deduplicate entries on the unique index key (keeping the highest amountPaise) so overlapping rules/periods never throw E11000
+  const dedupedMap = new Map();
+  for (const entry of entries) {
+    const k = `${entry.employeeCode}|${entry.commissionFor}|${entry.scope}|${entry.basis}|${new Date(entry.periodFrom).toISOString()}|${new Date(entry.periodTo).toISOString()}`;
+    const prev = dedupedMap.get(k);
+    if (!prev || (entry.amountPaise || 0) > (prev.amountPaise || 0)) {
+      dedupedMap.set(k, entry);
+    }
+  }
+  const uniqueEntries = [...dedupedMap.values()];
+
   await EmployeeCommission.deleteMany({ month });
-  if (entries.length) await EmployeeCommission.insertMany(entries, { ordered: false });
-  summary.entries = entries.length;
-  summary.totalPaise = entries.reduce((s, e) => s + e.amountPaise, 0);
-  if (!entries.length && !notes.length) notes.push(`No employee earned commission in ${monthName(month)} under these rules (nothing reached the minimum, or there was no activity).`);
+  if (uniqueEntries.length) {
+    const ops = uniqueEntries.map((entry) => ({
+      updateOne: {
+        filter: {
+          employeeCode: entry.employeeCode,
+          commissionFor: entry.commissionFor,
+          scope: entry.scope,
+          basis: entry.basis,
+          periodFrom: entry.periodFrom,
+          periodTo: entry.periodTo,
+        },
+        update: { $set: entry },
+        upsert: true,
+      },
+    }));
+    await EmployeeCommission.bulkWrite(ops, { ordered: false });
+  }
+  summary.entries = uniqueEntries.length;
+  summary.totalPaise = uniqueEntries.reduce((s, e) => s + e.amountPaise, 0);
+  if (!uniqueEntries.length && !notes.length) notes.push(`No employee earned commission in ${monthName(month)} under these rules (nothing reached the minimum, or there was no activity).`);
   return summary;
 }
 
