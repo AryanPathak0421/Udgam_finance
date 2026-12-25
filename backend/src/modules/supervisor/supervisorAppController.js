@@ -1388,6 +1388,15 @@ export async function getSupervisorSalarySlips(req, res) {
 // -----------------------------------------------------------------------------
 
 const nowIst = () => new Intl.DateTimeFormat('en-GB', { timeZone: 'Asia/Kolkata', hour: '2-digit', minute: '2-digit', hour12: false }).format(new Date()).replace(/^24:/, '00:');
+const fmt12h = (hhmm) => {
+  const [hStr, mStr = '00'] = String(hhmm || '').split(':');
+  const h = Number(hStr);
+  if (!Number.isFinite(h)) return String(hhmm || '');
+  const suffix = h >= 12 ? 'PM' : 'AM';
+  const h12 = h % 12 === 0 ? 12 : h % 12;
+  return `${String(h12).padStart(2, '0')}:${mStr} ${suffix}`;
+};
+const DAY_NAMES_IST = ['sunday', 'monday', 'tuesday', 'wednesday', 'thursday', 'friday', 'saturday'];
 
 const metresBetween = (a, b, c, d) => {
   const R = 6371000;
@@ -1422,11 +1431,23 @@ export async function markSupervisorFirstMeetingAttendance(req, res) {
     throw new HttpError(400, 'Attendance for today is already marked. Only 1 punch per day is permitted.');
   }
 
-  // 2. Validate time window if set for this supervisor
-  if (emp.attendanceTime?.from && emp.attendanceTime?.to) {
+  // 2. Validate time window (including dayWise schedule) if set for this supervisor
+  if (emp.attendanceTime) {
     const now = nowIst();
-    if (now < emp.attendanceTime.from || now > emp.attendanceTime.to) {
-      throw new HttpError(422, `Attendance can only be marked between ${emp.attendanceTime.from} and ${emp.attendanceTime.to} (current time is ${now}).`);
+    const todayIndex = new Date(new Date().toLocaleString('en-US', { timeZone: 'Asia/Kolkata' })).getDay();
+    const todayKey = DAY_NAMES_IST[todayIndex];
+    if (emp.attendanceTime.dayWiseEnabled && emp.attendanceTime.dayWise?.[todayKey]) {
+      const sched = emp.attendanceTime.dayWise[todayKey];
+      if (sched.enabled === false) {
+        throw new HttpError(422, `Attendance is disabled for ${todayKey.toUpperCase()} under your shift schedule.`);
+      }
+      if (sched.from && sched.to && (now < sched.from || now > sched.to)) {
+        throw new HttpError(422, `Attendance can only be marked between ${fmt12h(sched.from)} and ${fmt12h(sched.to)} (current time is ${fmt12h(now)}).`);
+      }
+    } else if (emp.attendanceTime.from && emp.attendanceTime.to) {
+      if (now < emp.attendanceTime.from || now > emp.attendanceTime.to) {
+        throw new HttpError(422, `Attendance can only be marked between ${fmt12h(emp.attendanceTime.from)} and ${fmt12h(emp.attendanceTime.to)} (current time is ${fmt12h(now)}).`);
+      }
     }
   }
 

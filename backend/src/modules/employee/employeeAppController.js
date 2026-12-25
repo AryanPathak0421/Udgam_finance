@@ -142,6 +142,15 @@ const JWT_SECRET = process.env.JWT_SECRET;
 const cleanStr = (s) => String(s || '').trim();
 
 const nowIst = () => new Intl.DateTimeFormat('en-GB', { timeZone: 'Asia/Kolkata', hour: '2-digit', minute: '2-digit', hour12: false }).format(new Date()).replace(/^24:/, '00:');
+const fmt12h = (hhmm) => {
+  const [hStr, mStr = '00'] = String(hhmm || '').split(':');
+  const h = Number(hStr);
+  if (!Number.isFinite(h)) return String(hhmm || '');
+  const suffix = h >= 12 ? 'PM' : 'AM';
+  const h12 = h % 12 === 0 ? 12 : h % 12;
+  return `${String(h12).padStart(2, '0')}:${mStr} ${suffix}`;
+};
+const DAY_NAMES_IST = ['sunday', 'monday', 'tuesday', 'wednesday', 'thursday', 'friday', 'saturday'];
 
 const metresBetween = (a, b, c, d) => {
   const R = 6371000;
@@ -5485,16 +5494,22 @@ export async function getAttendanceTiming(req, res) {
     isDeleted: false,
   });
   const now = nowIst();
-  const timeConfig = emp?.attendanceTime?.from && emp?.attendanceTime?.to ? emp.attendanceTime : null;
-  const isLocked = Boolean(timeConfig && (now < timeConfig.from || now > timeConfig.to));
+  const todayIndex = new Date(new Date().toLocaleString('en-US', { timeZone: 'Asia/Kolkata' })).getDay();
+  const todayKey = DAY_NAMES_IST[todayIndex];
+  const daySched = emp?.attendanceTime?.dayWiseEnabled ? emp.attendanceTime.dayWise?.[todayKey] : null;
+  const effectiveTime = daySched ? { from: daySched.from, to: daySched.to, enabled: daySched.enabled } : (emp?.attendanceTime?.from && emp?.attendanceTime?.to ? { from: emp.attendanceTime.from, to: emp.attendanceTime.to, enabled: true } : null);
+  const isDisabled = Boolean(effectiveTime && effectiveTime.enabled === false);
+  const isLocked = Boolean(isDisabled || (effectiveTime && (now < effectiveTime.from || now > effectiveTime.to)));
 
   res.json({
-    timing: timeConfig,
-    currentTime: now,
+    timing: effectiveTime,
+    currentTime: fmt12h(now),
     isLocked,
-    message: isLocked
-      ? `Attendance is locked. Allowed hours are ${timeConfig.from} to ${timeConfig.to} (current Indian time: ${now}).`
-      : 'Attendance is currently open.',
+    message: isDisabled
+      ? `Attendance is disabled for ${todayKey.toUpperCase()} under your shift schedule.`
+      : isLocked
+        ? `Attendance is locked. Allowed hours are ${fmt12h(effectiveTime.from)} to ${fmt12h(effectiveTime.to)} (current Indian time: ${fmt12h(now)}).`
+        : 'Attendance is currently open.',
   });
 }
 
@@ -5529,11 +5544,23 @@ export async function markFirstMeetingAttendance(req, res) {
     throw new HttpError(400, 'Attendance for today is already marked. Only 1 attendance punch per day is permitted.');
   }
 
-  // 2. Validate time window if set for this employee
-  if (emp.attendanceTime?.from && emp.attendanceTime?.to) {
+  // 2. Validate time window (including dayWise schedule) if set for this employee
+  if (emp.attendanceTime) {
     const now = nowIst();
-    if (now < emp.attendanceTime.from || now > emp.attendanceTime.to) {
-      throw new HttpError(422, `Attendance can only be marked between ${emp.attendanceTime.from} and ${emp.attendanceTime.to} (current Indian time is ${now}). Outside this window attendance is locked.`);
+    const todayIndex = new Date(new Date().toLocaleString('en-US', { timeZone: 'Asia/Kolkata' })).getDay();
+    const todayKey = DAY_NAMES_IST[todayIndex];
+    if (emp.attendanceTime.dayWiseEnabled && emp.attendanceTime.dayWise?.[todayKey]) {
+      const sched = emp.attendanceTime.dayWise[todayKey];
+      if (sched.enabled === false) {
+        throw new HttpError(422, `Attendance is disabled for ${todayKey.toUpperCase()} under your shift schedule.`);
+      }
+      if (sched.from && sched.to && (now < sched.from || now > sched.to)) {
+        throw new HttpError(422, `Attendance can only be marked between ${fmt12h(sched.from)} and ${fmt12h(sched.to)} (current Indian time is ${fmt12h(now)}). Outside this window attendance is locked.`);
+      }
+    } else if (emp.attendanceTime.from && emp.attendanceTime.to) {
+      if (now < emp.attendanceTime.from || now > emp.attendanceTime.to) {
+        throw new HttpError(422, `Attendance can only be marked between ${fmt12h(emp.attendanceTime.from)} and ${fmt12h(emp.attendanceTime.to)} (current Indian time is ${fmt12h(now)}). Outside this window attendance is locked.`);
+      }
     }
   }
 
