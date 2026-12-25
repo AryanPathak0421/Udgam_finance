@@ -112,6 +112,8 @@ COLS['employee-performance'] = [
   ['New Group', (r) => r.newGroups, true],
   ['Collection', (r) => <strong>{inr(r.collection)}</strong>, true],
   ['NPA Receive', (r) => inr(r.npaReceive), true],
+  ['NPA Loan Close', (r) => r.npaLoanClose || 0, true],
+  ['Loan Settlement', (r) => r.loanSettlement || 0, true],
   ['Product Sell', (r) => r.productSell, true],
   ['Product Sell Amount', (r) => inr(r.productSellAmount), true],
 ];
@@ -412,9 +414,9 @@ const SUMMARY_LABEL = {
   rejected: 'Rejected', members: 'Members',
   online: 'Online Receive', offline: 'Offline Receive', npa: 'NPA Receive',
   disburseCount: 'No. of Disburse', disburse: 'All Disburse', newMembers: 'New Members', newGroups: 'New Groups',
-  collection: 'Collection', npaReceive: 'NPA Receive', productSell: 'Product Sell', productSellAmount: 'Product Sell Amount',
+  collection: 'Collection', npaReceive: 'NPA Receive', npaLoanClose: 'NPA Loan Close', loanSettlement: 'Loan Settlement', productSell: 'Product Sell', productSellAmount: 'Product Sell Amount',
 };
-const COUNT_KEYS = ['staff', 'groups', 'borrowers', 'receipts', 'loans', 'requisitions', 'decided', 'approved', 'rejected', 'members', 'newMembers', 'newGroups', 'productSell', 'disburseCount'];
+const COUNT_KEYS = ['staff', 'groups', 'borrowers', 'receipts', 'loans', 'requisitions', 'decided', 'approved', 'rejected', 'members', 'newMembers', 'newGroups', 'productSell', 'disburseCount', 'npaLoanClose', 'loanSettlement'];
 
 export function ReportPage({ name }) {
   const cfg = REPORTS[name];

@@ -804,7 +804,7 @@ Object.assign(REPORTS, {
     const toEnd = new Date(to.getTime() + DAY - 1);
     const range = { $gte: from, $lte: toEnd };
 
-    const [emps, blockedList, branches, disbAgg, memAgg, grpAgg, emiAgg, prodAgg] = await Promise.all([
+    const [emps, blockedList, branches, disbAgg, memAgg, grpAgg, emiAgg, prodAgg, settlements] = await Promise.all([
       Employee.find({ isDeleted: false, status: 'active', isBlocked: { $ne: true }, ...bScope }).select('employeeCode name branch').populate('branch', 'code name').lean(),
       blockedCodes(),
       Branch.find({}).select('code name').lean(),
@@ -846,6 +846,11 @@ Object.assign(REPORTS, {
           },
         },
       ]),
+      LoanSettlement.find({ status: 'active', ...bScope, settledOn: range })
+        .select('kind loanPayment verifier createdBy')
+        .populate('loanPayment', 'employeeCode isNpa')
+        .populate('createdBy', 'employeeCode')
+        .lean(),
     ]);
 
     const blockedSet = new Set((blockedList || []).map((c) => String(c || '').trim().toUpperCase()).filter(Boolean));
@@ -866,6 +871,8 @@ Object.assign(REPORTS, {
           newGroups: 0,
           collection: 0,
           npaReceive: 0,
+          npaLoanClose: 0,
+          loanSettlement: 0,
           productSell: 0,
           productSellAmount: 0,
         });
@@ -882,6 +889,13 @@ Object.assign(REPORTS, {
     grpAgg.forEach((x) => { const r = ensure(x._id); if (r) r.newGroups = x.n || 0; });
     emiAgg.forEach((x) => { const r = ensure(x._id); if (r) { r.collection = rupees(x.col); r.npaReceive = rupees(x.npa); } });
     prodAgg.forEach((x) => { const r = ensure(x._id); if (r) { r.productSell = x.qty || 0; r.productSellAmount = rupees(x.amt); } });
+    settlements.forEach((s) => {
+      const staffCode = s.loanPayment?.employeeCode || s.verifier?.code || s.createdBy?.employeeCode;
+      const r = ensure(staffCode);
+      if (!r) return;
+      if (s.kind === 'loan') r.loanSettlement += 1;
+      if (s.loanPayment?.isNpa || s.kind === 'writeoff' || s.kind === 'auto') r.npaLoanClose += 1;
+    });
 
     const names = await staffNames([...map.keys()]);
     const rows = [...map.values()]
@@ -900,6 +914,8 @@ Object.assign(REPORTS, {
         newGroups: sumOf(rows, 'newGroups'),
         collection: sumOf(rows, 'collection'),
         npaReceive: sumOf(rows, 'npaReceive'),
+        npaLoanClose: sumOf(rows, 'npaLoanClose'),
+        loanSettlement: sumOf(rows, 'loanSettlement'),
         productSell: sumOf(rows, 'productSell'),
         productSellAmount: sumOf(rows, 'productSellAmount'),
       },
