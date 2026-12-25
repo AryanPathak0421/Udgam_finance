@@ -6287,28 +6287,20 @@ export async function listTransferRequests(req, res) {
 // 30. PRODUCT SALE (POINT 27)
 // -----------------------------------------------------------------------------
 export async function getBranchStockProducts(req, res) {
-  const { emp, branchId } = await getEmployeeContext(req);
+  const { branchId } = await getEmployeeContext(req);
+  if (!branchId) {
+    return res.json({ items: [] });
+  }
 
-  let products = await StockProduct.find({
+  const products = await StockProduct.find({
     isDeleted: false,
     isActive: true,
     stockQty: { $gt: 0 },
-    $or: [{ branch: branchId }, { branch: null }, { branch: { $exists: false } }],
+    branch: branchId,
   }).lean();
 
-  if (!products.length) {
-    // Provide standard product catalog so employee can always select (e.g. 32 inch TV, Solar, Appliances)
-    products = [
-      { _id: 'prod_tv32', code: 'TV32', name: '32-inch Smart HD LED TV', category: 'Electronics', brand: 'LG/Samsung', unitPricePaise: 1250000, stockQty: 25 },
-      { _id: 'prod_solar', code: 'SOLAR01', name: 'Solar Home Light System (1kW)', category: 'Solar', brand: 'Luminous', unitPricePaise: 850000, stockQty: 15 },
-      { _id: 'prod_sew', code: 'SEW01', name: 'Sewing Machine Heavy Duty', category: 'Appliances', brand: 'Usha/Singer', unitPricePaise: 680000, stockQty: 30 },
-      { _id: 'prod_fan', code: 'FAN01', name: 'Ceiling Fan High Speed 1200mm', category: 'Appliances', brand: 'Crompton', unitPricePaise: 220000, stockQty: 40 },
-      { _id: 'prod_mix', code: 'MIX01', name: 'Mixer Grinder 750W 3 Jars', category: 'Appliances', brand: 'Bajaj', unitPricePaise: 320000, stockQty: 20 },
-    ];
-  }
-
   res.json({
-    items: products.filter((p) => (p.stockQty || 0) > 0).map((p) => ({
+    items: products.map((p) => ({
       id: p._id,
       code: p.code,
       name: p.name,
