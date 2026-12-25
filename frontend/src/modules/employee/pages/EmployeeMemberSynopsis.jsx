@@ -944,6 +944,7 @@ export function EmpCompleteDetailsModal({ member, options, onClose, onSaved }) {
     passbookPhoto: '',
     district: '',
     aadhaar: '',
+    pan: member.pan || '',
     bankName: '',
     ifsc: '',
     accountNumber: '',
@@ -970,7 +971,7 @@ export function EmpCompleteDetailsModal({ member, options, onClose, onSaved }) {
 
   const cgpay = useCgpayKyc({
     aadhaar: form.aadhaar || member.aadhaar || '',
-    pan: member.pan || '',
+    pan: form.pan || member.pan || '',
     voterId: form.voterId || member.voterId || '',
     accountNumber: form.accountNumber || '',
     ifsc: form.ifsc || member.ifsc || '',
@@ -984,12 +985,21 @@ export function EmpCompleteDetailsModal({ member, options, onClose, onSaved }) {
     api.members.districts(form.state).then((r) => setDistricts(r.cities || [])).catch(() => setDistricts([]));
   }, [form.state]);
 
-  // the post offices of the pincode, offered for the area
+  // the post offices of the pincode, offered for the area, plus auto-fill state & district
   const [areas, setAreas] = useState([]);
   const areaPin = form.pincode || member.pincode || '';
   useEffect(() => {
-    if (!missing.has('area') || !/^\d{6}$/.test(areaPin)) return;
-    api.members.pincode(areaPin).then((r) => setAreas(r.areas || [])).catch(() => setAreas([]));
+    if (!/^\d{6}$/.test(areaPin)) return;
+    api.members.pincode(areaPin).then((r) => {
+      setAreas(r.areas || []);
+      if (r.state || r.district) {
+        setForm((f) => ({
+          ...f,
+          ...(r.state && !f.state ? { state: r.state } : {}),
+          ...(r.district && !f.district ? { district: r.district } : {}),
+        }));
+      }
+    }).catch(() => setAreas([]));
   }, [areaPin]); // eslint-disable-line react-hooks/exhaustive-deps
 
   const handleSendOtp = async () => {
@@ -1050,8 +1060,12 @@ export function EmpCompleteDetailsModal({ member, options, onClose, onSaved }) {
     setError('');
     const body = {};
     Object.entries(form).forEach(([k, v]) => {
-      if ((missing.has(k) || ['voterId', 'voterPhoto'].includes(k)) && String(v).trim() !== '') body[k] = v;
+      if ((missing.has(k) || ['voterId', 'voterPhoto', 'pan'].includes(k)) && String(v).trim() !== '') body[k] = v;
     });
+    if ((missing.has('pan') || !member.pan) && !/^[A-Z]{5}\d{4}[A-Z]$/.test(String(form.pan || '').trim().toUpperCase())) {
+      setError('Valid 10-character PAN number is mandatory');
+      return;
+    }
     if (missing.has('district') && form.state && body.district) body.state = form.state;
     if (missing.has('mobile') && body.mobile) {
       if (!challengeId) {
@@ -1221,6 +1235,21 @@ export function EmpCompleteDetailsModal({ member, options, onClose, onSaved }) {
             </div>
           )}
 
+          {(missing.has('pan') || !member.pan) && (
+            <div>
+              <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: 4 }}>
+                <label style={{ fontSize: '0.78rem', fontWeight: 700, color: 'var(--emp-text)', margin: 0 }}>PAN Number *</label>
+                {form.pan.length === 10 && (
+                  <button type="button" onClick={() => cgpay.verifyPanNumber(form.pan, true)} disabled={cgpay.panBusy} className="emp-btn-secondary" style={{ padding: '2px 8px', fontSize: '0.7rem' }}>
+                    {cgpay.panBusy ? '...' : cgpay.panVerified ? '✓ Verified' : 'Verify PAN'}
+                  </button>
+                )}
+              </div>
+              <input type="text" maxLength={10} className="emp-input" value={form.pan} onChange={(e) => setForm((f) => ({ ...f, pan: e.target.value.toUpperCase().replace(/[^A-Z0-9]/g, '') }))} placeholder="ABCDE1234F" />
+              <PanHolderBadge busy={cgpay.panBusy} holderName={cgpay.panHolderName} error={cgpay.panError} />
+            </div>
+          )}
+
           {(missing.has('district') || missing.has('state')) && (
             <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 10 }}>
               <div>
@@ -1272,7 +1301,14 @@ export function EmpCompleteDetailsModal({ member, options, onClose, onSaved }) {
               </div>
               {missing.has('accountNumber') && (
                 <div style={{ marginTop: 6 }}>
-                  <label style={{ fontSize: '0.72rem', color: 'var(--emp-text-muted)' }}>Account Number</label>
+                  <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: 4 }}>
+                    <label style={{ fontSize: '0.72rem', color: 'var(--emp-text-muted)', margin: 0 }}>Account Number</label>
+                    {form.accountNumber.length >= 9 && (form.ifsc || member.ifsc) && (
+                      <button type="button" onClick={() => cgpay.verifyBank(form.accountNumber, form.ifsc || member.ifsc, true)} disabled={cgpay.bankBusy} className="emp-btn-secondary" style={{ padding: '2px 8px', fontSize: '0.7rem' }}>
+                        {cgpay.bankBusy ? '...' : cgpay.bankVerified ? '✓ Verified' : 'Verify Bank A/C'}
+                      </button>
+                    )}
+                  </div>
                   <input type="text" className="emp-input" value={form.accountNumber} onChange={(e) => setForm((f) => ({ ...f, accountNumber: e.target.value.replace(/\D/g, '') }))} placeholder="Bank account number" />
                   <BankHolderCard busy={cgpay.bankBusy} holderName={cgpay.accountHolderName} details={cgpay.bankDetails} error={cgpay.bankError} />
                 </div>
@@ -1325,11 +1361,9 @@ export function EmpCompleteDetailsModal({ member, options, onClose, onSaved }) {
             </div>
           )}
 
-          {/* optional: the voter card (shown whether or not it is missing) */}
+          {/* optional: the voter card photo (duplicate voterId input removed) */}
           {(!member.voterPhoto || missing.has('voterId')) && (
             <div style={{ marginTop: 8 }}>
-              <label style={{ fontSize: '0.72rem', color: 'var(--emp-text-muted)' }}>Voter ID number</label>
-              <input className="emp-input" value={form.voterId} maxLength={20} onChange={(e) => setForm((f) => ({ ...f, voterId: e.target.value.toUpperCase().replace(/[^A-Z0-9]/g, '') }))} style={{ width: '100%' }} />
               <label style={{ fontSize: '0.72rem', color: 'var(--emp-text-muted)', display: 'block', marginTop: 6, marginBottom: 4 }}>Voter card photo</label>
               <div style={{ display: 'flex', gap: 6, flexWrap: 'wrap' }}>
                 <button

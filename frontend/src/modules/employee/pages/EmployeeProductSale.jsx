@@ -45,9 +45,10 @@ export default function EmployeeProductSale() {
     setLoading(true);
     try {
       const res = await api.employeeApp.stockProducts();
-      setProducts(res.items || []);
-      if (res.items && res.items.length > 0) {
-        setSelectedProduct(res.items[0].code);
+      const inStock = (res.items || []).filter((p) => (p.stockQty || 0) > 0);
+      setProducts(inStock);
+      if (inStock.length > 0) {
+        setSelectedProduct(inStock[0].code);
       }
     } catch (err) {
       console.error(err);

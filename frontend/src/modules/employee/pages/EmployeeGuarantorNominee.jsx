@@ -295,6 +295,7 @@ export default function EmployeeGuarantorNominee() {
     if (!member) return;
     if (!gName.trim()) return setError('Please enter Guarantor full name');
     if (!gRelation) return setError('Please select relation with member');
+    if (!/^\d{12}$/.test(gAadhaar.replace(/\D/g, ''))) return setError('Valid 12-digit Guarantor Aadhaar number is mandatory');
 
     // Point 14 Mandatory (M) validations for Requisition:
     if (!gPhoto) return setError('Guarantor Photo (M) is mandatory');

@@ -220,6 +220,7 @@ export default function EmployeeGuarantorChange() {
     if (!member) return;
     if (!name.trim()) return setError('Please enter new guarantor full name');
     if (!/^\d{10}$/.test(mobile.replace(/\D/g, ''))) return setError('Enter valid 10-digit mobile number for new guarantor');
+    if (!/^\d{12}$/.test(aadhaar.replace(/\D/g, ''))) return setError('Valid 12-digit Guarantor Aadhaar number is mandatory');
     if (!photo) return setError('Guarantor Photo (M) is mandatory');
     if (!signature) return setError('Guarantor Signature (M) is mandatory');
     if (!aadhaarPhoto || !aadhaarBackPhoto) return setError('Guarantor Aadhaar / PAN Front and Back photos (M) are mandatory');

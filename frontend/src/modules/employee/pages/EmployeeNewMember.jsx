@@ -801,7 +801,9 @@ export default function EmployeeNewMember() {
     } else if (aadhaarTaken) {
       found.aadhaar = aadhaarTaken;
     }
-    if (form.pan) {
+    if (!form.pan) {
+      found.pan = 'PAN number is mandatory';
+    } else {
       if (!panValid) found.pan = 'Enter a valid PAN (e.g. ABCDE1234F)';
       else if (form.pan[3] !== 'P') found.pan = 'Borrower PAN must be individual (4th letter P)';
       else if (panTaken) found.pan = panTaken;

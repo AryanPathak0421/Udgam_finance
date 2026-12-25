@@ -1277,7 +1277,10 @@ export async function registerMember(req, res) {
   }
 
   const panClean = cleanStr(b.pan).toUpperCase();
-  if (panClean && (await Member.exists({ pan: panClean, isDeleted: false }))) {
+  if (!panClean || !/^[A-Z]{5}\d{4}[A-Z]$/.test(panClean)) {
+    throw new HttpError(400, 'Valid 10-character PAN number is mandatory for new member registration.');
+  }
+  if (await Member.exists({ pan: panClean, isDeleted: false })) {
     throw new HttpError(409, 'A member with this PAN card number is already registered.');
   }
 
@@ -2371,6 +2374,10 @@ export async function saveGuarantorAndNominee(req, res) {
   if (!m) throw new HttpError(404, 'Member not found');
 
   if (guarantor) {
+    const gAadhaarClean = cleanStr(guarantor.aadhaar || m.guarantor?.aadhaar).replace(/\D/g, '');
+    if (!/^\d{12}$/.test(gAadhaarClean)) {
+      throw new HttpError(400, 'Valid 12-digit Guarantor Aadhaar number is mandatory.');
+    }
     if (m.guarantor?.name && m.guarantor.name !== guarantor.name) {
       if (!m.guarantorHistory) m.guarantorHistory = [];
       m.guarantorHistory.push({
@@ -4693,18 +4700,15 @@ export async function getNpaLoans(req, res) {
   const { emp, code: staffCode, branchId, branchIds } = await getEmployeeContext(req);
   const codeRegex = staffCode ? new RegExp(`^${staffCode}$`, 'i') : null;
 
-  // Item 8: Determine active branch(es) strictly
-  let bList = branchIds?.length ? branchIds : (branchId ? [branchId] : []);
+  // Point 2: Strictly scope Employee App NPA Report to the employee's active branch (never all branches)
+  let bList = branchId ? [String(branchId)] : (branchIds?.length ? [String(branchIds[0])] : []);
   if (req.query.branchId && mongoose.isValidObjectId(req.query.branchId)) {
-    bList = [req.query.branchId];
+    bList = [String(req.query.branchId)];
   }
-  bList = [...new Set(bList.map(String))];
+  bList = [...new Set(bList)];
 
   const isSupervisorUser = Boolean(
-    req.user?.isSupervisor ||
-    ['supervisor', 'branch_manager', 'area_manager', 'admin', 'super_admin'].includes(req.user?.role) ||
-    (Array.isArray(emp?.supervisedBranches) && emp.supervisedBranches.length > 0) ||
-    emp?.isSupervisor
+    ['supervisor', 'branch_manager', 'area_manager', 'admin', 'super_admin'].includes(req.user?.role)
   );
 
   const allStaffCodes = [
@@ -6288,6 +6292,7 @@ export async function getBranchStockProducts(req, res) {
   let products = await StockProduct.find({
     isDeleted: false,
     isActive: true,
+    stockQty: { $gt: 0 },
     $or: [{ branch: branchId }, { branch: null }, { branch: { $exists: false } }],
   }).lean();
 
@@ -6303,7 +6308,7 @@ export async function getBranchStockProducts(req, res) {
   }
 
   res.json({
-    items: products.map((p) => ({
+    items: products.filter((p) => (p.stockQty || 0) > 0).map((p) => ({
       id: p._id,
       code: p.code,
       name: p.name,
