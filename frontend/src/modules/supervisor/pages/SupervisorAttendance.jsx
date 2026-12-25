@@ -115,7 +115,7 @@ export default function SupervisorAttendance() {
     if (navigator.geolocation) {
       try {
         const pos = await new Promise((resolve, reject) => {
-          navigator.geolocation.getCurrentPosition(resolve, reject, { timeout: 8000 });
+          navigator.geolocation.getCurrentPosition(resolve, reject, { timeout: 2500 });
         });
         location = { lat: pos.coords.latitude, lng: pos.coords.longitude };
       } catch {

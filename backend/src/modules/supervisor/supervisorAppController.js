@@ -539,6 +539,7 @@ export async function getSupervisorDashboard(req, res) {
   const loans = await LoanPayment.find({
     branch: { $in: branchIds },
     status: 'paid',
+    isSettled: { $ne: true },
   })
     .select('loanId formId mode modeLabel collectionDay group lines schedule branch employeeCode totalAmountPaise emiEndDate isNpa isSettled status')
     .populate('branch', 'code name')
@@ -634,6 +635,7 @@ export async function getSupervisorDashboard(req, res) {
     const latest = exactInst || dueInst[dueInst.length - 1];
     const bId = String(l.branch?._id || l.branch);
     const sCode = l.employeeCode || 'OFFICER';
+    if (!allowedStaffCodes.has(sCode)) return;
 
     (l.lines || []).forEach((line) => {
       const snap = supervisorLineSnapshot(l, line, ledgerMaps, todayStart);
@@ -688,8 +690,20 @@ export async function getSupervisorDashboard(req, res) {
       if (snap.settled || snap.outstandingPaise <= 0 || snap.leftCount <= 0) continue;
       if (l.isNpa || daysPastEnd >= 1 || snap.overdueDays >= 90) {
         npaLoans.push(l);
-        npaTotalAmount += snap.outstandingPaise / 100;
+        npaTotalAmount += Math.round(snap.outstandingPaise / 100);
       }
+    }
+  }
+  const activeSettlements = await LoanSettlement.find({
+    branch: { $in: branchIds },
+    status: { $in: ['active', 'pending'] },
+  }).select('amountPaise waiverPaise outstandingPaise').lean();
+  for (const s of activeSettlements) {
+    const settledTotal = (s.amountPaise || 0) + (s.waiverPaise || 0);
+    const balAmt = Math.max(0, Math.round((s.outstandingPaise - settledTotal) / 100));
+    if (balAmt > 0) {
+      npaLoans.push(s);
+      npaTotalAmount += balAmt;
     }
   }
 
@@ -782,6 +796,7 @@ export async function getSupervisorTodayDue(req, res) {
   const loans = await LoanPayment.find({
     branch: { $in: filterBranchIds },
     status: 'paid',
+    isSettled: { $ne: true },
   })
     .select('loanId formId mode modeLabel collectionDay group lines schedule branch employeeCode emiEndDate isNpa isSettled status')
     .populate('branch', 'code name')
@@ -790,13 +805,20 @@ export async function getSupervisorTodayDue(req, res) {
   const ledgerMaps = await loadSupervisorLoanLedgerMaps(loans);
 
   const groupCodes = [...new Set(loans.map((l) => l.group?.code).filter(Boolean))];
-  const groupDocs = groupCodes.length
-    ? await Group.find({ code: { $in: groupCodes } }).select('code meetingType collectionDay dayOfWeek').lean()
-    : [];
+  const [groupDocs, branches, staffList] = await Promise.all([
+    groupCodes.length
+      ? Group.find({ code: { $in: groupCodes } }).select('code meetingType collectionDay dayOfWeek').lean()
+      : Promise.resolve([]),
+    Branch.find({ _id: { $in: branchIds } }).select('code name').lean(),
+    Employee.find({
+      supervisor: emp._id,
+      isDeleted: false,
+      status: 'active',
+      isBlocked: { $ne: true },
+    }).select('employeeCode name designation branch').lean(),
+  ]);
   const groupMap = new Map(groupDocs.map((g) => [g.code, g]));
-
-  const branches = await Branch.find({ _id: { $in: branchIds } }).select('code name');
-  const staffList = await Employee.find({ branch: { $in: branchIds }, isDeleted: false, status: 'active' }).select('employeeCode name designation branch');
+  const allowedStaffCodes = new Set(staffList.map((s) => s.employeeCode).filter(Boolean));
 
   const staffMap = {};
   const branchMap = {};
@@ -851,6 +873,7 @@ export async function getSupervisorTodayDue(req, res) {
     const latest = exactInst || dueInst[dueInst.length - 1];
     const bId = String(l.branch?._id || l.branch);
     const sCode = l.employeeCode || 'OFFICER';
+    if (!allowedStaffCodes.has(sCode)) return;
 
     (l.lines || []).forEach((line) => {
       const snap = supervisorLineSnapshot(l, line, ledgerMaps, targetDate);
@@ -906,17 +929,31 @@ export async function getSupervisorCollectionPaid(req, res) {
   const todayStart = new Date(new Date().setHours(0, 0, 0, 0));
   const todayEnd = new Date(new Date().setHours(23, 59, 59, 999));
 
-  const collections = await EmiPayment.find({
-    branch: { $in: branchIds },
-    status: 'paid',
-    paidOn: { $gte: todayStart, $lte: todayEnd },
-  })
-    .populate('branch', 'code name')
-    .sort({ paidOn: -1 })
-    .lean();
+  const [branches, staffList] = await Promise.all([
+    Branch.find({ _id: { $in: branchIds } }).select('code name').lean(),
+    Employee.find({
+      supervisor: emp._id,
+      isDeleted: false,
+      status: 'active',
+      isBlocked: { $ne: true },
+    }).select('employeeCode name designation').lean(),
+  ]);
+  const staffCodes = staffList.map((s) => s.employeeCode).filter(Boolean);
 
-  const branches = await Branch.find({ _id: { $in: branchIds } }).select('code name');
-  const staffList = await Employee.find({ branch: { $in: branchIds }, isDeleted: false, status: 'active' }).select('employeeCode name designation');
+  const collections = staffCodes.length
+    ? await EmiPayment.find({
+        branch: { $in: branchIds },
+        status: 'paid',
+        paidOn: { $gte: todayStart, $lte: todayEnd },
+        $or: [
+          { employeeCode: { $in: staffCodes } },
+          { collectedByCode: { $in: staffCodes } },
+        ],
+      })
+        .populate('branch', 'code name')
+        .sort({ paidOn: -1 })
+        .lean()
+    : [];
 
   const branchMap = {};
   const staffMap = {};
@@ -1031,7 +1068,9 @@ export async function getSupervisorNpaOverview(req, res) {
   const loans = await LoanPayment.find({
     branch: { $in: branchIds },
     status: 'paid',
+    isSettled: { $ne: true },
   })
+    .select('loanId formId mode modeLabel collectionDay group lines schedule branch employeeCode totalAmountPaise emiEndDate isNpa isSettled status')
     .populate('branch', 'code name')
     .lean();
 
@@ -1052,11 +1091,11 @@ export async function getSupervisorNpaOverview(req, res) {
     for (const line of (l.lines || [])) {
       const snap = supervisorLineSnapshot(l, line, ledgerMaps, today);
       if (snap.settled || snap.outstandingPaise <= 0 || snap.leftCount <= 0) continue;
-      if (!l.isNpa && daysPastEnd < 1 && snap.overdueDays < 90 && snap.dueCount < 8) continue;
+      if (!l.isNpa && daysPastEnd < 1 && snap.overdueDays < 90) continue;
 
       const bId = String(l.branch?._id || l.branch);
       const center = l.group?.code ? `Center ${l.group.code}` : (l.branch?.name ? `${l.branch.name} Center` : 'Main Center');
-      const amount = Math.round(snap.duePaise / 100) || Math.round(snap.outstandingPaise / 100);
+      const amount = Math.round(snap.outstandingPaise / 100);
       const staffCode = l.employeeCode || 'OFFICER';
 
       const item = {
@@ -1214,9 +1253,12 @@ export async function recoverNpaLoan(req, res) {
   const resolvedBranch = loan?.branch?._id || loan?.branch || settlementDoc?.branch || (req.user?.branches || [])[0];
   const receiptNo = await generateCode('emiReceipt').catch(() => `NPA${Date.now().toString().slice(-8)}`);
 
-  const modeClean = ['cash', 'bank', 'upi', 'cheque'].includes(String(payMode || paymentMode).toLowerCase())
-    ? String(payMode || paymentMode).toLowerCase()
-    : 'cash';
+  const rawMode = String(payMode || paymentMode || '').toLowerCase().trim();
+  const modeClean = rawMode.includes('bank')
+    ? 'bank'
+    : ['cash', 'bank', 'upi', 'cheque'].includes(rawMode)
+      ? rawMode
+      : 'cash';
 
   // Point 4: Record in AppEmiCollection with status: 'pending' so it strictly appears in System EMI Approval (/app/emi-approval)
   await AppEmiCollection.create({
@@ -1484,18 +1526,16 @@ export async function markSupervisorFirstMeetingAttendance(req, res) {
       const bp = String(br.pincode || '').replace(/\D/g, '').slice(0, 6);
       if (bp) allowedMap.set(bp, br);
     }
-    if (allowedMap.size > 0) {
-      if (cleanPin.length === 6 && allowedMap.has(cleanPin)) {
-        matchedBranch = allowedMap.get(cleanPin);
-        pincodeVerified = true;
-      } else if (cleanPin.length === 6) {
-        throw new HttpError(422, `Pincode ${cleanPin} does not match your assigned branch pincode (${[...allowedMap.keys()].join(', ')}).`);
-      }
+    if (allowedMap.size > 0 && cleanPin.length === 6 && allowedMap.has(cleanPin)) {
+      matchedBranch = allowedMap.get(cleanPin);
+      pincodeVerified = true;
     } else if (cleanPin.length === 6) {
       const branchMatch = await Branch.findOne({ pincode: cleanPin, isActive: true }).lean();
       if (branchMatch) {
         matchedBranch = branchMatch;
         pincodeVerified = true;
+      } else if (allowedMap.size > 0) {
+        throw new HttpError(422, `Pincode ${cleanPin} does not match any active branch or your assigned branch pincode (${[...allowedMap.keys()].join(', ')}).`);
       }
     }
   }
@@ -1695,7 +1735,7 @@ export async function getStaffLeaves(req, res) {
 export async function decideStaffLeave(req, res) {
   const code = req.user?.employeeCode;
   const { id } = req.params;
-  const { action, rejectReason, remark, fromDate, toDate, from, to, days, decisionDate, rejectDate } = req.body || {};
+  const { action, rejectReason, remark, fromDate, toDate, from, to, days, decisionDate, rejectDate, leaveType, type } = req.body || {};
 
   if (!['approved', 'rejected'].includes(action)) {
     throw new HttpError(400, "Action must be 'approved' or 'rejected'");
@@ -1703,6 +1743,11 @@ export async function decideStaffLeave(req, res) {
 
   const leave = await Leave.findById(id);
   if (!leave) throw new HttpError(404, 'Leave request not found');
+
+  const resolvedType = String(leaveType || type || '').toLowerCase().trim();
+  if (['casual', 'sick', 'earned', 'other'].includes(resolvedType)) {
+    leave.type = resolvedType;
+  }
 
   // Point 10: Allow supervisor to edit leave dates upon decision
   const resolvedFrom = fromDate || from;

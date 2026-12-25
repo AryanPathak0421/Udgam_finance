@@ -9,9 +9,10 @@ export default function SupervisorLeaveApproval() {
   const [success, setSuccess] = useState('');
   const [filter, setFilter] = useState('pending'); // 'pending' | 'approved' | 'rejected'
 
-  // Modal for Leave Decision (with editable dates)
+  // Modal for Leave Decision (with editable dates & leave type)
   const [selectedLeave, setSelectedLeave] = useState(null);
   const [decisionAction, setDecisionAction] = useState('approved'); // 'approved' | 'rejected'
+  const [editLeaveType, setEditLeaveType] = useState('casual');
   const [editFrom, setEditFrom] = useState('');
   const [editTo, setEditTo] = useState('');
   const [editDays, setEditDays] = useState(1);
@@ -39,6 +40,7 @@ export default function SupervisorLeaveApproval() {
   function openDecisionModal(leave, action = 'approved') {
     setSelectedLeave(leave);
     setDecisionAction(action);
+    setEditLeaveType(leave.type || 'casual');
     const fDate = leave.from ? new Date(leave.from).toISOString().slice(0, 10) : new Date().toISOString().slice(0, 10);
     const tDate = leave.to ? new Date(leave.to).toISOString().slice(0, 10) : fDate;
     setEditFrom(fDate);
@@ -79,6 +81,7 @@ export default function SupervisorLeaveApproval() {
     try {
       await api.supervisorApp.decideLeave(selectedLeave._id, {
         action: decisionAction,
+        leaveType: editLeaveType,
         fromDate: editFrom,
         toDate: editTo,
         days: editDays,
@@ -327,6 +330,21 @@ export default function SupervisorLeaveApproval() {
                 >
                   ✕ Reject
                 </button>
+              </div>
+
+              {/* Editable Leave Type */}
+              <div className="sup-input-group">
+                <label className="sup-label">Leave Type (Editable)</label>
+                <select
+                  className="sup-select"
+                  value={editLeaveType}
+                  onChange={(e) => setEditLeaveType(e.target.value)}
+                >
+                  <option value="casual">Casual Leave (CL)</option>
+                  <option value="earned">Earned Leave (EL)</option>
+                  <option value="sick">Sick Leave (SL)</option>
+                  <option value="other">Other</option>
+                </select>
               </div>
 
               {/* Editable From & To Dates */}

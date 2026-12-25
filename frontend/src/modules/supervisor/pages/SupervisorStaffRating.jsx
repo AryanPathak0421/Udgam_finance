@@ -4,6 +4,7 @@ import Icon from '../../../components/Icon.jsx';
 
 export default function SupervisorStaffRating() {
   const [staffList, setStaffList] = useState([]);
+  const [selectedBranch, setSelectedBranch] = useState('all');
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState('');
   const [success, setSuccess] = useState('');
@@ -91,7 +92,26 @@ export default function SupervisorStaffRating() {
           No staff members found under your supervised branches
         </div>
       ) : (
-        staffList.map((s) => (
+        <>
+          <div className="sup-card" style={{ padding: 12, marginBottom: 12 }}>
+            <label className="sup-label" style={{ fontSize: '0.75rem', marginBottom: 4 }}>Filter by Branch</label>
+            <select
+              className="sup-select"
+              value={selectedBranch}
+              onChange={(e) => setSelectedBranch(e.target.value)}
+              style={{ fontSize: '0.84rem', padding: '7px 10px' }}
+            >
+              <option value="all">All Branches ({staffList.length})</option>
+              {[...new Set(staffList.map((s) => s.branchName).filter(Boolean))].map((bName) => (
+                <option key={bName} value={bName}>
+                  {bName}
+                </option>
+              ))}
+            </select>
+          </div>
+          {staffList
+            .filter((s) => selectedBranch === 'all' || s.branchName === selectedBranch)
+            .map((s) => (
           <div key={s.id || s.code} className="sup-card" style={{ padding: 14 }}>
             <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'flex-start' }}>
               <div>
@@ -149,7 +169,8 @@ export default function SupervisorStaffRating() {
               </button>
             </div>
           </div>
-        ))
+            ))}
+        </>
       )}
 
       {/* Rate Staff Modal */}

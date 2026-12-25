@@ -1,6 +1,14 @@
 import React, { useEffect, useState } from 'react';
 import { api } from '../../../api/client.js';
 import Icon from '../../../components/Icon.jsx';
+import OnlineEmiQrModal from '../../employee/components/OnlineEmiQrModal.jsx';
+
+const LOAN_TYPES = [
+  { id: 'group', label: 'Group Loan', color: '#059669', lightBg: '#ecfdf5' },
+  { id: 'personal', label: 'Personal Loan', color: '#2563eb', lightBg: '#eff6ff' },
+  { id: 'business_msme', label: 'Business / MSME', color: '#7c3aed', lightBg: '#f5f3ff' },
+  { id: 'product', label: 'Product Loan', color: '#d97706', lightBg: '#fffbeb' },
+];
 
 const MODES = [
   { id: 'all', label: 'All Modes' },
@@ -10,54 +18,59 @@ const MODES = [
 ];
 
 export default function SupervisorEmiPayment() {
-  const [groups, setGroups] = useState([]);
-  const [selectedGroup, setSelectedGroup] = useState(null);
-  const [members, setMembers] = useState([]);
-  const [collections, setCollections] = useState({});
-  const [loading, setLoading] = useState(true);
-  const [busy, setBusy] = useState(false);
-  const [error, setError] = useState('');
-  const [success, setSuccess] = useState('');
-
-  // Filters
+  const [loanType, setLoanType] = useState('group');
   const [mode, setMode] = useState('all');
+  const [date, setDate] = useState(() => new Date().toISOString().split('T')[0]);
   const [searchQuery, setSearchQuery] = useState('');
-  const [date, setDate] = useState(() => new Date().toISOString().slice(0, 10));
 
-  useEffect(() => {
-    loadGroups();
-  }, [mode, date]);
+  // Group loan state
+  const [groups, setGroups] = useState([]);
+  const [loadingGroups, setLoadingGroups] = useState(false);
+  const [activeGroup, setActiveGroup] = useState(null);
+  const [groupMembers, setGroupMembers] = useState([]);
+  const [loadingMembers, setLoadingMembers] = useState(false);
 
-  async function loadGroups() {
-    setLoading(true);
-    setError('');
+  // Individual loans state
+  const [individualLoans, setIndividualLoans] = useState([]);
+  const [loadingIndividual, setLoadingIndividual] = useState(false);
+
+  // Tick selection & editable amounts
+  const [collectionMap, setCollectionMap] = useState({});
+  const [payMode, setPayMode] = useState('cash');
+  const [submitting, setSubmitting] = useState(false);
+  const [message, setMessage] = useState({ text: '', type: '' });
+
+  // Dynamic QR Code Modal
+  const [onlineQr, setOnlineQr] = useState(null);
+  const [qrLoading, setQrLoading] = useState(false);
+
+  const getLoanKey = (m) => `${m.loanPaymentId || m.loanId || ''}_${m.memberCode || m.code || m.memberId || m._id || ''}`;
+
+  const fetchGroups = async (keepActive = false) => {
+    setLoadingGroups(true);
+    if (!keepActive) setActiveGroup(null);
     try {
-      const res = await api.supervisorApp.emiGroups({
-        mode: mode !== 'all' ? mode : undefined,
-        date,
-        showAll: true,
-      });
+      const res = await api.employeeApp.emiGroups({ mode, date });
       setGroups(res.groups || []);
     } catch (err) {
-      setError(err.message || 'Failed to load borrower groups');
+      setMessage({ text: err.message || 'Failed to load borrower groups', type: 'error' });
+      setGroups([]);
     } finally {
-      setLoading(false);
+      setLoadingGroups(false);
     }
-  }
+  };
 
-  const getMemberKey = (m) => `${m.loanPaymentId || m.loanId || ''}_${m.memberCode || m.code || m.memberId || m._id}`;
-
-  async function selectGroup(grp) {
-    setSelectedGroup(grp);
-    setLoading(true);
-    setError('');
-    setSuccess('');
+  const openGroup = async (group) => {
+    setActiveGroup(group);
+    setLoadingMembers(true);
+    setMessage({ text: '', type: '' });
+    setSearchQuery('');
     try {
-      const gIdentifier = grp.code || grp.groupCode || grp._id;
-      const res = await api.supervisorApp.groupEmiMembers(gIdentifier, { date });
-      const rawList = res.members || [];
+      const gCode = group.groupCode || group.code || group._id;
+      const res = await api.employeeApp.groupEmiMembers(gCode, { date });
+      const rawMembers = res.members || [];
       const memberMap = new Map();
-      rawList.forEach((m) => {
+      rawMembers.forEach((m) => {
         const code = (m.memberCode || '').toUpperCase();
         if (code && !memberMap.has(code)) {
           memberMap.set(code, m);
@@ -65,316 +78,702 @@ export default function SupervisorEmiPayment() {
           memberMap.set(m.loanPaymentId || Math.random(), m);
         }
       });
-      const list = Array.from(memberMap.values());
-      setMembers(list);
-      const initial = {};
-      list.forEach((m) => {
-        const key = getMemberKey(m);
+      const members = Array.from(memberMap.values());
+      setGroupMembers(members);
+
+      const live = members.filter((m) => !m.isNpa);
+      const actualCol = live.reduce((s, m) => s + (m.emiAmount || 0), 0);
+      const colToday = members.reduce((s, m) => s + (m.todayPaidAmount || 0), 0);
+      const totalDue = live.reduce((s, m) => s + (m.totalDue || m.emiAmount || 0), 0);
+      const pendingDue = live.reduce((s, m) => s + (m.dueAmount || 0), 0);
+      const overDue = live.reduce((s, m) => s + (m.oldDue || 0), 0);
+      setActiveGroup((prev) => ({
+        ...prev,
+        ...group,
+        actualCollection: actualCol,
+        totalDueAmount: totalDue,
+        totalCollectedToday: colToday,
+        pendingDue,
+        oldDue: overDue,
+      }));
+
+      const initialMap = {};
+      members.forEach((m) => {
+        const k = getLoanKey(m);
         const isPaidToday = Boolean(m.isAdvancePaid || m.alreadyPaidToday || ((m.todayPaidAmount || 0) >= (m.emiAmount || 0)));
-        initial[key] = isPaidToday ? '' : (m.emiAmount || m.suggestedAmount || 0);
+        const isPending = Boolean(m.isPendingApproval);
+        const isNotDueYet = Boolean(m.isNotDueYet);
+        const canCollect = !isPaidToday && !isPending && !m.isAdvancePaid && !isNotDueYet;
+        const defaultEmi = m.emiAmount || m.suggestedAmount || 0;
+        initialMap[k] = {
+          selected: canCollect && !m.isNpa,
+          amount: canCollect && !m.isNpa ? defaultEmi : 0,
+          defaultAmount: defaultEmi,
+          loanPaymentId: m.loanPaymentId,
+          memberId: m.memberId,
+          memberCode: m.memberCode,
+          isAdvancePaid: Boolean(m.isAdvancePaid),
+          alreadyPaidToday: Boolean(m.alreadyPaidToday),
+          isPendingApproval: isPending,
+          isNotDueYet,
+          isNpa: Boolean(m.isNpa),
+        };
       });
-      setCollections(initial);
+      setCollectionMap(initialMap);
     } catch (err) {
-      setError(err.message || 'Failed to load group members');
+      setMessage({ text: err.message || 'Failed to load group members', type: 'error' });
     } finally {
-      setLoading(false);
+      setLoadingMembers(false);
     }
-  }
+  };
 
-  async function handleBulkSubmit(e) {
-    e.preventDefault();
-    setBusy(true);
-    setError('');
+  const fetchIndividualLoans = async () => {
+    setLoadingIndividual(true);
+    setMessage({ text: '', type: '' });
     try {
-      const items = members
-        .map((m) => {
-          const key = getMemberKey(m);
-          const amount = Number(collections[key]);
-          if (!amount || amount < 1) return null;
-          return {
-            loanPaymentId: m.loanPaymentId,
-            memberCode: m.memberCode || m.code,
-            memberId: m.memberId || m._id,
-            amount,
-            payMode: 'cash',
+      const res = await api.employeeApp.individualLoans({ loanType, mode, date });
+      const items = res.items || [];
+      setIndividualLoans(items);
+
+      const initialMap = {};
+      items.forEach((item) => {
+        const k = getLoanKey(item);
+        const isPaidToday = Boolean(item.isAdvancePaid || item.alreadyPaidToday || ((item.todayPaidAmount || 0) >= (item.emiAmount || 0)));
+        const isPending = Boolean(item.isPendingApproval);
+        const isNotDueYet = Boolean(item.isNotDueYet);
+        const canCollect = !isPaidToday && !isPending && !item.isAdvancePaid && !isNotDueYet && (item.dueAmount > 0 || !item.alreadyPaidToday);
+        const defaultEmi = item.emiAmount || item.suggestedAmount || 0;
+        initialMap[k] = {
+          selected: canCollect,
+          amount: canCollect ? defaultEmi : 0,
+          defaultAmount: defaultEmi,
+          loanPaymentId: item.loanPaymentId,
+          memberId: item.memberId,
+          memberCode: item.memberCode,
+          isAdvancePaid: Boolean(item.isAdvancePaid),
+          alreadyPaidToday: Boolean(item.alreadyPaidToday),
+          isPendingApproval: isPending,
+          isNotDueYet,
+        };
+      });
+      setCollectionMap(initialMap);
+    } catch (err) {
+      setMessage({ text: err.message || 'Failed to load individual loans', type: 'error' });
+      setIndividualLoans([]);
+    } finally {
+      setLoadingIndividual(false);
+    }
+  };
+
+  useEffect(() => {
+    if (loanType === 'group') {
+      fetchGroups();
+    } else {
+      fetchIndividualLoans();
+    }
+  }, [loanType, mode, date]);
+
+  const toggleSelect = (key) => {
+    setCollectionMap((prev) => {
+      const current = prev[key] || {};
+      if (current.isAdvancePaid || current.isPendingApproval || current.isNotDueYet) return prev;
+      const nextSelected = !current.selected;
+      return {
+        ...prev,
+        [key]: {
+          ...current,
+          selected: nextSelected,
+          amount: nextSelected
+            ? (Number(current.amount) > 0 ? current.amount : (current.defaultAmount || 0))
+            : 0,
+        },
+      };
+    });
+  };
+
+  const handleAmountChange = (key, val) => {
+    setCollectionMap((prev) => ({
+      ...prev,
+      [key]: {
+        ...prev[key],
+        amount: val,
+      },
+    }));
+  };
+
+  const handleSelectAll = (checked, list) => {
+    setCollectionMap((prev) => {
+      const next = { ...prev };
+      list.forEach((m) => {
+        const k = getLoanKey(m);
+        const isPaidToday = Boolean(m.isAdvancePaid || m.alreadyPaidToday || ((m.todayPaidAmount || 0) >= (m.emiAmount || 0)));
+        const isPending = Boolean(m.isPendingApproval);
+        if (!isPaidToday && !isPending && !m.isAdvancePaid && !m.isNotDueYet && !m.isNpa) {
+          const current = next[k] || {};
+          next[k] = {
+            ...current,
+            selected: checked,
+            amount: checked
+              ? (Number(current.amount) > 0 ? current.amount : (current.defaultAmount || m.emiAmount || 0))
+              : 0,
           };
-        })
-        .filter(Boolean);
+        }
+      });
+      return next;
+    });
+  };
 
-      if (items.length === 0) {
-        setError('Please enter collection amount for at least one borrower');
-        setBusy(false);
-        return;
-      }
+  const totalSelectedCollection = Object.entries(collectionMap)
+    .filter(([k, v]) => {
+      if (!v?.selected) return false;
+      const m = groupMembers.find((gm) => getLoanKey(gm) === k) || individualLoans.find((il) => getLoanKey(il) === k);
+      const isPaidToday = m ? Boolean(m.isAdvancePaid || m.alreadyPaidToday || ((m.todayPaidAmount || 0) >= (m.emiAmount || 0))) : false;
+      const isPending = m ? Boolean(m.isPendingApproval) : false;
+      return !isPaidToday && !isPending && !m?.isAdvancePaid && !m?.isNotDueYet;
+    })
+    .reduce((sum, [, v]) => sum + (Number(v.amount) || 0), 0);
 
-      await api.supervisorApp.collectBulkEmi({
-        items,
-        groupId: selectedGroup._id || selectedGroup.id || selectedGroup.code || selectedGroup.groupCode,
+  const selectedItems = () => Object.entries(collectionMap)
+    .filter(([k, v]) => {
+      if (!v?.selected || !(Number(v.amount) > 0)) return false;
+      const m = groupMembers.find((gm) => getLoanKey(gm) === k) || individualLoans.find((il) => getLoanKey(il) === k);
+      const isPaidToday = m ? Boolean(m.isAdvancePaid || m.alreadyPaidToday || ((m.todayPaidAmount || 0) >= (m.emiAmount || 0))) : false;
+      const isPending = m ? Boolean(m.isPendingApproval) : false;
+      return !isPaidToday && !isPending && !(m?.isAdvancePaid) && !(m?.isNotDueYet);
+    })
+    .map(([, v]) => ({
+      loanPaymentId: v.loanPaymentId,
+      memberCode: v.memberCode,
+      memberId: v.memberId,
+      amount: Number(v.amount),
+      payMode,
+    }));
+
+  const handleOpenQr = async () => {
+    const items = selectedItems();
+    if (!items.length) {
+      setMessage({ text: 'Tick the members who pay online first (already paid or approval pending members cannot be selected)', type: 'error' });
+      return;
+    }
+    setQrLoading(true);
+    setMessage({ text: '', type: '' });
+    try {
+      const res = await api.employeeApp.onlineEmiQr({
+        items: items.map(({ loanPaymentId, memberCode, memberId, amount }) => ({ loanPaymentId, memberCode, memberId, amount })),
         date,
       });
-
-      const totalAmt = items.reduce((s, x) => s + x.amount, 0);
-      setSuccess(`✓ Successfully recorded ₹${totalAmt.toLocaleString('en-IN')} across ${items.length} collection(s) (Receipts generated & pending Approval)`);
-      setTimeout(() => {
-        setSelectedGroup(null);
-        setMembers([]);
-        loadGroups();
-      }, 1500);
+      setOnlineQr(res);
     } catch (err) {
-      setError(err.message || 'Collection settlement failed');
+      setMessage({ text: err.message || 'Unable to make the QR code', type: 'error' });
     } finally {
-      setBusy(false);
+      setQrLoading(false);
     }
-  }
+  };
+
+  const refreshAfterOnline = () => {
+    if (loanType === 'group') {
+      fetchGroups(true);
+      if (activeGroup) openGroup(activeGroup);
+    } else {
+      fetchIndividualLoans();
+    }
+  };
+
+  const isSunday = new Date().getDay() === 0;
+
+  const handleSaveCollection = async () => {
+    if (submitting) return;
+    if (isSunday) {
+      setMessage({ text: 'EMI collections are blocked on Sundays (Weekly Off).', type: 'error' });
+      return;
+    }
+    const itemsToPay = selectedItems();
+    if (!itemsToPay.length) {
+      setMessage({ text: 'Please tick at least one member with amount to collect (already paid or approval pending members cannot be selected)', type: 'error' });
+      return;
+    }
+    if (payMode === 'upi') {
+      await handleOpenQr();
+      return;
+    }
+
+    setSubmitting(true);
+    setMessage({ text: '', type: '' });
+    try {
+      const res = await api.employeeApp.collectBulkEmi({
+        items: itemsToPay,
+        date,
+        payMode,
+      });
+
+      const failedResults = (res.results || []).filter((r) => r.status === 'error');
+      const failReasons = failedResults.map((r) => `${r.memberName || r.memberCode}: ${r.message}`).slice(0, 3).join('; ');
+
+      if ((res.collectedCount || 0) > 0) {
+        setCollectionMap({});
+        const failMsg = res.failedCount > 0 ? ` (${res.failedCount} skipped/failed: ${failReasons})` : '';
+        setMessage({
+          text: `✓ Successfully submitted EMI for ${res.collectedCount} member(s) (₹${(res.totalCollected || 0).toLocaleString('en-IN')}) to Loan EMI Approval!${failMsg}`,
+          type: 'success',
+        });
+        setTimeout(() => {
+          if (loanType === 'group') {
+            fetchGroups(true);
+            if (activeGroup) openGroup(activeGroup);
+          } else {
+            fetchIndividualLoans();
+          }
+        }, 1200);
+      } else {
+        setMessage({
+          text: failReasons || 'No EMI collection was saved. Please check member due dates or pending approvals.',
+          type: 'error',
+        });
+      }
+    } catch (err) {
+      setMessage({ text: err.message || 'Collection submission failed', type: 'error' });
+    } finally {
+      setSubmitting(false);
+    }
+  };
 
   const filteredGroups = groups.filter((g) => {
+    if (!searchQuery.trim()) return true;
     const q = searchQuery.toLowerCase().trim();
-    if (!q) return true;
-    const name = (g.name || g.groupName || '').toLowerCase();
-    const code = (g.code || g.groupCode || '').toLowerCase();
-    const center = (g.center || '').toLowerCase();
-    return name.includes(q) || code.includes(q) || center.includes(q);
+    return (g.groupName || g.name || '').toLowerCase().includes(q) || (g.groupCode || g.code || '').toLowerCase().includes(q);
   });
 
+  const filteredGroupMembers = groupMembers.filter((m) => {
+    if (!searchQuery.trim()) return true;
+    const q = searchQuery.toLowerCase().trim();
+    return (m.memberName || m.name || '').toLowerCase().includes(q) || (m.memberCode || '').toLowerCase().includes(q) || (m.loanId || '').toLowerCase().includes(q);
+  });
+
+  const filteredIndividualLoans = individualLoans.filter((item) => {
+    if (!searchQuery.trim()) return true;
+    const q = searchQuery.toLowerCase().trim();
+    return (item.memberName || '').toLowerCase().includes(q) || (item.memberCode || '').toLowerCase().includes(q) || (item.loanId || '').toLowerCase().includes(q);
+  });
+
+  const activeLoanTypeMeta = LOAN_TYPES.find((lt) => lt.id === loanType) || LOAN_TYPES[0];
+
   return (
-    <div className="sup-page-container">
+    <div className="sup-page-container" style={{ paddingBottom: 90 }}>
       <div style={{ marginBottom: 14 }}>
-        <h2 style={{ margin: 0, fontSize: '1.25rem', fontWeight: 800 }}>Group EMI Collection</h2>
+        <h2 style={{ margin: 0, fontSize: '1.25rem', fontWeight: 800 }}>EMI Collection</h2>
         <div style={{ fontSize: '0.8rem', color: 'var(--sup-text-muted)' }}>
-          Supervised Center & JLG/SHG Bulk EMI Settlement
+          Group &amp; Individual EMI Collection • Synced with Loan EMI Approval
         </div>
       </div>
 
-      {error && (
+      {/* Loan Type Tabs (Same as Employee App) */}
+      <div style={{ display: 'grid', gridTemplateColumns: 'repeat(4, 1fr)', gap: 6, marginBottom: 12 }}>
+        {LOAN_TYPES.map((lt) => {
+          const active = loanType === lt.id;
+          return (
+            <button
+              key={lt.id}
+              type="button"
+              onClick={() => {
+                setLoanType(lt.id);
+                setActiveGroup(null);
+                setSearchQuery('');
+                setMessage({ text: '', type: '' });
+              }}
+              style={{
+                padding: '8px 4px',
+                borderRadius: 10,
+                border: `1.5px solid ${active ? lt.color : 'var(--sup-border)'}`,
+                background: active ? lt.lightBg : 'var(--sup-card-bg)',
+                color: active ? lt.color : 'var(--sup-text-muted)',
+                fontWeight: 700,
+                fontSize: '0.72rem',
+                cursor: 'pointer',
+              }}
+            >
+              {lt.label}
+            </button>
+          );
+        })}
+      </div>
+
+      {/* Mode Filter & Date */}
+      <div style={{ display: 'flex', gap: 6, flexWrap: 'wrap', marginBottom: 10 }}>
+        {MODES.map((m) => (
+          <button
+            key={m.id}
+            type="button"
+            className={`sup-btn sm ${mode === m.id ? 'primary' : 'secondary'}`}
+            style={{ width: 'auto', padding: '5px 10px', fontSize: '0.75rem' }}
+            onClick={() => {
+              setMode(m.id);
+              setActiveGroup(null);
+            }}
+          >
+            {m.label}
+          </button>
+        ))}
+      </div>
+
+      <div style={{ display: 'flex', gap: 10, marginBottom: 12 }}>
+        <input
+          type="text"
+          className="sup-input"
+          style={{ flex: 1, fontSize: '0.84rem' }}
+          placeholder={activeGroup ? 'Search member name, code or loan…' : 'Search group or member…'}
+          value={searchQuery}
+          onChange={(e) => setSearchQuery(e.target.value)}
+        />
+        <input
+          type="date"
+          className="sup-input"
+          style={{ width: 135, fontSize: '0.84rem' }}
+          value={date}
+          onChange={(e) => setDate(e.target.value)}
+        />
+      </div>
+
+      {message.text && (
         <div
           style={{
             display: 'flex',
             alignItems: 'center',
             gap: 8,
             padding: '10px 12px',
-            background: 'var(--sup-danger-light)',
-            color: 'var(--sup-danger)',
+            background: message.type === 'success' ? 'var(--sup-success-light)' : 'var(--sup-danger-light)',
+            color: message.type === 'success' ? 'var(--sup-success)' : 'var(--sup-danger)',
             borderRadius: 10,
-            fontSize: '0.85rem',
-            marginBottom: 14,
+            fontSize: '0.84rem',
+            marginBottom: 12,
           }}
         >
-          <Icon name="alertcircle" size={16} />
-          <span>{error}</span>
+          <Icon name={message.type === 'success' ? 'checkcircle' : 'alertcircle'} size={16} />
+          <span>{message.text}</span>
         </div>
       )}
 
-      {success && (
-        <div
-          style={{
-            display: 'flex',
-            alignItems: 'center',
-            gap: 8,
-            padding: '10px 12px',
-            background: 'var(--sup-success-light)',
-            color: 'var(--sup-success)',
-            borderRadius: 10,
-            fontSize: '0.85rem',
-            marginBottom: 14,
-          }}
-        >
-          <Icon name="checkcircle" size={16} />
-          <span>{success}</span>
-        </div>
-      )}
-
-      {!selectedGroup ? (
+      {/* GROUP LIST */}
+      {loanType === 'group' && !activeGroup && (
         <div>
-          {/* Controls: Mode & Date */}
-          <div style={{ display: 'flex', gap: 6, overflowX: 'auto', paddingBottom: 6, marginBottom: 10 }}>
-            {MODES.map((m) => (
-              <button
-                key={m.id}
-                type="button"
-                className={`sup-btn sm ${mode === m.id ? 'primary' : 'secondary'}`}
-                style={{ width: 'auto', whiteSpace: 'nowrap', padding: '6px 12px', fontSize: '0.78rem' }}
-                onClick={() => setMode(m.id)}
-              >
-                {m.label}
-              </button>
-            ))}
+          <div style={{ fontSize: '0.8rem', fontWeight: 700, color: 'var(--sup-text-muted)', marginBottom: 8 }}>
+            COLLECTION GROUPS ({filteredGroups.length})
           </div>
-
-          <div style={{ display: 'flex', gap: 10, marginBottom: 14 }}>
-            <div style={{ flex: 1 }}>
-              <input
-                type="text"
-                className="sup-input"
-                placeholder="Search group name, code or center…"
-                value={searchQuery}
-                onChange={(e) => setSearchQuery(e.target.value)}
-                style={{ fontSize: '0.85rem' }}
-              />
-            </div>
-            <div style={{ width: 130 }}>
-              <input
-                type="date"
-                className="sup-input"
-                value={date}
-                onChange={(e) => setDate(e.target.value)}
-                style={{ fontSize: '0.85rem' }}
-              />
-            </div>
-          </div>
-
-          <div style={{ fontSize: '0.82rem', fontWeight: 700, marginBottom: 8, color: 'var(--sup-text-muted)' }}>
-            ASSIGNED COLLECTION GROUPS ({filteredGroups.length})
-          </div>
-
-          {loading ? (
-            <div style={{ textAlign: 'center', padding: '30px 0', color: 'var(--sup-text-muted)' }}>
-              Loading collection groups…
-            </div>
+          {loadingGroups ? (
+            <div style={{ textAlign: 'center', padding: '24px 0', color: 'var(--sup-text-muted)' }}>Loading groups…</div>
           ) : filteredGroups.length === 0 ? (
             <div className="sup-card" style={{ textAlign: 'center', padding: '24px 0', color: 'var(--sup-text-muted)' }}>
-              No collection groups found for selected filter / date
+              No collection groups found for selected mode / date
             </div>
           ) : (
-            filteredGroups.map((grp) => {
-              const gName = grp.name || grp.groupName || grp.code || 'Group';
-              const gCode = grp.code || grp.groupCode || '';
-              const gId = grp._id || grp.id || gCode;
-              return (
-                <div
-                  key={gId}
-                  className="sup-card"
-                  style={{ padding: 14, cursor: 'pointer', transition: 'border-color 0.15s ease', marginBottom: 10 }}
-                  onClick={() => selectGroup(grp)}
-                >
-                  <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'flex-start' }}>
-                    <div>
-                      <strong style={{ fontSize: '0.98rem' }}>{gName}</strong>
-                      <div style={{ fontSize: '0.75rem', color: 'var(--sup-text-muted)', marginTop: 2 }}>
-                        Code: {gCode} • Center: {grp.center || 'Main Center'}
-                      </div>
-                      <div style={{ display: 'flex', gap: 6, marginTop: 6 }}>
-                        <span style={{ fontSize: '0.7rem', padding: '2px 6px', background: 'var(--sup-border)', borderRadius: 4, textTransform: 'capitalize' }}>
-                          {grp.mode || 'Weekly'}
-                        </span>
-                        <span style={{ fontSize: '0.7rem', padding: '2px 6px', background: '#dbeafe', color: '#1e40af', borderRadius: 4 }}>
-                          {grp.membersCount || 0} Members
-                        </span>
-                      </div>
+            filteredGroups.map((g) => (
+              <div
+                key={g.groupCode || g.code || g._id}
+                className="sup-card"
+                style={{ padding: 14, marginBottom: 10, cursor: 'pointer', borderLeft: `4px solid ${activeLoanTypeMeta.color}` }}
+                onClick={() => openGroup(g)}
+              >
+                <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'flex-start' }}>
+                  <div>
+                    <strong style={{ fontSize: '0.96rem' }}>{g.groupName || g.name || g.groupCode}</strong>
+                    <div style={{ fontSize: '0.74rem', color: 'var(--sup-text-muted)', marginTop: 2 }}>
+                      Code: {g.groupCode || g.code} • {g.membersCount || 0} Members
                     </div>
-                    <div style={{ textAlign: 'right' }}>
-                      <div style={{ fontSize: '0.92rem', fontWeight: 800, color: 'var(--sup-primary)' }}>
-                        ₹{Math.round(grp.actualCollection || grp.totalDueAmount || 0).toLocaleString('en-IN')}
-                      </div>
-                      <div style={{ fontSize: '0.7rem', color: 'var(--sup-text-muted)' }}>Collection Due</div>
-                      <button
-                        type="button"
-                        className="sup-btn sm primary"
-                        style={{ width: 'auto', marginTop: 8, padding: '4px 10px', fontSize: '0.75rem' }}
-                      >
-                        Collect EMI →
-                      </button>
+                    <div style={{ display: 'flex', gap: 6, marginTop: 6 }}>
+                      <span style={{ fontSize: '0.7rem', padding: '2px 6px', background: 'var(--sup-border)', borderRadius: 4, textTransform: 'capitalize' }}>
+                        {g.mode || 'Weekly'}
+                      </span>
+                      {g.totalCollectedToday > 0 && (
+                        <span style={{ fontSize: '0.7rem', padding: '2px 6px', background: '#dcfce7', color: '#166534', borderRadius: 4, fontWeight: 700 }}>
+                          Paid: ₹{Math.round(g.totalCollectedToday).toLocaleString('en-IN')}
+                        </span>
+                      )}
                     </div>
                   </div>
+                  <div style={{ textAlign: 'right' }}>
+                    <div style={{ fontSize: '0.95rem', fontWeight: 800, color: activeLoanTypeMeta.color }}>
+                      ₹{Math.round(g.actualCollection || g.totalDueAmount || 0).toLocaleString('en-IN')}
+                    </div>
+                    <div style={{ fontSize: '0.7rem', color: 'var(--sup-text-muted)' }}>Collection Due</div>
+                    <button type="button" className="sup-btn sm primary" style={{ width: 'auto', marginTop: 6, padding: '4px 10px', fontSize: '0.74rem' }}>
+                      Collect EMI →
+                    </button>
+                  </div>
                 </div>
-              );
-            })
+              </div>
+            ))
           )}
         </div>
-      ) : (
-        <div className="sup-card" style={{ borderTop: '4px solid var(--sup-primary)' }}>
-          <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: 14 }}>
-            <div>
-              <strong style={{ fontSize: '1.05rem' }}>
-                {selectedGroup.name || selectedGroup.groupName || selectedGroup.code}
-              </strong>
-              <div style={{ fontSize: '0.78rem', color: 'var(--sup-text-muted)' }}>
-                Code: {selectedGroup.code || selectedGroup.groupCode} • Center: {selectedGroup.center || 'Main Center'}
-              </div>
-            </div>
-            <button
-              type="button"
-              className="sup-btn sm secondary"
-              style={{ width: 'auto' }}
-              onClick={() => setSelectedGroup(null)}
-            >
-              ← Change Group
-            </button>
-          </div>
+      )}
 
-          <form onSubmit={handleBulkSubmit}>
-            <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: 8 }}>
-              <div style={{ fontSize: '0.8rem', fontWeight: 700, color: 'var(--sup-text-muted)' }}>
-                MEMBER-WISE EMI COLLECTION ({members.length})
+      {/* GROUP MEMBER TICK LIST */}
+      {loanType === 'group' && activeGroup && (
+        <div>
+          <div className="sup-card" style={{ padding: 12, marginBottom: 10, borderTop: `4px solid ${activeLoanTypeMeta.color}` }}>
+            <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
+              <div>
+                <strong style={{ fontSize: '1rem' }}>{activeGroup.groupName || activeGroup.name || activeGroup.groupCode}</strong>
+                <div style={{ fontSize: '0.75rem', color: 'var(--sup-text-muted)' }}>
+                  Code: {activeGroup.groupCode || activeGroup.code} • Due: ₹{Math.round(activeGroup.actualCollection || 0).toLocaleString('en-IN')}
+                </div>
               </div>
-              <button
-                type="button"
-                className="sup-btn sm secondary"
-                style={{ fontSize: '0.72rem', padding: '2px 8px' }}
-                onClick={() => {
-                  const reset = {};
-                  members.forEach((m) => {
-                    const key = getMemberKey(m);
-                    const isPaidToday = Boolean(m.isAdvancePaid || m.alreadyPaidToday || ((m.todayPaidAmount || 0) >= (m.emiAmount || 0)));
-                    reset[key] = isPaidToday ? '' : (m.emiAmount || m.suggestedAmount || 0);
-                  });
-                  setCollections(reset);
-                }}
-              >
-                Reset to Scheduled EMI
+              <button type="button" className="sup-btn sm secondary" style={{ width: 'auto' }} onClick={() => setActiveGroup(null)}>
+                ← Back
               </button>
             </div>
+          </div>
 
-            {members.map((m) => {
-              const key = getMemberKey(m);
-              return (
-                <div
-                  key={key}
-                  style={{
-                    padding: '10px 0',
-                    borderBottom: '1px solid var(--sup-border)',
-                    display: 'flex',
-                    alignItems: 'center',
-                    justifyContent: 'space-between',
-                    gap: 10,
-                  }}
-                >
-                  <div style={{ flex: 1 }}>
-                    <div style={{ fontSize: '0.9rem', fontWeight: 600 }}>{m.name || m.memberName}</div>
-                    <div style={{ fontSize: '0.72rem', color: 'var(--sup-text-muted)' }}>
-                      Code: {m.memberCode || m.code || '—'} • Loan #{m.loanId || m.loanNo} • EMI: ₹{m.emiAmount || 0}
-                    </div>
-                    {m.oldDue > 0 && (
-                      <div style={{ fontSize: '0.7rem', color: 'var(--sup-danger)', fontWeight: 600 }}>
-                        Overdue: ₹{m.oldDue}
-                      </div>
-                    )}
-                  </div>
-                  <div style={{ width: 120 }}>
+          {loadingMembers ? (
+            <div style={{ textAlign: 'center', padding: '24px 0', color: 'var(--sup-text-muted)' }}>Loading group members…</div>
+          ) : (
+            <>
+              <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', padding: '8px 10px', background: 'var(--sup-card-bg)', borderRadius: 10, border: '1px solid var(--sup-border)', marginBottom: 10 }}>
+                <label style={{ display: 'flex', alignItems: 'center', gap: 8, fontSize: '0.84rem', fontWeight: 700, cursor: 'pointer' }}>
+                  <input
+                    type="checkbox"
+                    checked={(() => {
+                      const unpaid = filteredGroupMembers.filter((m) => !m.isAdvancePaid && !m.alreadyPaidToday && !m.isPendingApproval && !m.isNotDueYet && !m.isNpa && ((m.todayPaidAmount || 0) < (m.emiAmount || 0)));
+                      return unpaid.length > 0 && unpaid.every((m) => collectionMap[getLoanKey(m)]?.selected);
+                    })()}
+                    onChange={(e) => handleSelectAll(e.target.checked, filteredGroupMembers)}
+                    style={{ width: 18, height: 18 }}
+                  />
+                  <span>Select All Unpaid ({filteredGroupMembers.length})</span>
+                </label>
+                <strong style={{ color: 'var(--sup-primary)', fontSize: '0.9rem' }}>
+                  ₹{Number(totalSelectedCollection).toLocaleString('en-IN')}
+                </strong>
+              </div>
+
+              {filteredGroupMembers.map((m) => {
+                const k = getLoanKey(m);
+                const itemState = collectionMap[k] || { selected: false, amount: m.emiAmount };
+                const isPaidToday = Boolean(m.isAdvancePaid || m.alreadyPaidToday || ((m.todayPaidAmount || 0) >= (m.emiAmount || 0)));
+                const isPending = Boolean(m.isPendingApproval);
+                const isAdvance = Boolean(m.isAdvancePaid);
+                const isNotDueYet = Boolean(m.isNotDueYet);
+                const isDisabled = isPaidToday || isPending || isAdvance || isNotDueYet;
+
+                return (
+                  <div
+                    key={k}
+                    className="sup-card"
+                    style={{
+                      padding: 12,
+                      marginBottom: 8,
+                      display: 'flex',
+                      alignItems: 'center',
+                      gap: 10,
+                      background: isAdvance ? '#fefce8' : isPending ? '#fff7ed' : isPaidToday ? '#f0fdf4' : itemState.selected ? 'rgba(37, 99, 235, 0.04)' : 'var(--sup-card-bg)',
+                      border: isAdvance ? '1px dashed #ca8a04' : isPending ? '1px solid #ea580c' : isPaidToday ? '1px solid #86efac' : itemState.selected ? '1px solid var(--sup-primary)' : '1px solid var(--sup-border)',
+                    }}
+                  >
                     <input
-                      type="number"
-                      className="sup-input"
-                      style={{ padding: '6px 8px', fontSize: '0.88rem', textAlign: 'right', fontWeight: 700 }}
-                      value={collections[key] ?? ''}
-                      onChange={(e) => setCollections({ ...collections, [key]: e.target.value })}
-                      placeholder="₹0"
+                      type="checkbox"
+                      checked={Boolean(itemState.selected && !isDisabled)}
+                      disabled={isDisabled}
+                      onChange={() => toggleSelect(k)}
+                      style={{ width: 18, height: 18, cursor: isDisabled ? 'not-allowed' : 'pointer' }}
                     />
+                    <div style={{ flex: 1 }}>
+                      <div style={{ fontSize: '0.9rem', fontWeight: 700 }}>
+                        {m.memberName || m.name}
+                        {m.isNpa && (
+                          <span style={{ marginLeft: 6, fontSize: '0.66rem', padding: '1px 6px', background: '#fee2e2', color: '#991b1b', borderRadius: 4 }}>
+                            NPA — tick manually
+                          </span>
+                        )}
+                      </div>
+                      <div style={{ fontSize: '0.72rem', color: 'var(--sup-text-muted)' }}>
+                        {m.memberCode} • Loan #{m.loanId} • EMI: ₹{m.emiAmount || 0}
+                      </div>
+                      {isPending && <div style={{ fontSize: '0.7rem', color: '#c2410c', fontWeight: 700 }}>⏳ Pending EMI Approval</div>}
+                      {isPaidToday && !isPending && <div style={{ fontSize: '0.7rem', color: '#15803d', fontWeight: 700 }}>✓ Paid Today</div>}
+                      {isNotDueYet && <div style={{ fontSize: '0.7rem', color: '#6b7280', fontWeight: 600 }}>Not due yet</div>}
+                      {m.oldDue > 0 && !isDisabled && (
+                        <div style={{ fontSize: '0.7rem', color: 'var(--sup-danger)', fontWeight: 600 }}>Overdue: ₹{m.oldDue}</div>
+                      )}
+                    </div>
+                    <div style={{ width: 96 }}>
+                      <input
+                        type="number"
+                        className="sup-input"
+                        disabled={isDisabled || !itemState.selected}
+                        value={isDisabled ? '' : (itemState.amount ?? '')}
+                        onChange={(e) => handleAmountChange(k, e.target.value)}
+                        placeholder={isDisabled ? '—' : '₹0'}
+                        style={{ padding: '6px 8px', fontSize: '0.86rem', textAlign: 'right', fontWeight: 700 }}
+                      />
+                    </div>
                   </div>
+                );
+              })}
+
+              {/* Payment Mode & Sticky Submit */}
+              <div className="sup-card" style={{ marginTop: 12, padding: 12 }}>
+                <div style={{ display: 'flex', gap: 8, marginBottom: 10 }}>
+                  {['cash', 'upi'].map((pm) => (
+                    <button
+                      key={pm}
+                      type="button"
+                      className={`sup-btn sm ${payMode === pm ? 'primary' : 'secondary'}`}
+                      style={{ flex: 1 }}
+                      onClick={() => setPayMode(pm)}
+                    >
+                      {pm === 'cash' ? '💵 Cash' : '▦ Online QR'}
+                    </button>
+                  ))}
                 </div>
-              );
-            })}
-
-            <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginTop: 14, padding: '10px 12px', background: 'var(--sup-bg)', borderRadius: 8 }}>
-              <span style={{ fontSize: '0.88rem', fontWeight: 700 }}>Total Group Collection:</span>
-              <span style={{ fontSize: '1.1rem', fontWeight: 800, color: 'var(--sup-primary)' }}>
-                ₹{Object.values(collections).reduce((s, x) => s + (Number(x) || 0), 0).toLocaleString('en-IN')}
-              </span>
-            </div>
-
-            <button type="submit" className="sup-btn" disabled={busy} style={{ marginTop: 14 }}>
-              {busy ? 'Settling Collections…' : 'Submit Group Collection (Send to Approval)'}
-            </button>
-          </form>
+                <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: 10 }}>
+                  <span style={{ fontSize: '0.84rem', fontWeight: 700 }}>Selected Total ({selectedItems().length}):</span>
+                  <strong style={{ fontSize: '1.1rem', color: 'var(--sup-primary)' }}>
+                    ₹{Number(totalSelectedCollection).toLocaleString('en-IN')}
+                  </strong>
+                </div>
+                <button
+                  type="button"
+                  className="sup-btn"
+                  disabled={submitting || qrLoading || totalSelectedCollection <= 0 || isSunday}
+                  onClick={handleSaveCollection}
+                >
+                  {submitting
+                    ? 'Saving Collections…'
+                    : isSunday
+                      ? '⚠️ Blocked on Sundays'
+                      : payMode === 'upi'
+                        ? '▦ Make QR for Ticked Members'
+                        : '✓ Save Group EMI (Send to Approval)'}
+                </button>
+              </div>
+            </>
+          )}
         </div>
+      )}
+
+      {/* INDIVIDUAL LOANS */}
+      {loanType !== 'group' && (
+        <div>
+          <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', padding: '8px 10px', background: 'var(--sup-card-bg)', borderRadius: 10, border: '1px solid var(--sup-border)', marginBottom: 10 }}>
+            <label style={{ display: 'flex', alignItems: 'center', gap: 8, fontSize: '0.84rem', fontWeight: 700, cursor: 'pointer' }}>
+              <input
+                type="checkbox"
+                checked={(() => {
+                  const unpaid = filteredIndividualLoans.filter((m) => !m.isAdvancePaid && !m.alreadyPaidToday && !m.isPendingApproval && !m.isNotDueYet);
+                  return unpaid.length > 0 && unpaid.every((m) => collectionMap[getLoanKey(m)]?.selected);
+                })()}
+                onChange={(e) => handleSelectAll(e.target.checked, filteredIndividualLoans)}
+                style={{ width: 18, height: 18 }}
+              />
+              <span>Select All ({filteredIndividualLoans.length})</span>
+            </label>
+            <strong style={{ color: 'var(--sup-primary)', fontSize: '0.9rem' }}>
+              ₹{Number(totalSelectedCollection).toLocaleString('en-IN')}
+            </strong>
+          </div>
+
+          {loadingIndividual ? (
+            <div style={{ textAlign: 'center', padding: '24px 0', color: 'var(--sup-text-muted)' }}>Loading loans…</div>
+          ) : filteredIndividualLoans.length === 0 ? (
+            <div className="sup-card" style={{ textAlign: 'center', padding: '24px 0', color: 'var(--sup-text-muted)' }}>
+              No individual loans found
+            </div>
+          ) : (
+            <>
+              {filteredIndividualLoans.map((item) => {
+                const k = getLoanKey(item);
+                const itemState = collectionMap[k] || { selected: false, amount: item.emiAmount };
+                const isPaidToday = Boolean(item.isAdvancePaid || item.alreadyPaidToday || ((item.todayPaidAmount || 0) >= (item.emiAmount || 0)));
+                const isPending = Boolean(item.isPendingApproval);
+                const isAdvance = Boolean(item.isAdvancePaid);
+                const isNotDueYet = Boolean(item.isNotDueYet);
+                const isDisabled = isPaidToday || isPending || isAdvance || isNotDueYet;
+
+                return (
+                  <div
+                    key={k}
+                    className="sup-card"
+                    style={{
+                      padding: 12,
+                      marginBottom: 8,
+                      display: 'flex',
+                      alignItems: 'center',
+                      gap: 10,
+                      background: isPending ? '#fff7ed' : isPaidToday ? '#f0fdf4' : itemState.selected ? 'rgba(37, 99, 235, 0.04)' : 'var(--sup-card-bg)',
+                      border: isPending ? '1px solid #ea580c' : isPaidToday ? '1px solid #86efac' : itemState.selected ? '1px solid var(--sup-primary)' : '1px solid var(--sup-border)',
+                    }}
+                  >
+                    <input
+                      type="checkbox"
+                      checked={Boolean(itemState.selected && !isDisabled)}
+                      disabled={isDisabled}
+                      onChange={() => toggleSelect(k)}
+                      style={{ width: 18, height: 18 }}
+                    />
+                    <div style={{ flex: 1 }}>
+                      <div style={{ fontSize: '0.9rem', fontWeight: 700 }}>{item.memberName}</div>
+                      <div style={{ fontSize: '0.72rem', color: 'var(--sup-text-muted)' }}>
+                        {item.memberCode} • Loan #{item.loanId} • EMI: ₹{item.emiAmount || 0}
+                      </div>
+                      {isPending && <div style={{ fontSize: '0.7rem', color: '#c2410c', fontWeight: 700 }}>⏳ Pending EMI Approval</div>}
+                      {isPaidToday && !isPending && <div style={{ fontSize: '0.7rem', color: '#15803d', fontWeight: 700 }}>✓ Paid Today</div>}
+                    </div>
+                    <div style={{ width: 96 }}>
+                      <input
+                        type="number"
+                        className="sup-input"
+                        disabled={isDisabled || !itemState.selected}
+                        value={isDisabled ? '' : (itemState.amount ?? '')}
+                        onChange={(e) => handleAmountChange(k, e.target.value)}
+                        placeholder={isDisabled ? '—' : '₹0'}
+                        style={{ padding: '6px 8px', fontSize: '0.86rem', textAlign: 'right', fontWeight: 700 }}
+                      />
+                    </div>
+                  </div>
+                );
+              })}
+
+              <div className="sup-card" style={{ marginTop: 12, padding: 12 }}>
+                <div style={{ display: 'flex', gap: 8, marginBottom: 10 }}>
+                  {['cash', 'upi'].map((pm) => (
+                    <button
+                      key={pm}
+                      type="button"
+                      className={`sup-btn sm ${payMode === pm ? 'primary' : 'secondary'}`}
+                      style={{ flex: 1 }}
+                      onClick={() => setPayMode(pm)}
+                    >
+                      {pm === 'cash' ? '💵 Cash' : '▦ Online QR'}
+                    </button>
+                  ))}
+                </div>
+                <button
+                  type="button"
+                  className="sup-btn"
+                  disabled={submitting || qrLoading || totalSelectedCollection <= 0 || isSunday}
+                  onClick={handleSaveCollection}
+                >
+                  {submitting
+                    ? 'Saving Collections…'
+                    : isSunday
+                      ? '⚠️ Blocked on Sundays'
+                      : payMode === 'upi'
+                        ? '▦ Make QR for Ticked Members'
+                        : '✓ Save Collection (Send to Approval)'}
+                </button>
+              </div>
+            </>
+          )}
+        </div>
+      )}
+
+      {onlineQr && (
+        <OnlineEmiQrModal
+          qr={onlineQr}
+          onClose={() => setOnlineQr(null)}
+          onPaid={() => {
+            setOnlineQr(null);
+            refreshAfterOnline();
+          }}
+        />
       )}
     </div>
   );

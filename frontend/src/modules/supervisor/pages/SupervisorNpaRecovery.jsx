@@ -18,7 +18,7 @@ export default function SupervisorNpaRecovery() {
   // Recovery modal
   const [selectedLoan, setSelectedLoan] = useState(null);
   const [recoveryAmount, setRecoveryAmount] = useState('');
-  const [paymentMode, setPaymentMode] = useState('Cash');
+  const [paymentMode, setPaymentMode] = useState('cash');
   const [busy, setBusy] = useState(false);
 
   useEffect(() => {
@@ -592,9 +592,9 @@ export default function SupervisorNpaRecovery() {
                   value={paymentMode}
                   onChange={(e) => setPaymentMode(e.target.value)}
                 >
-                  <option value="Cash">Cash</option>
-                  <option value="UPI">UPI / QR Code</option>
-                  <option value="Bank Transfer">Bank Transfer</option>
+                  <option value="cash">Cash</option>
+                  <option value="upi">UPI / QR Code</option>
+                  <option value="bank">Bank Transfer</option>
                 </select>
               </div>
 
