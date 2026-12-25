@@ -487,9 +487,14 @@ export default function EmployeeNpaRecovery() {
               Overdue defaulted loans (DPD &gt; 90). Settlement loans are listed below. Fast lookup & online recovery collection.
             </p>
           </div>
-          <span className="emp-badge emp-badge-danger" style={{ fontWeight: 800 }}>
-            {scopedNpa.length} Total NPA
-          </span>
+          <div style={{ textAlign: 'right', flexShrink: 0 }}>
+            <div style={{ fontSize: '1.08rem', fontWeight: 900, color: '#dc2626' }}>
+              ₹{Math.round(filteredNpa.reduce((sum, i) => sum + Number(i.totalOverdue || i.totalBalance || 0), 0)).toLocaleString('en-IN')}
+            </div>
+            <span className="emp-badge emp-badge-danger" style={{ fontWeight: 800, display: 'inline-block', marginTop: 2 }}>
+              {filteredNpa.length} NPA Recovery
+            </span>
+          </div>
         </div>
 
         {/* Dropdown Filters (Point 4) */}
