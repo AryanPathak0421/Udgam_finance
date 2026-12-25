@@ -4781,9 +4781,16 @@ export async function getNpaLoans(req, res) {
   const today = new Date();
 
   // A borrower whose loan is under an active or pending settlement is listed once, as a Settlement row (added below).
+  const allLoanIdsForBranch = loans.map((l) => l._id);
   const settlements = await LoanSettlement.find({
     status: { $in: ['active', 'pending'] },
     branch: { $in: bList },
+    ...(!isSupervisorUser ? {
+      $or: [
+        ...(allLoanIdsForBranch.length ? [{ loanPayment: { $in: allLoanIdsForBranch } }] : []),
+        ...(staffRegexList.length ? [{ createdByCode: { $in: staffRegexList } }] : []),
+      ],
+    } : {}),
   }).populate('branch', 'name code').lean();
   const settledKeys = new Set(settlements.map((s) => `${String(s.loanPayment)}_${s.memberCode}`));
 

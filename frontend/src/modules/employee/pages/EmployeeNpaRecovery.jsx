@@ -124,7 +124,8 @@ export default function EmployeeNpaRecovery() {
 
   // Filter options for dropdowns (Item 18 Fix: Center & Staff options mapped with label & code)
   // The branches of these loans. The page opens on the branch the employee works in; "All branches" shows every branch.
-  const homeBranchId = String(empUser?.branch?.id || empUser?.branch?._id || empUser?.branch || '');
+  const rawHomeBranchId = String(empUser?.branch?.id || empUser?.branch?._id || '');
+  const homeBranchId = /^[a-f\d]{24}$/i.test(rawHomeBranchId) ? rawHomeBranchId : '';
   const branchOptions = [...new Map(npaLoans.filter((i) => i.branchId).map((i) => [i.branchId, i.branchName])).entries()].map(([id, name]) => ({ id, name }));
   const inBranch = (item) => {
     if (homeBranchId && item.branchId && String(item.branchId) !== homeBranchId) return false;
@@ -158,7 +159,18 @@ export default function EmployeeNpaRecovery() {
   });
 
   // Filter NPA loans by dropdowns, search, category, and Point 15 Loan Kind
-  const settlementsInBranch = settlements.filter(inBranch);
+  const settlementsInBranch = settlements.filter((item) => {
+    if (!inBranch(item)) return false;
+    if (searchQuery.trim()) {
+      const q = searchQuery.toLowerCase().trim();
+      const match =
+        (item.memberName || '').toLowerCase().includes(q) ||
+        (item.memberCode || '').toLowerCase().includes(q) ||
+        (item.loanId || '').toLowerCase().includes(q);
+      if (!match) return false;
+    }
+    return true;
+  });
   const filteredNpa = scopedNpa.filter((item) => {
     // Point 15 Loan Kind Filter: Group / Personal / Business / MSME / Product
     if (loanKindFilter !== 'all') {
