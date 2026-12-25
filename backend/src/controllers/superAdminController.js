@@ -18,6 +18,7 @@ import { SecurityWithdrawal } from '../models/SecurityWithdrawal.js';
 import { GroupLeaderCommission } from '../models/GroupLeaderCommission.js';
 import { slowRun } from '../services/slowRun.js';
 import { sendSms, DLT_TEMPLATES } from '../services/sms.js';
+import { sendMail } from '../services/mailer.js';
 import { AppSetting, SMS_CONFIG_KEY, getSmsConfig, DEFAULT_SMS_CONFIG } from '../models/AppSetting.js';
 import { asString, parseDateOnly, HttpError, startOfToday, todayDateString } from '../utils/http.js';
 import { audit } from '../utils/audit.js';
@@ -56,24 +57,34 @@ async function audienceOf(b) {
   if (audience === 'role_staff' && !ROLES.includes(role)) throw invalid({ role: 'Select the role' });
   let users = [];
   let mobiles = [];
+  let emails = [];
+  const EMAIL_RE = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
   if (audience.endsWith('_staff')) {
     const filter = { isActive: true };
     if (audience === 'branch_staff') filter.branches = branch;
     if (audience === 'role_staff') filter.role = role;
-    users = await User.find(filter).select('name mobile').lean();
+    users = await User.find(filter).select('name mobile email employeeCode').lean();
     mobiles = users.map((u) => u.mobile).filter((m) => MOBILE_RE.test(m || ''));
+    const empCodes = users.map((u) => u.employeeCode).filter(Boolean);
+    const empEmails = empCodes.length
+      ? (await Employee.find({ employeeCode: { $in: empCodes }, isDeleted: false }).select('email').lean()).map((e) => e.email)
+      : [];
+    emails = [...users.map((u) => u.email), ...empEmails].map((e) => String(e || '').trim().toLowerCase()).filter((e) => EMAIL_RE.test(e));
   } else {
-    const filter = { isDeleted: false, mobile: { $regex: MOBILE_RE } };
+    const filter = { isDeleted: false };
     if (audience === 'branch_members') filter.branch = branch;
-    mobiles = (await Member.find(filter).select('mobile').lean()).map((m) => m.mobile);
+    const memberRows = await Member.find(filter).select('mobile email').lean();
+    mobiles = memberRows.map((m) => m.mobile).filter((m) => MOBILE_RE.test(m || ''));
+    emails = memberRows.map((m) => String(m.email || '').trim().toLowerCase()).filter((e) => EMAIL_RE.test(e));
   }
   mobiles = [...new Set(mobiles)];
-  return { audience, branch: oid(branch) ? branch : undefined, role: role || undefined, users, mobiles, staff: audience.endsWith('_staff') };
+  emails = [...new Set(emails)];
+  return { audience, branch: oid(branch) ? branch : undefined, role: role || undefined, users, mobiles, emails, staff: audience.endsWith('_staff') };
 }
 
 export async function notificationPreview(req, res) {
   const a = await audienceOf(req.body || {});
-  res.json({ staff: a.staff, people: a.staff ? a.users.length : a.mobiles.length, withMobile: a.mobiles.length, smsLimit: SMS_LIMIT });
+  res.json({ staff: a.staff, people: a.staff ? a.users.length : Math.max(a.mobiles.length, a.emails.length), withMobile: a.mobiles.length, withEmail: a.emails.length, smsLimit: SMS_LIMIT });
 }
 
 export async function sendNotification(req, res) {
@@ -85,9 +96,11 @@ export async function sendNotification(req, res) {
   const a = await audienceOf(b);
   const inApp = Boolean(b.inApp) && a.staff;
   const sms = Boolean(b.sms);
-  if (!inApp && !sms) throw invalid({ channels: a.staff ? 'Choose in the app, by SMS, or both' : 'Members get it by SMS: tick SMS' });
+  const email = Boolean(b.email);
+  if (!inApp && !sms && !email) throw invalid({ channels: a.staff ? 'Choose in the app, by SMS, by Email, or a combination' : 'Choose SMS, Email, or both' });
   if (sms && a.mobiles.length > SMS_LIMIT) throw invalid({ audience: `More than ${SMS_LIMIT} SMS in one go. Choose a branch or a role.` });
-  const n = await Notification.create({ title, message, audience: a.audience, branch: a.branch, role: a.role, inApp, sms, recipients: a.staff ? a.users.length : a.mobiles.length, createdByCode: req.user.employeeCode || '', createdBy: req.user._id });
+  const recipients = a.staff ? a.users.length : Math.max(a.mobiles.length, a.emails.length);
+  const n = await Notification.create({ title, message, audience: a.audience, branch: a.branch, role: a.role, inApp, sms, email, recipients, createdByCode: req.user.employeeCode || '', createdBy: req.user._id });
   if (inApp) {
     await UserNotification.insertMany(a.users.map((u) => ({ user: u._id, notification: n._id, title, message })));
     n.appCount = a.users.length;
@@ -96,18 +109,25 @@ export async function sendNotification(req, res) {
     // five at a time; a number that fails is counted, it does not stop the others
     for (let i = 0; i < a.mobiles.length; i += 5) {
       // eslint-disable-next-line no-await-in-loop
-      const results = await Promise.allSettled(a.mobiles.slice(i, i + 5).map((to) => sendSms({ to, text: `Udgam Microfinance: ${title}. ${message}` })));
+      const results = await Promise.allSettled(a.mobiles.slice(i, i + 5).map((to) => sendSms({ to, type: 'bulk', text: `Udgam Microfinance: ${title}. ${message}` })));
       results.forEach((r) => { if (r.status === 'fulfilled') n.smsSent += 1; else n.smsFailed += 1; });
     }
   }
+  if (email) {
+    for (let i = 0; i < a.emails.length; i += 5) {
+      // eslint-disable-next-line no-await-in-loop
+      const results = await Promise.allSettled(a.emails.slice(i, i + 5).map((to) => sendMail({ to, subject: `Udgam Microfinance — ${title}`, text: `${title}\n\n${message}\n\n— Udgam Microfinance` })));
+      results.forEach((r) => { if (r.status === 'fulfilled') n.emailSent += 1; else n.emailFailed += 1; });
+    }
+  }
   await n.save();
-  await audit(req, { action: 'notification.send', entity: 'Notification', entityId: n._id, after: { title, audience: a.audience, recipients: n.recipients, appCount: n.appCount, smsSent: n.smsSent, smsFailed: n.smsFailed } });
-  res.status(201).json({ id: n._id, recipients: n.recipients, appCount: n.appCount, smsSent: n.smsSent, smsFailed: n.smsFailed });
+  await audit(req, { action: 'notification.send', entity: 'Notification', entityId: n._id, after: { title, audience: a.audience, recipients: n.recipients, appCount: n.appCount, smsSent: n.smsSent, smsFailed: n.smsFailed, emailSent: n.emailSent, emailFailed: n.emailFailed } });
+  res.status(201).json({ id: n._id, recipients: n.recipients, appCount: n.appCount, smsSent: n.smsSent, smsFailed: n.smsFailed, emailSent: n.emailSent, emailFailed: n.emailFailed });
 }
 
 export async function listNotifications(_req, res) {
   const rows = await Notification.find({}).sort({ createdAt: -1 }).limit(200).populate('branch', 'code name').lean();
-  res.json({ items: rows.map((n) => ({ id: n._id, title: n.title, message: n.message, audience: n.audience, branch: n.branch ? `${n.branch.code} — ${n.branch.name}` : '', role: n.role || '', inApp: n.inApp, sms: n.sms, recipients: n.recipients, appCount: n.appCount, smsSent: n.smsSent, smsFailed: n.smsFailed, by: n.createdByCode || '', at: n.createdAt })) });
+  res.json({ items: rows.map((n) => ({ id: n._id, title: n.title, message: n.message, audience: n.audience, branch: n.branch ? `${n.branch.code} — ${n.branch.name}` : '', role: n.role || '', inApp: n.inApp, sms: n.sms, email: Boolean(n.email), recipients: n.recipients, appCount: n.appCount, smsSent: n.smsSent, smsFailed: n.smsFailed, emailSent: n.emailSent || 0, emailFailed: n.emailFailed || 0, by: n.createdByCode || '', at: n.createdAt })) });
 }
 
 /** The bell of the signed-in user. */

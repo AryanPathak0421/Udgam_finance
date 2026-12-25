@@ -561,8 +561,8 @@ export async function cashbookData(req, query) {
   };
   const recRows = cur.filter((r) => r.side === 'receive');
   const payRows = cur.filter((r) => r.side === 'payment');
-  const receiveLines = [...RECEIVE, ...ledgerDefs('receive')].map((d) => lineOf(d, recRows)).filter((l) => !l.optional || l.amount > 0);
-  const paymentLines = [...PAYMENT, ...ledgerDefs('payment')].map((d) => lineOf(d, payRows)).filter((l) => !l.optional || l.amount > 0);
+  const receiveLines = [...RECEIVE, ...ledgerDefs('receive')].map((d) => lineOf(d, recRows)).filter((l) => l.amount > 0 || l.count > 0);
+  const paymentLines = [...PAYMENT, ...ledgerDefs('payment')].map((d) => lineOf(d, payRows)).filter((l) => l.amount > 0 || l.count > 0);
   const recP = sum(counted(cur, 'receive'));
   const payP = sum(counted(cur, 'payment'));
   const totals = { receipts: recP / 100, payments: payP / 100, grand: (openingPaise + recP) / 100 };

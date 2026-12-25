@@ -124,6 +124,9 @@ export function resolveDltTemplate(p) {
   }
 
   // 2. Type based resolution
+  if (type === 'bulk' || type === 'notification' || type === 'raw') {
+    return { templateId: p.templateId || '', text: rawText };
+  }
   if (type === 'cibil' || type === 'cibil_otp') {
     return { templateId: DLT_TEMPLATES.CIBIL_OTP.id, text: DLT_TEMPLATES.CIBIL_OTP.format({ ...p, otp }) };
   }

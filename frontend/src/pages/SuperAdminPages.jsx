@@ -26,7 +26,7 @@ const AUDIENCE = [['all_staff', 'All staff'], ['branch_staff', 'Staff of a branc
 
 export function BulkNotification() {
   const toast = useToast();
-  const [f, setF] = useState({ audience: 'all_staff', branch: '', role: '', title: '', message: '', inApp: true, sms: false });
+  const [f, setF] = useState({ audience: 'all_staff', branch: '', role: '', title: '', message: '', inApp: true, sms: false, email: false });
   const [branches, setBranches] = useState([]);
   const [preview, setPreview] = useState(null);
   const [errors, setErrors] = useState({});
@@ -47,7 +47,7 @@ export function BulkNotification() {
     setErrors({});
     try {
       const r = await api.superAdmin.sendNotification({ ...f, inApp: staff ? f.inApp : false });
-      toast.success(`Sent to ${r.recipients}${r.appCount ? ` · ${r.appCount} in the app` : ''}${f.sms ? ` · SMS ${r.smsSent} sent${r.smsFailed ? `, ${r.smsFailed} failed` : ''}` : ''}`);
+      toast.success(`Sent to ${r.recipients}${r.appCount ? ` · ${r.appCount} in the app` : ''}${f.sms ? ` · SMS ${r.smsSent} sent${r.smsFailed ? `, ${r.smsFailed} failed` : ''}` : ''}${f.email ? ` · Email ${r.emailSent} sent${r.emailFailed ? `, ${r.emailFailed} failed` : ''}` : ''}`);
       setF((x) => ({ ...x, title: '', message: '' }));
       history.load();
     } catch (err) { setErrors(err.errors || {}); toast.error(err.message); } finally { setBusy(false); setConfirm(false); }
@@ -67,10 +67,11 @@ export function BulkNotification() {
         <div style={{ display: 'flex', gap: 20, flexWrap: 'wrap', margin: '4px 0 8px' }}>
           {staff && <label><input type="checkbox" checked={f.inApp} onChange={(e) => setF((x) => ({ ...x, inApp: e.target.checked }))} /> In the app (bell)</label>}
           <label><input type="checkbox" checked={f.sms} onChange={(e) => setF((x) => ({ ...x, sms: e.target.checked }))} /> By SMS</label>
+          <label><input type="checkbox" checked={f.email} onChange={(e) => setF((x) => ({ ...x, email: e.target.checked }))} /> By Email</label>
         </div>
         {errors.channels && <div className="field-error">{errors.channels}</div>}
         <div className="muted small" style={{ marginBottom: 8 }}>
-          {preview ? `${preview.people} ${staff ? 'staff' : 'members'} will get it${f.sms ? `; ${preview.withMobile} have a mobile number for the SMS${preview.withMobile > preview.smsLimit ? ` (more than ${preview.smsLimit}: choose a branch or a role)` : ''}` : ''}.` : 'Choose who gets it to see how many people that is.'}
+          {preview ? `${preview.people} ${staff ? 'staff' : 'members'} will get it${f.sms ? `; ${preview.withMobile} have a mobile number for SMS${preview.withMobile > preview.smsLimit ? ` (more than ${preview.smsLimit}: choose a branch or a role)` : ''}` : ''}${f.email ? `; ${preview.withEmail || 0} have an email address` : ''}.` : 'Choose who gets it to see how many people that is.'}
         </div>
         <button className="btn primary" disabled={busy || !f.title || !f.message || !preview} onClick={() => setConfirm(true)}>{busy ? 'Sending…' : 'Send'}</button>
       </div>
@@ -87,7 +88,7 @@ export function BulkNotification() {
                     <td data-label="Message"><strong>{n.title}</strong><div className="muted small">{n.message}</div></td>
                     <td data-label="To">{AUDIENCE.find(([k]) => k === n.audience)?.[1]}{n.branch ? ` · ${n.branch}` : ''}{n.role ? ` · ${cap(n.role)}` : ''}</td>
                     <td data-label="People" className="num">{n.recipients}</td>
-                    <td data-label="Channels">{n.inApp ? `App ${n.appCount}` : ''}{n.inApp && n.sms ? ' · ' : ''}{n.sms ? `SMS ${n.smsSent}${n.smsFailed ? ` (${n.smsFailed} failed)` : ''}` : ''}</td>
+                    <td data-label="Channels">{[n.inApp ? `App ${n.appCount}` : '', n.sms ? `SMS ${n.smsSent}${n.smsFailed ? ` (${n.smsFailed} failed)` : ''}` : '', n.email ? `Email ${n.emailSent}${n.emailFailed ? ` (${n.emailFailed} failed)` : ''}` : ''].filter(Boolean).join(' · ')}</td>
                   </tr>
                 ))}
               </tbody>
@@ -96,7 +97,7 @@ export function BulkNotification() {
         )}</State>
       </div>
       <ConfirmDialog open={confirm} title="Send the notification?" confirmLabel="Send" loading={busy} onCancel={() => setConfirm(false)} onConfirm={send}
-        message={preview ? `"${f.title}" goes to ${preview.people} ${staff ? 'staff' : 'members'}${f.sms ? ' by SMS' : ''}${staff && f.inApp ? ' and in the app' : ''}. It cannot be taken back.` : ''} />
+        message={preview ? `"${f.title}" goes to ${preview.people} ${staff ? 'staff' : 'members'}${[staff && f.inApp ? 'in the app' : '', f.sms ? 'by SMS' : '', f.email ? 'by Email' : ''].filter(Boolean).join(', ') ? ` (${[staff && f.inApp ? 'in the app' : '', f.sms ? 'by SMS' : '', f.email ? 'by Email' : ''].filter(Boolean).join(', ')})` : ''}. It cannot be taken back.` : ''} />
     </>
   );
 }
