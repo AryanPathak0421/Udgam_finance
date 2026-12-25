@@ -3,6 +3,7 @@ import { api } from '../api/client.js';
 import { staffLabel } from '../utils/staffLabel.js';
 import { useAuth } from '../context/AuthContext.jsx';
 import FormField from '../components/ui/FormField.jsx';
+import ConfirmDialog from '../components/ui/ConfirmDialog.jsx';
 import Modal from '../components/ui/Modal.jsx';
 import Pagination from '../components/ui/Pagination.jsx';
 import { DetailList, EmptyState, ErrorState, PageHeader, Spinner } from '../components/ui/Feedback.jsx';
@@ -728,9 +729,57 @@ function MemberDetail({ id, onClose }) {
   );
 }
 
+function JoiningFeeSetting({ isAdmin }) {
+  const toast = useToast();
+  const [fee, setFee] = useState(null);
+  const [text, setText] = useState('');
+  const [error, setError] = useState('');
+  const [saving, setSaving] = useState(false);
+
+  useEffect(() => {
+    api.members.joiningFee().then((r) => {
+      setFee(r.fee);
+      setText(r.fee ? String(r.fee) : '');
+    }).catch(() => {});
+  }, []);
+
+  async function save(e) {
+    e.preventDefault();
+    setSaving(true);
+    setError('');
+    try {
+      const r = await api.members.saveJoiningFee(text.trim());
+      setFee(r.fee);
+      setText(r.fee ? String(r.fee) : '');
+      toast.success(r.fee ? `Member joining fee set to ₹${r.fee}` : 'Member joining fee removed');
+    } catch (err) {
+      setError(err.errors?.fee || err.message);
+    } finally {
+      setSaving(false);
+    }
+  }
+  if (fee === null) return null;
+  return (
+    <div className="panel" style={{ padding: 14, marginBottom: 12 }}>
+      {isAdmin ? (
+        <form onSubmit={save} noValidate style={{ display: 'flex', gap: 12, alignItems: 'flex-end', flexWrap: 'wrap' }}>
+          <FormField id="memberJoiningFee" label="Member joining fee (₹ per new member)" error={error} hint="Every new member registration adds this amount to the Cashbook (receive side). Leave empty for no fee.">
+            <input id="memberJoiningFee" inputMode="decimal" style={{ maxWidth: 180 }} value={text} onChange={(e) => { setText(e.target.value.replace(/[^\d.]/g, '')); setError(''); }} />
+          </FormField>
+          <button className="btn primary" type="submit" disabled={saving}>{saving ? 'Saving…' : 'Set amount'}</button>
+        </form>
+      ) : (
+        <div className="muted">{fee ? `Member joining fee: ₹${fee}. It is added to the Cashbook (receive side) on new member registration.` : 'No fee is set for new member registration.'}</div>
+      )}
+    </div>
+  );
+}
+
 export default function NewBorrower() {
+  const toast = useToast();
   const { user } = useAuth();
   const canCreate = CREATORS.includes(user?.role);
+  const isAdmin = ['super_admin', 'admin'].includes(user?.role);
   const [view, setView] = useState('list');
   const [data, setData] = useState({ items: [], total: 0, totalPages: 1 });
   const [branches, setBranches] = useState([]);
@@ -741,6 +790,8 @@ export default function NewBorrower() {
   const [search, setSearch] = useState('');
   const [openId, setOpenId] = useState(null);
   const [justSaved, setJustSaved] = useState(null);
+  const [deleting, setDeleting] = useState(null);
+  const [busyDelete, setBusyDelete] = useState(false);
   const q = useDebounce(search);
 
   useEffect(() => {
@@ -765,6 +816,21 @@ export default function NewBorrower() {
   }, [load]);
   useEffect(() => setPage(1), [q]);
 
+  async function removeMember() {
+    if (!deleting) return;
+    setBusyDelete(true);
+    try {
+      await api.members.remove(deleting.id);
+      toast.success(`Member ${deleting.code} deleted`);
+      setDeleting(null);
+      load();
+    } catch (err) {
+      toast.error(err.message);
+    } finally {
+      setBusyDelete(false);
+    }
+  }
+
   if (view === 'form' && options) {
     return (
       <>
@@ -781,6 +847,7 @@ export default function NewBorrower() {
         description="Registered borrowers. Add a new borrower to generate the member code and form ID."
         actions={canCreate && <button className="btn primary" onClick={() => setView('form')} disabled={!options}>+ New Borrower</button>}
       />
+      <JoiningFeeSetting isAdmin={isAdmin} />
       <div className="panel">
         <div className="toolbar">
           <input type="search" className="toolbar-search" placeholder="Search by name, member code, form ID, mobile, last 4 digits of Aadhaar or PAN" value={search} onChange={(e) => setSearch(e.target.value)} aria-label="Search borrowers" />
@@ -808,7 +875,12 @@ export default function NewBorrower() {
                       <td data-label="Mobile">{m.mobile}</td>
                       <td data-label="Aadhaar">{m.aadhaar}</td>
                       <td data-label="Joined">{m.joiningDate}</td>
-                      <td data-label="Actions" className="actions-col"><button className="btn sm" onClick={() => setOpenId(m.id)}>View</button></td>
+                      <td data-label="Actions" className="actions-col">
+                        <div style={{ display: 'flex', gap: 6, justifyContent: 'flex-end' }}>
+                          <button className="btn sm" onClick={() => setOpenId(m.id)}>View</button>
+                          {isAdmin && <button className="btn sm danger" onClick={() => setDeleting(m)}>Delete</button>}
+                        </div>
+                      </td>
                     </tr>
                   ))}
                 </tbody>
@@ -840,6 +912,16 @@ export default function NewBorrower() {
         )}
       </Modal>
       {openId && <MemberDetail id={openId} onClose={() => setOpenId(null)} />}
+      <ConfirmDialog
+        open={Boolean(deleting)}
+        title="Delete this member?"
+        message={deleting ? `Member ${deleting.code} (${deleting.name}) will be removed from member lists.` : ''}
+        confirmLabel="Delete member"
+        tone="danger"
+        busy={busyDelete}
+        onConfirm={removeMember}
+        onCancel={() => setDeleting(null)}
+      />
     </>
   );
 }

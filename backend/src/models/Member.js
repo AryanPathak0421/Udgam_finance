@@ -167,6 +167,7 @@ const memberSchema = new mongoose.Schema(
     signaturePhoto: { type: String, required: needed, select: false },
     // Staff ID of the user who registered the member.
     employeeCode: { type: String },
+    joiningFeePaise: { type: Number, default: 0 },
     guarantor: { type: personSchema },
     guarantorHistory: { type: [historySchema], default: [] },
     phoneHistory: { type: [phoneHistorySchema], default: [] },

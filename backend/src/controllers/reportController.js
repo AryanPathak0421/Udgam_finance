@@ -418,9 +418,15 @@ const REPORTS = {
   async memberJoining(req) {
     const q = asString(req.query.q).toLowerCase();
     const members = await Member.find({ ...branchScope(req), ...dateRange(req, 'joiningDate') }).sort({ joiningDate: -1, createdAt: -1 }).limit(20000).select('code name mobile branch joiningDate employeeCode gender district legacyImport').populate('branch', 'code').lean();
-    const rows = members.filter((m) => matches(q, m.code, m.name, m.mobile)).map((m) => ({
-      key: String(m._id), memberCode: m.code, memberName: m.name, mobile: showMobile(req.user, m.mobile), branch: m.branch?.code || '', date: iso(m.joiningDate), gender: m.gender || '', district: m.district || '', registeredBy: m.employeeCode || '', fromOldSystem: Boolean(m.legacyImport),
-    }));
+    const names = await staffNames(members.map((m) => m.employeeCode).filter(Boolean));
+    const rows = members.map((m) => {
+      const code = String(m.employeeCode || '').trim();
+      const staffName = code ? (names.get(code.toUpperCase()) || '') : '';
+      const registeredBy = code ? (staffName ? `${code} — ${staffName}` : code) : '';
+      return {
+        key: String(m._id), memberCode: m.code, memberName: m.name, mobile: showMobile(req.user, m.mobile), branch: m.branch?.code || '', date: iso(m.joiningDate), gender: m.gender || '', district: m.district || '', employeeCode: code, staffName, registeredBy, fromOldSystem: Boolean(m.legacyImport),
+      };
+    }).filter((r) => matches(q, r.memberCode, r.memberName, r.mobile, r.employeeCode, r.staffName));
     return { rows, summary: { members: rows.length } };
   },
 };

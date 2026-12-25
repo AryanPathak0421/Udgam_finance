@@ -2,7 +2,7 @@ import { Router } from 'express';
 import rateLimit from 'express-rate-limit';
 import { requireAuth, requireMenu, requireRole } from '../middleware/auth.js';
 import { asyncHandler as h } from '../utils/http.js';
-import { checkAccount, checkMemberDuplicate, memberOptions, districts, sendOtp, verifyOtp, createMember, listMembers, getMember, savePerson, employeeOptions, changeGuarantor, setBlocked, synopsis, updateMember, completeMember, pincodeInfo, ifscInfo, listKyc, getKyc, reviewKyc, reuploadKyc, sendPhoneUpdateOtp, requestPhoneUpdate } from '../controllers/memberController.js';
+import { checkAccount, checkMemberDuplicate, memberOptions, districts, sendOtp, verifyOtp, createMember, listMembers, getMember, savePerson, employeeOptions, changeGuarantor, setBlocked, synopsis, updateMember, completeMember, pincodeInfo, ifscInfo, listKyc, getKyc, reviewKyc, reuploadKyc, sendPhoneUpdateOtp, requestPhoneUpdate, getJoiningFeeSettings, saveJoiningFeeSettings, deleteMember } from '../controllers/memberController.js';
 
 const router = Router();
 
@@ -12,6 +12,8 @@ const CREATE = ['super_admin', 'admin', 'branch_manager', 'loan_officer', 'field
 const otpLimiter = rateLimit({ windowMs: 15 * 60 * 1000, limit: 60, standardHeaders: true, legacyHeaders: false });
 
 router.get('/members/options', requireAuth, requireRole(...READ), memberOptions);
+router.get('/members/joining-fee', requireAuth, requireRole(...READ), h(getJoiningFeeSettings));
+router.put('/members/joining-fee', requireAuth, requireRole('super_admin', 'admin'), h(saveJoiningFeeSettings));
 router.get('/members/employees', requireAuth, requireRole(...READ), h(employeeOptions));
 router.get('/members/check-account', requireAuth, requireRole(...READ), h(checkAccount));
 router.get('/members/check-duplicate', requireAuth, requireRole(...READ), h(checkMemberDuplicate));
@@ -38,6 +40,7 @@ router.post('/members/:id/phone-update/send-otp', requireAuth, requireRole(...CR
 router.post('/members/:id/phone-update/request', requireAuth, requireRole(...CREATE), h(requestPhoneUpdate));
 router.put('/members/:id/complete', requireAuth, requireRole(...CREATE), h(completeMember));
 router.put('/members/:id', requireAuth, requireRole('super_admin', 'admin'), h(updateMember));
+router.delete('/members/:id', requireAuth, requireRole('super_admin', 'admin'), h(deleteMember));
 router.get('/members/:id', requireAuth, requireRole(...READ), h(getMember));
 
 export default router;

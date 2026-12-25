@@ -31,6 +31,19 @@ export async function civilFeePaise() {
   }
 }
 
+export const MEMBER_JOINING_FEE_KEY = 'memberJoiningFeePaise';
+export async function memberJoiningFeePaise() {
+  try {
+    const s = await AppSetting.findOne({ key: MEMBER_JOINING_FEE_KEY });
+    if (!s || s.value === undefined || s.value === null) return 0;
+    const val = Number(s.value);
+    if (!Number.isFinite(val) || val <= 0) return 0;
+    return Math.round(val);
+  } catch {
+    return 0;
+  }
+}
+
 export const SMS_CONFIG_KEY = 'smsGatewayConfig';
 
 export const DEFAULT_SMS_CONFIG = {

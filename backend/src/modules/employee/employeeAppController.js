@@ -117,7 +117,7 @@ import { Holiday, Notification, UserNotification } from '../../models/SuperAdmin
 import { AuditLog } from '../../models/AuditLog.js';
 import { CivilCheck, BUREAUS } from '../../models/CivilCheck.js';
 import { fetchCivilScore } from '../../services/civilBureau.js';
-import { civilFeePaise } from '../../models/AppSetting.js';
+import { civilFeePaise, memberJoiningFeePaise } from '../../models/AppSetting.js';
 import { Company } from '../../models/Company.js';
 import { BankAccount } from '../../models/BankAccount.js';
 import { AppUser } from '../../models/AppUser.js';
@@ -1423,6 +1423,7 @@ export async function registerMember(req, res) {
         voterPhoto: isRealUploadedDoc(b.nomineeVoterPhoto) ? b.nomineeVoterPhoto : '',
       } : undefined,
       employeeCode: code,
+      joiningFeePaise: await memberJoiningFeePaise(),
       joiningApproval: {
         source: 'app',
         status: 'pending',

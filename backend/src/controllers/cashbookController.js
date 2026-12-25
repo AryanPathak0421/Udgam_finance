@@ -15,6 +15,7 @@ import { Branch } from '../models/Branch.js';
 import { Ledger } from '../models/Ledger.js';
 import { CivilCheck } from '../models/CivilCheck.js';
 import { civilFeePaise } from '../models/AppSetting.js';
+import { Member } from '../models/Member.js';
 import { DayClose } from '../models/DayClose.js';
 import { assertDayOpen, assertDayCloseUnlocked, defaultWorkDate } from '../services/dayOpen.js';
 import { asString, parseDateOnly, startOfToday, HttpError } from '../utils/http.js';
@@ -65,6 +66,7 @@ const RECEIVE = [
   { key: 'security_adjust', label: 'Security adjust (against EMI, not cash)', memo: true },
   { key: 'voucher_receive', label: 'Voucher entry' },
   { key: 'civil_fee', label: 'Civil check fee' },
+  { key: 'member_joining_fee', label: 'Member joining fee' },
   { key: 'product_received', label: 'Product payment received from branches (head office)', optional: true },
   { key: 'product_booking', label: 'Product booking receive' },
   { key: 'product_direct_sell', label: 'Receive product amount', optional: true },
@@ -465,6 +467,24 @@ export async function cashbookData(req, query) {
         if (fee > 0) {
           add('receive', 'civil_fee', { date: iso(c.createdAt), particulars: `Civil check fee — ${c.member?.code || ''} ${c.member?.name || ''}`.trim(), ref: c.employeeCode ? `by ${c.employeeCode}` : '', mode: 'cash', amount: fee, branchId: c.branch });
         }
+      });
+
+      // Member joining fee (configured by Admin), received in cash on new member registration
+      const joinedWithFee = await Member.find({
+        ...scope,
+        isDeleted: false,
+        joiningFeePaise: { $gt: 0 },
+        ...stampRange('createdAt', before),
+      }).select('code name employeeCode branch joiningFeePaise createdAt').limit(20000).lean();
+      joinedWithFee.forEach((m) => {
+        add('receive', 'member_joining_fee', {
+          date: iso(m.createdAt),
+          particulars: `Member joining fee — ${m.code || ''} ${m.name || ''}`.trim(),
+          ref: m.employeeCode ? `by ${m.employeeCode}` : '',
+          mode: 'cash',
+          amount: m.joiningFeePaise,
+          branchId: m.branch,
+        });
       });
     }
 

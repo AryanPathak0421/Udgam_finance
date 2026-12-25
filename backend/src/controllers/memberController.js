@@ -26,6 +26,8 @@ import { notifyApprovers } from '../services/notify.js';
 import { blockedCodes } from '../services/blockedStaff.js';
 import { Notification, UserNotification } from '../models/SuperAdmin.js';
 import { PhoneUpdateRequest } from '../models/PhoneUpdateRequest.js';
+import { AppSetting, MEMBER_JOINING_FEE_KEY, memberJoiningFeePaise } from '../models/AppSetting.js';
+import { toMinor } from '../utils/money.js';
 
 export const GENDERS = ['male', 'female', 'other'];
 export const OCCUPATIONS = ['Farmer', 'Agricultural labour', 'Dairy / animal husbandry', 'Small shop / trader', 'Tailoring / handicraft', 'Daily wage labour', 'Salaried', 'Self employed', 'Homemaker', 'Other'];
@@ -716,6 +718,7 @@ export async function createMember(req, res) {
       accountHolderName: acctCheck.accountHolderName || asString(b.accountHolderName) || undefined,
       bankVerifiedDetails: acctCheck.data || (b.bankVerifiedDetails && typeof b.bankVerifiedDetails === 'object' ? b.bankVerifiedDetails : undefined),
       employeeCode,
+      joiningFeePaise: await memberJoiningFeePaise(),
       ...(fromApp ? { joiningApproval: { source: 'app', status: 'pending' } } : {}),
       kycKeys: ['memberPhoto', 'signaturePhoto', 'aadhaarPhoto', 'aadhaarBackPhoto', ...(d.panPhoto ? ['panPhoto'] : []), ...(d.voterPhoto ? ['voterPhoto'] : []), ...(d.passbookPhoto ? ['passbookPhoto'] : [])],
       createdBy: req.user._id,
@@ -2042,4 +2045,40 @@ export async function completeMember(req, res) {
   await audit(req, { action: 'member.complete', entity: 'Member', entityId: m._id, after: { code: m.code, filled: changed, by: admin ? 'admin' : 'branch' } });
   const full = await Member.findById(m._id).select(KYC_PROJECTION).populate(POPULATE);
   res.json({ member: present(full, req.user, { detail: true }), filled: changed });
+}
+
+/** Configured fee charged on new member registration (0 = no fee). */
+export async function getJoiningFeeSettings(_req, res) {
+  res.json({ fee: (await memberJoiningFeePaise()) / 100 });
+}
+
+/** Admin: set the fee charged on every new member registration (0 = no fee). */
+export async function saveJoiningFeeSettings(req, res) {
+  if (!isAdmin(req.user)) throw new HttpError(403, 'Only an admin can set the member joining fee');
+  const raw = req.body?.fee;
+  const paise = raw === '' || raw === undefined || raw === null ? 0 : toMinor(String(raw));
+  if (paise === null || paise < 0 || paise > 10_000_00) {
+    throw new HttpError(422, 'Please correct the highlighted fields', { fee: 'Enter an amount from 0 to ₹10,000 (up to 2 decimals)' });
+  }
+  await AppSetting.findOneAndUpdate(
+    { key: MEMBER_JOINING_FEE_KEY },
+    { $set: { value: paise, updatedBy: req.user._id } },
+    { upsert: true, new: true }
+  );
+  await audit(req, { action: 'member.joiningFee', entity: 'AppSetting', entityId: MEMBER_JOINING_FEE_KEY, after: { fee: paise / 100 } });
+  res.json({ fee: paise / 100 });
+}
+
+/** Admin: soft-delete a member registered by mistake. */
+export async function deleteMember(req, res) {
+  if (!isAdmin(req.user)) throw new HttpError(403, 'Only an admin can delete a member');
+  if (!mongoose.isValidObjectId(req.params.id)) throw new HttpError(404, 'Member not found');
+  const m = await Member.findOne({ _id: req.params.id, isDeleted: false });
+  if (!m) throw new HttpError(404, 'Member not found');
+  m.isDeleted = true;
+  m.isActive = false;
+  m.updatedBy = req.user._id;
+  await m.save();
+  await audit(req, { action: 'member.delete', entity: 'Member', entityId: m._id, after: { code: m.code, name: m.name } });
+  res.json({ ok: true, id: String(m._id), code: m.code });
 }
