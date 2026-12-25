@@ -456,6 +456,7 @@ export default function EmployeeNewMember() {
   const { empUser, t } = useEmployeeApp();
   const navigate = useNavigate();
   const location = useLocation();
+  const appBase = location.pathname.startsWith('/supervisor') ? '/supervisor' : '/employee';
 
   // Active View Tab: 'new' (Registration Form) | 'recent' (Recent Members List)
   const [activeTab, setActiveTab] = useState('new');
@@ -1051,7 +1052,7 @@ export default function EmployeeNewMember() {
                   }}
                   onClick={() =>
                     navigate(
-                      `/employee/guarantor-nominee?member=${encodeURIComponent(
+                      `${appBase}/guarantor-nominee?member=${encodeURIComponent(
                         registrationSuccess.code || registrationSuccess.memberCode || ''
                       )}`
                     )
@@ -1858,7 +1859,7 @@ export default function EmployeeNewMember() {
                     </p>
                   </div>
                   <Link
-                    to="/employee/guarantor-nominee"
+                    to={`${appBase}/guarantor-nominee`}
                     className="emp-btn-primary"
                     style={{ textDecoration: 'none', padding: '8px 16px', fontSize: '0.82rem', whiteSpace: 'nowrap' }}
                   >
