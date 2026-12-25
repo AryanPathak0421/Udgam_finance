@@ -791,8 +791,24 @@ export function SupervisorBranchVisit({ onClose, onDone }) {
   const [busy, setBusy] = useState(false);
   const [cancellingId, setCancellingId] = useState('');
   const [errors, setErrors] = useState({});
-  const visitsApi = useApi(() => api.hr.supervisorVisits(supervisor ? { supervisor } : {}), [supervisor]);
-  const visits = visitsApi.data?.items || [];
+  const [visits, setVisits] = useState([]);
+  const [visitsLoading, setVisitsLoading] = useState(false);
+
+  const loadVisits = useCallback(async () => {
+    setVisitsLoading(true);
+    try {
+      const res = await api.hr.supervisorVisits(supervisor ? { supervisor } : {});
+      setVisits(res?.items || []);
+    } catch {
+      setVisits([]);
+    } finally {
+      setVisitsLoading(false);
+    }
+  }, [supervisor]);
+
+  useEffect(() => {
+    loadVisits();
+  }, [loadVisits]);
 
   const all = everyone.data?.items || [];
   const isSupervisor = (e) => Boolean(
@@ -815,7 +831,7 @@ export function SupervisorBranchVisit({ onClose, onDone }) {
       const r = await api.hr.createSupervisorVisit({ supervisor, branch, visitDate, notes });
       toast.success(`Visit scheduled for ${dmy(r.item.visitDate)} at ${r.item.branchCode} · Notification sent`);
       setNotes('');
-      visitsApi.reload();
+      loadVisits();
       if (onDone) onDone();
     } catch (err) {
       setErrors(err.errors || {});
@@ -830,7 +846,7 @@ export function SupervisorBranchVisit({ onClose, onDone }) {
     try {
       await api.hr.cancelSupervisorVisit(v.id);
       toast.success(`Visit on ${dmy(v.visitDate)} (${v.branchCode}) cancelled`);
-      visitsApi.reload();
+      loadVisits();
       if (onDone) onDone();
     } catch (err) {
       toast.error(err.message || 'Failed to cancel visit');
@@ -884,11 +900,11 @@ export function SupervisorBranchVisit({ onClose, onDone }) {
       <div style={{ marginTop: 18, borderTop: '1px solid var(--border, #e2e8f0)', paddingTop: 14 }}>
         <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: 8 }}>
           <strong>Supervisor Visit Records ({visits.length})</strong>
-          <button type="button" className="btn sm" onClick={() => visitsApi.reload()} disabled={visitsApi.loading}>
-            {visitsApi.loading ? 'Refreshing…' : 'Refresh'}
+          <button type="button" className="btn sm" onClick={loadVisits} disabled={visitsLoading}>
+            {visitsLoading ? 'Refreshing…' : 'Refresh'}
           </button>
         </div>
-        {visitsApi.loading && !visits.length ? (
+        {visitsLoading && !visits.length ? (
           <div className="muted small">Loading supervisor visit records…</div>
         ) : visits.length === 0 ? (
           <div className="muted small">No supervisor visits scheduled yet.</div>

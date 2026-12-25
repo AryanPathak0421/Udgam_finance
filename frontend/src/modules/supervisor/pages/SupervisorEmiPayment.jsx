@@ -553,6 +553,10 @@ export default function SupervisorEmiPayment() {
                 const isNotDueYet = Boolean(m.isNotDueYet);
                 const isDisabled = isPaidToday || isPending || isAdvance || isNotDueYet;
 
+                const dueAmt = Number(m.dueAmount ?? m.totalDue ?? m.emiAmount ?? 0);
+                const enteredAmt = Number(itemState.amount || 0);
+                const extraAdvance = !isDisabled && itemState.selected && dueAmt > 0 && enteredAmt > dueAmt ? (enteredAmt - dueAmt) : 0;
+
                 return (
                   <div
                     key={k}
@@ -560,49 +564,108 @@ export default function SupervisorEmiPayment() {
                     style={{
                       padding: 12,
                       marginBottom: 8,
-                      display: 'flex',
-                      alignItems: 'center',
-                      gap: 10,
+                      opacity: isAdvance || isPaidToday || isPending ? 0.85 : 1,
                       background: isAdvance ? '#fefce8' : isPending ? '#fff7ed' : isPaidToday ? '#f0fdf4' : itemState.selected ? 'rgba(37, 99, 235, 0.04)' : 'var(--sup-card-bg)',
                       border: isAdvance ? '1px dashed #ca8a04' : isPending ? '1px solid #ea580c' : isPaidToday ? '1px solid #86efac' : itemState.selected ? '1px solid var(--sup-primary)' : '1px solid var(--sup-border)',
                     }}
                   >
-                    <input
-                      type="checkbox"
-                      checked={Boolean(itemState.selected && !isDisabled)}
-                      disabled={isDisabled}
-                      onChange={() => toggleSelect(k)}
-                      style={{ width: 18, height: 18, cursor: isDisabled ? 'not-allowed' : 'pointer' }}
-                    />
-                    <div style={{ flex: 1 }}>
-                      <div style={{ fontSize: '0.9rem', fontWeight: 700 }}>
-                        {m.memberName || m.name}
-                        {m.isNpa && (
-                          <span style={{ marginLeft: 6, fontSize: '0.66rem', padding: '1px 6px', background: '#fee2e2', color: '#991b1b', borderRadius: 4 }}>
-                            NPA — tick manually
-                          </span>
-                        )}
-                      </div>
-                      <div style={{ fontSize: '0.72rem', color: 'var(--sup-text-muted)' }}>
-                        {m.memberCode} • Loan #{m.loanId} • EMI: ₹{m.emiAmount || 0}
-                      </div>
-                      {isPending && <div style={{ fontSize: '0.7rem', color: '#c2410c', fontWeight: 700 }}>⏳ Pending EMI Approval</div>}
-                      {isPaidToday && !isPending && <div style={{ fontSize: '0.7rem', color: '#15803d', fontWeight: 700 }}>✓ Paid Today</div>}
-                      {isNotDueYet && <div style={{ fontSize: '0.7rem', color: '#6b7280', fontWeight: 600 }}>Not due yet</div>}
-                      {m.oldDue > 0 && !isDisabled && (
-                        <div style={{ fontSize: '0.7rem', color: 'var(--sup-danger)', fontWeight: 600 }}>Overdue: ₹{m.oldDue}</div>
-                      )}
-                    </div>
-                    <div style={{ width: 96 }}>
+                    <div style={{ display: 'flex', alignItems: 'flex-start', gap: 10 }}>
                       <input
-                        type="number"
-                        className="sup-input"
-                        disabled={isDisabled || !itemState.selected}
-                        value={isDisabled ? '' : (itemState.amount ?? '')}
-                        onChange={(e) => handleAmountChange(k, e.target.value)}
-                        placeholder={isDisabled ? '—' : '₹0'}
-                        style={{ padding: '6px 8px', fontSize: '0.86rem', textAlign: 'right', fontWeight: 700 }}
+                        type="checkbox"
+                        checked={Boolean(itemState.selected && !isDisabled)}
+                        disabled={isDisabled}
+                        onChange={() => toggleSelect(k)}
+                        style={{ marginTop: 4, width: 18, height: 18, cursor: isDisabled ? 'not-allowed' : 'pointer' }}
                       />
+                      <div style={{ flex: 1 }}>
+                        <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'flex-start', gap: 8 }}>
+                          <div>
+                            <div style={{ fontSize: '0.92rem', fontWeight: 700, color: isPending ? '#c2410c' : isPaidToday ? '#15803d' : 'var(--sup-text)' }}>
+                              {m.memberName || m.name}
+                              {m.isNpa && (
+                                <span style={{ marginLeft: 6, fontSize: '0.66rem', padding: '1px 6px', background: '#fee2e2', color: '#991b1b', borderRadius: 4 }}>
+                                  NPA — tick manually
+                                </span>
+                              )}
+                            </div>
+                            <div style={{ fontSize: '0.74rem', color: 'var(--sup-text-muted)', marginTop: 1 }}>
+                              Code: <strong>{m.memberCode}</strong> • Loan A/c: <strong>{m.loanId}</strong>
+                            </div>
+                            <div style={{ fontSize: '0.78rem', color: '#059669', fontWeight: 700, marginTop: 2 }}>
+                              EMI Amount: ₹{Number(m.emiAmount || m.suggestedAmount || 0).toLocaleString('en-IN')}
+                              {m.oldDue > 0 && (
+                                <span style={{ color: '#dc2626', fontSize: '0.73rem', marginLeft: 6 }}>
+                                  • Overdue: ₹{Number(m.oldDue).toLocaleString('en-IN')}
+                                </span>
+                              )}
+                            </div>
+                            <div style={{ fontSize: '0.73rem', color: 'var(--sup-text-muted)', marginTop: 2 }}>
+                              Total Due: <strong>₹{Number(m.totalDue || m.emiAmount || 0).toLocaleString('en-IN')}</strong>
+                              {m.todayPaidAmount > 0 && (
+                                <span style={{ color: '#16a34a', fontWeight: 700 }}> • Collected: ₹{Number(m.todayPaidAmount).toLocaleString('en-IN')}</span>
+                              )}
+                              {m.dueAmount > 0 && m.dueAmount !== (m.totalDue || m.emiAmount) && (
+                                <span style={{ color: '#dc2626', fontWeight: 700 }}> • Remaining Due: ₹{Number(m.dueAmount).toLocaleString('en-IN')}</span>
+                              )}
+                            </div>
+                          </div>
+
+                          <div style={{ textAlign: 'right', flexShrink: 0 }}>
+                            {isAdvance ? (
+                              <span style={{ fontSize: '0.72rem', fontWeight: 800, color: '#a16207', background: '#fef08a', padding: '2px 8px', borderRadius: 6 }}>
+                                Advance ₹{Number(m.advanceAmount || m.todayPaidAmount || 0).toLocaleString('en-IN')}
+                              </span>
+                            ) : isPending ? (
+                              <span style={{ fontSize: '0.7rem', fontWeight: 800, color: '#c2410c', background: '#ffedd5', padding: '2px 8px', borderRadius: 6 }}>
+                                ✓ Paid ₹{m.pendingApprovalAmount || m.emiAmount} · Pending
+                              </span>
+                            ) : isPaidToday ? (
+                              <span style={{ fontSize: '0.72rem', fontWeight: 800, color: '#15803d', background: '#dcfce7', padding: '2px 8px', borderRadius: 6 }}>
+                                ✓ Paid
+                              </span>
+                            ) : isNotDueYet ? (
+                              <span style={{ fontSize: '0.7rem', fontWeight: 700, color: '#4b5563', background: '#f3f4f6', padding: '2px 8px', borderRadius: 6 }}>
+                                ⏳ Not Due Today
+                              </span>
+                            ) : m.dueAmount <= 0 ? (
+                              <span style={{ fontSize: '0.72rem', fontWeight: 700, color: '#4b5563', background: '#f3f4f6', padding: '2px 8px', borderRadius: 6 }}>
+                                Up to date
+                              </span>
+                            ) : m.oldDue > 0 ? (
+                              <span style={{ fontSize: '0.72rem', fontWeight: 800, color: '#dc2626', background: '#fee2e2', padding: '2px 8px', borderRadius: 6 }}>
+                                Due ₹{m.dueAmount} (Overdue ₹{m.oldDue})
+                              </span>
+                            ) : (
+                              <span style={{ fontSize: '0.72rem', fontWeight: 800, color: '#059669', background: '#ecfdf5', padding: '2px 8px', borderRadius: 6 }}>
+                                Due ₹{m.dueAmount}
+                              </span>
+                            )}
+                          </div>
+                        </div>
+
+                        <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', marginTop: 8 }}>
+                          <div>
+                            <span style={{ fontSize: '0.76rem', color: 'var(--sup-text-muted)' }}>EMI Amount:</span>
+                            {extraAdvance > 0 && (
+                              <span style={{ marginLeft: 8, fontSize: '0.72rem', fontWeight: 800, color: '#a16207', background: '#fef08a', padding: '1px 6px', borderRadius: 4 }}>
+                                + Advance ₹{extraAdvance.toLocaleString('en-IN')}
+                              </span>
+                            )}
+                          </div>
+                          <div style={{ display: 'flex', alignItems: 'center', gap: 4 }}>
+                            <span style={{ fontSize: '0.85rem', fontWeight: 700 }}>₹</span>
+                            <input
+                              type="number"
+                              className="sup-input"
+                              disabled={isDisabled || !itemState.selected}
+                              value={isDisabled ? '' : (itemState.amount ?? '')}
+                              onChange={(e) => handleAmountChange(k, e.target.value)}
+                              placeholder={isDisabled ? '—' : '₹0'}
+                              style={{ width: 96, padding: '5px 8px', fontSize: '0.86rem', textAlign: 'right', fontWeight: 700 }}
+                            />
+                          </div>
+                        </div>
+                      </div>
                     </div>
                   </div>
                 );
