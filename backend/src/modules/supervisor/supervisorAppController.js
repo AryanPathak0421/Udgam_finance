@@ -1789,18 +1789,21 @@ export async function decideStaffLeave(req, res) {
   }
 
   // Enforce EL balance check when approving Earned Leave (EL)
-  if (action === 'approved' && String(leave.type || '').toLowerCase() === 'earned') {
-    const targetEmp = await Employee.findById(leave.employee).select('joiningDate').lean();
-    if (targetEmp) {
-      const bal = await elBalance(targetEmp);
-      const alreadyCounted = originalStatus === 'pending' && ['earned', 'el'].includes(originalType) ? originalDays : 0;
-      const effectiveAvailable = Math.max(0, (bal.available || 0) + alreadyCounted);
-      if (Number(leave.days || 0) > effectiveAvailable) {
-        throw new HttpError(
-          422,
-          `Cannot approve ${leave.days} day(s) of Earned Leave. Available EL balance is only ${effectiveAvailable} day(s) (Carried: ${bal.opening}, Earned: ${bal.earned}, Used: ${Math.max(0, (bal.used || 0) - alreadyCounted)}).`
-        );
-      }
+  if (action === 'approved' && ['earned', 'el'].includes(String(leave.type || '').toLowerCase())) {
+    const targetEmp = (leave.employee ? await Employee.findById(leave.employee).select('joiningDate').lean() : null)
+      || (leave.employeeCode ? await Employee.findOne({ employeeCode: leave.employeeCode, isDeleted: false }).select('joiningDate').lean() : null);
+    if (!targetEmp) {
+      throw new HttpError(400, 'Employee record not found to verify Earned Leave balance.');
+    }
+    const bal = await elBalance(targetEmp);
+    const alreadyCounted = originalStatus === 'pending' && ['earned', 'el'].includes(originalType) ? originalDays : 0;
+    const usedWithoutThisLeave = Math.max(0, (bal.used || 0) - alreadyCounted);
+    const effectiveAvailable = Math.max(0, (bal.opening || 0) + (bal.earned || 0) - usedWithoutThisLeave);
+    if (Number(leave.days || 0) > effectiveAvailable) {
+      throw new HttpError(
+        422,
+        `Cannot approve ${leave.days} day(s) of Earned Leave. Available EL balance is only ${effectiveAvailable} day(s) (Carried: ${bal.opening}, Earned: ${bal.earned}, Used: ${usedWithoutThisLeave}).`
+      );
     }
   }
 
