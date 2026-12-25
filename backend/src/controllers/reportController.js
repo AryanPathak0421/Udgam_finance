@@ -810,7 +810,13 @@ Object.assign(REPORTS, {
       Branch.find({}).select('code name').lean(),
       LoanPayment.aggregate([
         { $match: { status: 'paid', ...bScope, paidOn: range } },
-        { $group: { _id: { $toUpper: { $ifNull: ['$employeeCode', ''] } }, amt: { $sum: { $ifNull: ['$totalAmountPaise', '$amountPaise'] } } } },
+        {
+          $group: {
+            _id: { $toUpper: { $ifNull: ['$employeeCode', ''] } },
+            amt: { $sum: { $ifNull: ['$totalAmountPaise', '$amountPaise'] } },
+            count: { $sum: { $cond: [{ $gt: [{ $size: { $ifNull: ['$lines', []] } }, 0] }, { $size: { $ifNull: ['$lines', []] } }, 1] } },
+          },
+        },
       ]),
       Member.aggregate([
         { $match: { isDeleted: false, ...bScope, joiningDate: range } },
@@ -836,7 +842,7 @@ Object.assign(REPORTS, {
           $group: {
             _id: { $toUpper: { $ifNull: ['$employeeCode', ''] } },
             qty: { $sum: { $ifNull: ['$quantity', 1] } },
-            amt: { $sum: { $ifNull: ['$totalAmountPaise', 0] } },
+            amt: { $sum: { $ifNull: ['$totalAmountPaise', { $multiply: [{ $ifNull: ['$totalAmount', 0] }, 100] }] } },
           },
         },
       ]),
@@ -854,6 +860,7 @@ Object.assign(REPORTS, {
           branch,
           staffName: name,
           staff: k,
+          disburseCount: 0,
           disburse: 0,
           newMembers: 0,
           newGroups: 0,
@@ -870,7 +877,7 @@ Object.assign(REPORTS, {
     };
 
     emps.forEach((e) => ensure(e.employeeCode, e.name, e.branch?.code || branchMap.get(String(e.branch)) || ''));
-    disbAgg.forEach((x) => { const r = ensure(x._id); if (r) r.disburse = rupees(x.amt); });
+    disbAgg.forEach((x) => { const r = ensure(x._id); if (r) { r.disburse = rupees(x.amt); r.disburseCount = x.count || 0; } });
     memAgg.forEach((x) => { const r = ensure(x._id); if (r) r.newMembers = x.n || 0; });
     grpAgg.forEach((x) => { const r = ensure(x._id); if (r) r.newGroups = x.n || 0; });
     emiAgg.forEach((x) => { const r = ensure(x._id); if (r) { r.collection = rupees(x.col); r.npaReceive = rupees(x.npa); } });
@@ -887,6 +894,7 @@ Object.assign(REPORTS, {
       noCall: true,
       summary: {
         staff: rows.length,
+        disburseCount: sumOf(rows, 'disburseCount'),
         disburse: sumOf(rows, 'disburse'),
         newMembers: sumOf(rows, 'newMembers'),
         newGroups: sumOf(rows, 'newGroups'),
