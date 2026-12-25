@@ -10,10 +10,11 @@ export default function SupervisorNpaRecovery() {
   const [mode, setMode] = useState('branch'); // 'branch' | 'center' | 'all'
   const [expandedId, setExpandedId] = useState(null);
 
-  // Dropdown filters (Point 4: Branch-wise, Center-wise, Staff-wise dropdowns)
+  // Dropdown & Search filters
   const [selectedBranch, setSelectedBranch] = useState('all');
   const [selectedCenter, setSelectedCenter] = useState('all');
   const [selectedStaff, setSelectedStaff] = useState('all');
+  const [searchQuery, setSearchQuery] = useState('');
 
   // Recovery modal
   const [selectedLoan, setSelectedLoan] = useState(null);
@@ -87,15 +88,20 @@ export default function SupervisorNpaRecovery() {
     return ['all', ...Array.from(set)];
   }, [allItems]);
 
-  // Apply dropdown filters
+  // Apply dropdown & search filters
   const filteredItems = useMemo(() => {
+    const q = searchQuery.trim().toLowerCase();
     return allItems.filter((it) => {
       if (selectedBranch !== 'all' && String(it.branchId) !== String(selectedBranch)) return false;
       if (selectedCenter !== 'all' && it.centerName !== selectedCenter) return false;
       if (selectedStaff !== 'all' && it.staffCode !== selectedStaff) return false;
+      if (q) {
+        const hay = `${it.memberName || ''} ${it.memberCode || ''} ${it.loanNo || ''} ${it.loanId || ''} ${it.memberMobile || ''} ${it.centerName || ''} ${it.staffCode || ''}`.toLowerCase();
+        if (!hay.includes(q)) return false;
+      }
       return true;
     });
-  }, [allItems, selectedBranch, selectedCenter, selectedStaff]);
+  }, [allItems, selectedBranch, selectedCenter, selectedStaff, searchQuery]);
 
   const totalFilteredAmount = filteredItems.reduce((sum, it) => sum + (it.balanceAmount || 0), 0);
 
@@ -119,7 +125,17 @@ export default function SupervisorNpaRecovery() {
         }}
       >
         <div style={{ fontSize: '0.78rem', fontWeight: 700, color: 'var(--sup-text-muted)', marginBottom: 8 }}>
-          FILTER BY BRANCH, CENTER & STAFF:
+          FILTER BY BRANCH, CENTER, STAFF &amp; SEARCH:
+        </div>
+        <div style={{ marginBottom: 8 }}>
+          <input
+            type="text"
+            className="sup-input"
+            placeholder="Search by member name, code, loan #, mobile or staff…"
+            value={searchQuery}
+            onChange={(e) => setSearchQuery(e.target.value)}
+            style={{ fontSize: '0.82rem', padding: '7px 10px' }}
+          />
         </div>
         <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(130px, 1fr))', gap: 8 }}>
           <div>
