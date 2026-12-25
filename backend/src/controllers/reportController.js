@@ -804,8 +804,9 @@ Object.assign(REPORTS, {
     const toEnd = new Date(to.getTime() + DAY - 1);
     const range = { $gte: from, $lte: toEnd };
 
-    const [emps, branches, disbAgg, memAgg, grpAgg, emiAgg, prodAgg] = await Promise.all([
-      Employee.find({ isDeleted: false, status: 'active', ...bScope }).select('employeeCode name branch').populate('branch', 'code name').lean(),
+    const [emps, blockedList, branches, disbAgg, memAgg, grpAgg, emiAgg, prodAgg] = await Promise.all([
+      Employee.find({ isDeleted: false, status: 'active', isBlocked: { $ne: true }, ...bScope }).select('employeeCode name branch').populate('branch', 'code name').lean(),
+      blockedCodes(),
       Branch.find({}).select('code name').lean(),
       LoanPayment.aggregate([
         { $match: { status: 'paid', ...bScope, paidOn: range } },
@@ -841,11 +842,12 @@ Object.assign(REPORTS, {
       ]),
     ]);
 
+    const blockedSet = new Set((blockedList || []).map((c) => String(c || '').trim().toUpperCase()).filter(Boolean));
     const branchMap = new Map(branches.map((b) => [String(b._id), b.code || '']));
     const map = new Map();
     const ensure = (code, name = '', branch = '') => {
       const k = String(code || '').trim().toUpperCase();
-      if (!k) return null;
+      if (!k || blockedSet.has(k)) return null;
       if (!map.has(k)) {
         map.set(k, {
           key: k,
