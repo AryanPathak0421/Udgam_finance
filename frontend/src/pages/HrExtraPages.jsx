@@ -807,10 +807,38 @@ export function LeaveApply() {
       <div className="panel">
         <h3 className="section-title">EL balance{balances.data?.financialYear ? ` — financial year ${balances.data.financialYear}` : ''}</h3>
         <Body list={balances} empty="No employee.">{() => (
-          <div className="table-wrap" style={{ maxHeight: 260, overflow: 'auto' }}>
+          <div className="table-wrap" style={{ maxHeight: 340, overflow: 'auto' }}>
             <table className="data-table">
-              <thead><tr><th>Employee</th><th>Branch</th><th className="num">Carried</th><th className="num">Earned</th><th className="num">Taken</th><th className="num">Available</th></tr></thead>
-              <tbody>{balances.data.items.map((b) => <tr key={b.id}><td data-label="Employee"><strong>{b.employeeCode}</strong> {b.name}</td><td data-label="Branch">{branchLabel(b.branch)}</td><td data-label="Carried" className="num">{b.opening}</td><td data-label="Earned" className="num">{b.earned}</td><td data-label="Taken" className="num">{b.used}</td><td data-label="Available" className="num"><strong>{b.available}</strong></td></tr>)}</tbody>
+              <thead><tr><th>Employee</th><th>Branch</th><th className="num">Carried</th><th className="num">Earned</th><th className="num">Taken</th><th className="num">Due EL</th><th className="num">Basic</th><th className="num">Per Day</th><th className="num">Due Amount</th><th>Pay (April Salary)</th></tr></thead>
+              <tbody>{balances.data.items.map((b) => (
+                <tr key={b.id}>
+                  <td data-label="Employee"><strong>{b.employeeCode}</strong> {b.name}</td>
+                  <td data-label="Branch">{branchLabel(b.branch)}</td>
+                  <td data-label="Carried" className="num">{b.opening}</td>
+                  <td data-label="Earned" className="num">{b.earned}</td>
+                  <td data-label="Taken" className="num">{b.used}</td>
+                  <td data-label="Due EL" className="num"><strong>{b.available}</strong></td>
+                  <td data-label="Basic" className="num">{inr(b.basicSalary)}</td>
+                  <td data-label="Per Day" className="num">{inr(b.perDayRate)}</td>
+                  <td data-label="Due Amount" className="num"><strong>{inr(b.dueAmount)}</strong></td>
+                  <td data-label="Pay">
+                    {b.encashed ? (
+                      <span className="badge green">Paid ({b.encashed.salaryMonth}: {inr(b.encashed.amount)})</span>
+                    ) : b.available > 0 && b.basicSalary > 0 ? (
+                      <button
+                        type="button"
+                        className="btn sm primary"
+                        disabled={sv.busy}
+                        onClick={() => sv.run(() => api.hr.payLeaveBalance({ employee: b.id }), (r) => r.message || 'Paid into April salary')}
+                      >
+                        Pay {inr(b.dueAmount)}
+                      </button>
+                    ) : (
+                      <span className="muted small">—</span>
+                    )}
+                  </td>
+                </tr>
+              ))}</tbody>
             </table>
           </div>
         )}</Body>

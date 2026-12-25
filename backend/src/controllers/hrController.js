@@ -13,7 +13,7 @@ import { asString, parseDateOnly, HttpError, startOfToday, todayDateString } fro
 import { toMinor } from '../utils/money.js';
 import { lookupPincode } from '../services/lookup.js';
 import crypto from 'crypto';
-import { Leave, SupervisorVisit, Resignation } from '../models/HrExtra.js';
+import { Leave, SupervisorVisit, Resignation, LeaveEncashment } from '../models/HrExtra.js';
 import { offDaysFor, isOff, nextWorking } from '../services/holidays.js';
 import { notifyEmployee } from '../services/hrNotify.js';
 import { ensureEmployees } from '../services/employeeSync.js';
@@ -1425,16 +1425,12 @@ export async function generateSalary(req, res) {
   const holidayRows = await Holiday.find({ isDeleted: false, isActive: true, date: { $gte: back, $lt: toEnd } }).select('date branch').lean();
   const holidaysOf = (e) => new Set(holidayRows.filter((h) => !h.branch || String(h.branch) === String(e.branch?._id)).map((h) => iso(h.date)));
 
-  // Point 30: EL Balance due encashment in March
-  const isMarch = Boolean(month && String(month).endsWith('-03'));
-  let elMap = new Map();
-  if (isMarch) {
-    try {
-      const elBalancesMap = await elBalances(emps, range.to);
-      elMap = new Map(emps.map((e) => [String(e._id), (elBalancesMap.get(String(e._id))?.available || 0)]));
-    } catch (err) {
-      console.warn('EL balance lookup failed', err.message);
-    }
+  // Point 21: Paid EL Balance encashment added to April month salary (not before April)
+  const isApril = Boolean(month && String(month).endsWith('-04'));
+  const elEncashMap = new Map();
+  if (isApril) {
+    const encashRows = await LeaveEncashment.find({ salaryMonth: month, employee: { $in: emps.map((e) => e._id) } }).select('employee amountPaise').lean();
+    encashRows.forEach((ec) => elEncashMap.set(String(ec.employee), ec.amountPaise || 0));
   }
 
   let made = 0; let updated = 0; let keptPaid = 0; let noSalary = 0;
@@ -1447,7 +1443,7 @@ export async function generateSalary(req, res) {
     // what was changed by hand on the slip stays; a slip from before the lines existed keeps its bonus and other deduction
     const kept = new Map((ex?.lines || []).filter((l) => l.manual).map((l) => [l.key, l.amountPaise]));
     if (ex && !ex.lines?.length) { if (ex.bonusPaise) kept.set('bonus', ex.bonusPaise); if (ex.otherDeductionPaise) kept.set('other', ex.otherDeductionPaise); }
-    const lines = buildLines(e, c.payableDays / range.days, variable.get(String(e.employeeCode || '').toUpperCase()), securityCut.get(String(e._id)) || 0, kept, month, elMap.get(String(e._id)) || 0);
+    const lines = buildLines(e, c.payableDays / range.days, variable.get(String(e.employeeCode || '').toUpperCase()), securityCut.get(String(e._id)) || 0, kept, month, 0, elEncashMap.get(String(e._id)) || 0);
     const tots = totalsOf(lines);
     // Point 16: Allocate salary by the branch where the employee (Supervisor/HR/IT/Accounts) was present on each date
     const empMarks = marks.get(String(e._id)) || new Map();

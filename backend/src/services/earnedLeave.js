@@ -1,4 +1,4 @@
-import { Leave } from '../models/HrExtra.js';
+import { Leave, LeaveEncashment } from '../models/HrExtra.js';
 
 /**
  * Earned leave (EL), the only leave the company gives: 1 for every month, 12 for a financial year (April to March).
@@ -11,11 +11,11 @@ const idx = (d) => d.getUTCFullYear() * 12 + d.getUTCMonth();
 export const fyStartOf = (d) => new Date(Date.UTC(d.getUTCMonth() >= 3 ? d.getUTCFullYear() : d.getUTCFullYear() - 1, 3, 1));
 export const fyLabel = (start) => `${start.getUTCFullYear()}-${String((start.getUTCFullYear() + 1) % 100).padStart(2, '0')}`;
 
-/** The first month an employee earns EL in (a month index), or null when the joining date is not known. */
+/** The first month an employee earns EL in (joining month itself, 1 EL per month), or null when joining date is not known. */
 function firstMonth(join) {
   if (!join) return null;
   const j = new Date(join);
-  return idx(j) + (j.getUTCDate() <= 15 ? 0 : 1);
+  return idx(j);
 }
 
 /** The days of EL an employee earned in the months from `fromIdx` to `toIdx` (inclusive). Capped at 12 per financial year. */
@@ -40,15 +40,27 @@ export function balanceOf(emp, taken, asOf = new Date()) {
   return { financialYear: fyLabel(fy), opening, earned, used, available: Math.max(opening + earned - used, 0), perYear: 12, joiningKnown: Boolean(emp?.joiningDate) };
 }
 
-/** EL and leaves that are applied for or approved (not rejected) of the employees. */
+/** EL and leaves that are applied for or approved (not rejected), plus encashed EL days, of the employees. */
 async function takenBy(ids) {
-  const rows = await Leave.find({
-    employee: { $in: ids },
-    status: { $in: ['pending', 'approved'] },
-    type: { $in: ['earned', 'Earned', 'EL', 'el'] },
-  }).select('employee from days type').lean();
+  const [rows, encashments] = await Promise.all([
+    Leave.find({
+      employee: { $in: ids },
+      status: { $in: ['pending', 'approved'] },
+      type: { $in: ['earned', 'Earned', 'EL', 'el'] },
+    }).select('employee from days type').lean(),
+    LeaveEncashment.find({ employee: { $in: ids } }).select('employee financialYear days paidAt').lean(),
+  ]);
   const by = new Map();
   rows.forEach((l) => { const k = String(l.employee); if (!by.has(k)) by.set(k, []); by.get(k).push(l); });
+  encashments.forEach((ec) => {
+    const k = String(ec.employee);
+    if (!by.has(k)) by.set(k, []);
+    const fyStartYear = Number(String(ec.financialYear || '').split('-')[0]);
+    const from = Number.isFinite(fyStartYear) && fyStartYear > 2000
+      ? new Date(Date.UTC(fyStartYear, 3, 1))
+      : (ec.paidAt || new Date());
+    by.get(k).push({ employee: ec.employee, from, days: ec.days || 0, type: 'encashment' });
+  });
   return by;
 }
 

@@ -701,15 +701,20 @@ export function LoanLedger() {
                 </div>
                 <div className="table-wrap">
                   <table className="data-table">
-                    <thead><tr><th>No.</th><th>Due date</th><th className="num">EMI</th><th className="num">Paid</th><th className="num">Balance</th><th>Status</th><th>Paid on · receipt</th></tr></thead>
+                    <thead><tr><th>No.</th><th>Due date</th><th className="num">EMI</th><th className="num">Paid</th><th className="num">Balance</th><th>Status</th><th>Paid on · receipt · Paid by</th></tr></thead>
                     <tbody>
-                      {b.schedule.map((s) => (
+                      {b.schedule.map((s) => {
+                        const firstRcpt = String(s.receiptNo || '').split(',')[0].trim();
+                        const rec = (data.receipts || []).find((r) => r.receiptNo === firstRcpt || r.receiptNo === s.receiptNo);
+                        const paidBy = rec?.by ? `${rec.by}${rec.byName ? ` — ${rec.byName}` : ''}` : '';
+                        return (
                         <tr key={s.no}>
                           <td data-label="No.">{s.no}</td><td data-label="Due date">{dmy(s.dueDate)}</td><td data-label="EMI" className="num">{inr(s.amount)}</td><td data-label="Paid" className="num">{inr(s.paid)}</td><td data-label="Balance" className="num">{inr(s.remaining)}</td>
                           <td data-label="Status"><span className={`badge ${STATUS[s.status] || 'grey'}`}>{s.partial ? 'Part paid' : cap(s.status)}</span>{s.overdueDays > 0 && <span className="muted small"> {s.overdueDays}d late</span>}</td>
-                          <td data-label="Paid on">{s.paidOn ? `${dmy(s.paidOn)} · ${s.receiptNo}${MODE_LABEL[(data.receipts || []).find((r) => r.receiptNo === s.receiptNo)?.payMode] ? ` · ${MODE_LABEL[(data.receipts || []).find((r) => r.receiptNo === s.receiptNo)?.payMode]} paid` : ''}` : '—'}</td>
+                          <td data-label="Paid on">{s.paidOn ? `${dmy(s.paidOn)} · ${s.receiptNo}${MODE_LABEL[rec?.payMode] ? ` · ${MODE_LABEL[rec.payMode]} paid` : ''}${paidBy ? ` · by ${paidBy}` : ''}` : '—'}</td>
                         </tr>
-                      ))}
+                        );
+                      })}
                     </tbody>
                   </table>
                 </div>
@@ -719,12 +724,12 @@ export function LoanLedger() {
             {data.receipts.length === 0 ? <div className="muted">No EMI has been received yet.</div> : (
               <div className="table-wrap">
                 <table className="data-table">
-                  <thead><tr><th>Receipt</th><th>Date</th><th>Borrower</th><th>Installments</th><th className="num">Amount</th><th>By</th></tr></thead>
+                  <thead><tr><th>Receipt</th><th>Date</th><th>Borrower</th><th>Installments</th><th className="num">Amount</th><th>Paid by</th></tr></thead>
                   <tbody>
                     {data.receipts.map((r) => (
                       <tr key={r.receiptNo}>
                         <td data-label="Receipt"><strong>{r.receiptNo}</strong></td><td data-label="Date">{dmy(r.date)}</td><td data-label="Borrower">{r.memberCode} {r.memberName}</td><td data-label="Installments">{r.installments}</td>
-                        <td data-label="Amount" className="num">{inr(r.amount)}</td><td data-label="By">{MODE_LABEL[r.payMode] || r.payMode} · {r.by || '—'}</td>
+                        <td data-label="Amount" className="num">{inr(r.amount)}</td><td data-label="Paid by">{MODE_LABEL[r.payMode] || r.payMode} · {r.by ? `${r.by}${r.byName ? ` — ${r.byName}` : ''}` : '—'}</td>
                       </tr>
                     ))}
                   </tbody>

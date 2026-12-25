@@ -806,11 +806,27 @@ async function loanLedger(req) {
   const detail = await new Promise((resolve, reject) => {
     loanDetail({ user: req.user, params: { id: String(p._id) } }, { json: resolve }).catch(reject);
   });
-  const receipts = await EmiPayment.find({ loanPayment: p._id, status: 'paid' }).sort({ paidOn: 1, createdAt: 1 }).select('receiptNo paidOn memberCode memberName amountPaise payMode type installments employeeCode').lean();
+  const receipts = await EmiPayment.find({ loanPayment: p._id, status: 'paid' }).sort({ paidOn: 1, createdAt: 1 }).select('receiptNo paidOn memberCode memberName amountPaise payMode type installments employeeCode createdBy').populate('createdBy', 'employeeCode name username').lean();
+  const names = await staffNames(receipts.map((e) => e.employeeCode || e.createdBy?.employeeCode).filter(Boolean));
   const settled = await LoanSettlement.find({ loanPayment: p._id, status: 'active' }).select('kind receiptNo memberCode settledOn amountPaise waiverPaise').lean();
   return {
     ...detail,
-    receipts: receipts.map((e) => ({ receiptNo: e.receiptNo, date: iso(e.paidOn), memberCode: e.memberCode, memberName: e.memberName, installments: (e.installments || []).join(', '), amount: rupees(e.amountPaise), payMode: e.payMode, type: e.type, by: e.employeeCode || '' })),
+    receipts: receipts.map((e) => {
+      const code = String(e.employeeCode || e.createdBy?.employeeCode || '').trim();
+      const byName = (code ? names.get(code.toUpperCase()) : '') || e.createdBy?.name || e.createdBy?.username || '';
+      return {
+        receiptNo: e.receiptNo,
+        date: iso(e.paidOn),
+        memberCode: e.memberCode,
+        memberName: e.memberName,
+        installments: (e.installments || []).join(', '),
+        amount: rupees(e.amountPaise),
+        payMode: e.payMode,
+        type: e.type,
+        by: code,
+        byName,
+      };
+    }),
     settlements: settled.map((s) => ({ kind: s.kind, receiptNo: s.receiptNo, memberCode: s.memberCode, date: iso(s.settledOn), amount: rupees(s.amountPaise), waiver: rupees(s.waiverPaise) })),
   };
 }

@@ -19,7 +19,7 @@ export const EARN_AUTO = [
   ['grt', 'New group / member joining commission'],
   ['senior', 'Senior commission (supervisor)'],
   ['npaRecovery', 'NPA recovery commission'],
-  ['elEncashment', 'EL balance encashment (March)'],
+  ['elEncashment', 'EL balance encashment (April)'],
   ['bonus', 'Bonus / addition'],
 ];
 export const DEDUCTIONS = [
@@ -128,7 +128,7 @@ export async function loadVariable(month, range, codes, supervisorCodes) {
  * `kept` the lines changed by hand on the slip that is being generated again.
  * `elBalanceDays` is the remaining due EL balance for March auto encashment.
  */
-export function buildLines(emp, ratio, variable, priorSecurity, kept = new Map(), month, elBalanceDays = 0) {
+export function buildLines(emp, ratio, variable, priorSecurity, kept = new Map(), month, elBalanceDays = 0, elEncashmentOverridePaise = 0) {
   const fixed = fixedOf(emp, month);
   const grown = month ? yearlyIncrements(emp, month) : 0;
   const pct = emp.yearlyIncrementPercent ?? 10;
@@ -152,9 +152,11 @@ export function buildLines(emp, ratio, variable, priorSecurity, kept = new Map()
   const absentDaysApprox = Math.max(30 - payableDaysApprox, 0);
   const absentDeduction = Math.round(dailyRatePaise * absentDaysApprox);
 
-  // Point 30: EL Balance encashment auto added to March month salary: EL Due Balance * (Basic + Fuel) / 30
-  const isMarch = month && String(month).endsWith('-03');
-  const elEncashmentPaise = isMarch && elBalanceDays > 0 ? Math.round(dailyRatePaise * elBalanceDays) : 0;
+  // Point 21: Paid EL Balance encashment is added to April month salary (not before April)
+  const isApril = month && String(month).endsWith('-04');
+  const elEncashmentPaise = isApril
+    ? (elEncashmentOverridePaise > 0 ? elEncashmentOverridePaise : (elBalanceDays > 0 ? Math.round(((fixed.basic || 0) / 30) * elBalanceDays) : 0))
+    : 0;
 
   const auto = {
     ...fixed,

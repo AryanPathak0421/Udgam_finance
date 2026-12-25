@@ -1,16 +1,16 @@
 import mongoose from 'mongoose';
-import { Employee, Attendance, Department, Designation } from '../models/Hr.js';
-import { TargetTask, RoomRent, RentParty, Task, TASK_STATUS, Complaint, COMPLAINT_STATUS, Requirement, REQUIREMENT_STATUS, Leave, LEAVE_TYPES, Resignation, EmployeeChange } from '../models/HrExtra.js';
+import { Employee, Attendance, Department, Designation, Salary } from '../models/Hr.js';
+import { TargetTask, RoomRent, RentParty, Task, TASK_STATUS, Complaint, COMPLAINT_STATUS, Requirement, REQUIREMENT_STATUS, Leave, LeaveEncashment, LEAVE_TYPES, Resignation, EmployeeChange } from '../models/HrExtra.js';
 import { User } from '../models/User.js';
 import { Rank } from '../models/Rank.js';
 import { Member } from '../models/Member.js';
 import { Group } from '../models/Group.js';
 import { EmiPayment } from '../models/EmiPayment.js';
 import { LoanPayment } from '../models/LoanPayment.js';
-import { elBalance, elBalances } from '../services/earnedLeave.js';
+import { elBalance, elBalances, fyStartOf } from '../services/earnedLeave.js';
 import { notifyEmployee } from '../services/hrNotify.js';
 import { notifyApprovers } from '../services/notify.js';
-import { EARN_FIXED, fixedOf } from '../services/salaryLines.js';
+import { EARN_FIXED, fixedOf, totalsOf } from '../services/salaryLines.js';
 import { sendMail, mailConfigured, formatMailError } from '../services/mailer.js';
 import { AppUser } from '../models/AppUser.js';
 import { Branch } from '../models/Branch.js';
@@ -968,16 +968,107 @@ export async function blockEmployee(req, res) {
 /** The EL of one employee: carried from the earlier years, earned this financial year, taken, and what can be taken now. */
 export async function leaveBalance(req, res) {
   const e = await employeeOf(req, req.query.employee);
-  res.json({ balance: await elBalance(e) });
+  const b = await elBalance(e);
+  const basicPaise = e.salaryStructure?.basic || 0;
+  const perDayPaise = Math.round(basicPaise / 30);
+  const dueAmountPaise = Math.round((basicPaise / 30) * (b.available || 0));
+  const encashed = await LeaveEncashment.findOne({ employee: e._id, financialYear: b.financialYear }).lean();
+  res.json({
+    balance: {
+      ...b,
+      basicSalary: rupees(basicPaise),
+      perDayRate: rupees(perDayPaise),
+      dueAmount: rupees(dueAmountPaise),
+      encashed: encashed ? { salaryMonth: encashed.salaryMonth, days: encashed.days, amount: rupees(encashed.amountPaise), paidAt: encashed.paidAt } : null,
+    },
+  });
 }
 
 /** The EL of every working employee of the branch(es). */
 export async function leaveBalances(req, res) {
-  const emps = await Employee.find({ isDeleted: false, status: 'active', ...scope(req) }).select('employeeCode name branch joiningDate').populate(POP_BRANCH).sort({ employeeCode: 1 }).limit(2000).lean();
+  const emps = await Employee.find({ isDeleted: false, status: 'active', ...scope(req) }).select('employeeCode name branch joiningDate salaryStructure').populate(POP_BRANCH).sort({ employeeCode: 1 }).limit(2000).lean();
   const bal = await elBalances(emps);
+  const fy = bal.values().next().value?.financialYear || '';
+  const encashRows = fy
+    ? await LeaveEncashment.find({ employee: { $in: emps.map((e) => e._id) }, financialYear: fy }).lean()
+    : [];
+  const encashMap = new Map(encashRows.map((ec) => [String(ec.employee), ec]));
   const q = asString(req.query.q).toLowerCase();
-  const items = emps.map((e) => ({ id: e._id, employeeCode: e.employeeCode, name: e.name, branch: brRef(e.branch), joiningDate: iso(e.joiningDate), ...bal.get(String(e._id)) })).filter((x) => !q || [x.employeeCode, x.name].some((v) => String(v).toLowerCase().includes(q)));
-  res.json({ items, financialYear: items[0]?.financialYear || '' });
+  const items = emps.map((e) => {
+    const b = bal.get(String(e._id)) || { opening: 0, earned: 0, used: 0, available: 0, financialYear: fy };
+    const basicPaise = e.salaryStructure?.basic || 0;
+    const perDayPaise = Math.round(basicPaise / 30);
+    const dueAmountPaise = Math.round((basicPaise / 30) * (b.available || 0));
+    const ec = encashMap.get(String(e._id));
+    return {
+      id: e._id,
+      employeeCode: e.employeeCode,
+      name: e.name,
+      branch: brRef(e.branch),
+      joiningDate: iso(e.joiningDate),
+      ...b,
+      basicSalary: rupees(basicPaise),
+      perDayRate: rupees(perDayPaise),
+      dueAmount: rupees(dueAmountPaise),
+      encashed: ec ? { salaryMonth: ec.salaryMonth, days: ec.days, amount: rupees(ec.amountPaise), paidAt: ec.paidAt } : null,
+    };
+  }).filter((x) => !q || [x.employeeCode, x.name].some((v) => String(v).toLowerCase().includes(q)));
+  res.json({ items, financialYear: items[0]?.financialYear || fy });
+}
+
+/** Pay due EL balance: calculated from Basic / 30 * remaining EL, and scheduled into April month's salary (not before April). */
+export async function payLeaveBalance(req, res) {
+  const e = await employeeOf(req, req.body?.employee);
+  const b = await elBalance(e);
+  if (!b.available || b.available <= 0) throw invalid({ employee: 'No due EL balance left to pay' });
+  const existing = await LeaveEncashment.findOne({ employee: e._id, financialYear: b.financialYear }).lean();
+  if (existing) throw new HttpError(409, `EL balance for ${b.financialYear} is already paid (April ${existing.salaryMonth})`);
+
+  const basicPaise = e.salaryStructure?.basic || 0;
+  if (basicPaise <= 0) throw invalid({ employee: 'Basic salary is not set for this employee (Set Salary first)' });
+  const perDayPaise = Math.round(basicPaise / 30);
+  const amountPaise = Math.round((basicPaise / 30) * b.available);
+
+  // Target April month salary (April at the end of this financial year, never before April)
+  const fyStart = fyStartOf(new Date());
+  const salaryMonth = `${fyStart.getUTCFullYear() + 1}-04`;
+
+  const ec = await LeaveEncashment.create({
+    employee: e._id,
+    employeeCode: e.employeeCode,
+    financialYear: b.financialYear,
+    salaryMonth,
+    days: b.available,
+    basicPaise,
+    perDayPaise,
+    amountPaise,
+    paidAt: new Date(),
+    paidByCode: req.user.employeeCode || '',
+  });
+
+  // If April salary slip is already generated (and not paid), add elEncashment into that April slip right away
+  const aprilSlip = await Salary.findOne({ employee: e._id, month: salaryMonth });
+  if (aprilSlip && aprilSlip.status !== 'paid') {
+    const lines = (aprilSlip.lines || []).map((l) => (l.toObject ? l.toObject() : { ...l }));
+    const idxLine = lines.findIndex((l) => l.key === 'elEncashment');
+    if (idxLine >= 0) {
+      lines[idxLine].amountPaise = amountPaise;
+      lines[idxLine].label = 'EL balance encashment (April)';
+    } else {
+      lines.push({ key: 'elEncashment', label: 'EL balance encashment (April)', side: 'earn', amountPaise, manual: false });
+    }
+    const tots = totalsOf(lines);
+    aprilSlip.lines = lines;
+    Object.assign(aprilSlip, tots);
+    await aprilSlip.save();
+  }
+
+  await audit(req, { action: 'leave.encash', entity: 'LeaveEncashment', entityId: ec._id, after: { employee: e.employeeCode, days: b.available, amount: rupees(amountPaise), salaryMonth } });
+  res.status(201).json({
+    ok: true,
+    message: `Due EL (${b.available} days = ₹${rupees(amountPaise)}) paid and added to April (${salaryMonth}) salary`,
+    encashment: { salaryMonth, days: b.available, amount: rupees(amountPaise) },
+  });
 }
 
 // ---- Target tasks ---------------------------------------------------------------------------------------------------------------------

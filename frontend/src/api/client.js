@@ -263,6 +263,7 @@ export const api = {
     createRoomRent: (data) => request('/hr/room-rents', { method: 'POST', body: data }),
     leaveBalance: (employee) => request(`/hr/leave-balance${qs({ employee })}`),
     leaveBalances: (params) => request(`/hr/leave-balances${qs(params)}`),
+    payLeaveBalance: (data) => request('/hr/leave-balances/pay', { method: 'POST', body: data }),
     targetOptions: () => request('/hr/target-tasks/options'),
     targetTasks: (params) => request(`/hr/target-tasks${qs(params)}`),
     pendingOldTargets: () => request('/hr/target-tasks/pending-old'),

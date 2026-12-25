@@ -266,3 +266,22 @@ const supervisorVisitSchema = new mongoose.Schema(
 supervisorVisitSchema.index({ supervisor: 1, visitDate: 1 });
 supervisorVisitSchema.index({ branch: 1, visitDate: 1 });
 export const SupervisorVisit = mongoose.model('SupervisorVisit', supervisorVisitSchema);
+
+const leaveEncashmentSchema = new mongoose.Schema(
+  {
+    employee: { ...ref('Employee'), required: true },
+    employeeCode: String,
+    financialYear: { type: String, required: true },
+    salaryMonth: { type: String, required: true }, // April month YYYY-04
+    days: { type: Number, required: true, min: 1 },
+    basicPaise: { type: Number, required: true },
+    perDayPaise: { type: Number, required: true },
+    amountPaise: { type: Number, required: true },
+    paidAt: { type: Date, default: Date.now },
+    paidByCode: String,
+  },
+  { timestamps: true }
+);
+leaveEncashmentSchema.index({ employee: 1, financialYear: 1 }, { unique: true });
+leaveEncashmentSchema.index({ salaryMonth: 1 });
+export const LeaveEncashment = mongoose.model('LeaveEncashment', leaveEncashmentSchema);

@@ -152,9 +152,9 @@ export async function listAppUsers(req, res) {
       await User.updateOne({ _id: u._id }, { $set: { name: resolvedName } }).catch(() => {});
     }
 
-    // Fix login stopped for non-blocked employees: ensure both AppUser and User are active
+    // Fix login stopped for non-blocked employees ONLY if not intentionally deactivated
     const isEmpBlocked = Boolean(emp?.isBlocked);
-    if (!isEmpBlocked) {
+    if (!isEmpBlocked && !a.deactivatedAt) {
       if (!a.isActive) {
         a.isActive = true;
         await AppUser.updateOne({ _id: a._id }, { $set: { isActive: true } }).catch(() => {});

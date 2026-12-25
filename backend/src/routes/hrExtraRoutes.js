@@ -2,7 +2,7 @@ import { Router } from 'express';
 import { requireAuth, requireRole } from '../middleware/auth.js';
 import { asyncHandler as h } from '../utils/http.js';
 import {
-  leaveBalance, leaveBalances, targetOptions, createTargetTask, listTargetTasks, pendingOldTargets, setTargetD6, cancelTargetTask, listRoomRents, createRoomRent, cancelRoomRent, roomRentPhoto, listRentParties, getRentParty, createRentParty, updateRentParty, deleteRentParty, listTasks, createTask, setTaskStatus, listComplaints, createComplaint, setComplaintStatus,
+  leaveBalance, leaveBalances, payLeaveBalance, targetOptions, createTargetTask, listTargetTasks, pendingOldTargets, setTargetD6, cancelTargetTask, listRoomRents, createRoomRent, cancelRoomRent, roomRentPhoto, listRentParties, getRentParty, createRentParty, updateRentParty, deleteRentParty, listTasks, createTask, setTaskStatus, listComplaints, createComplaint, setComplaintStatus,
   listRequirements, createRequirement, decideRequirement, listLeaves, applyLeave, decideLeave, listResignations, applyResignation, decideResignation,
   listChanges, createChange, decideChange, sendJoiningLetterEmail, letterhead, blockEmployee,
 } from '../controllers/hrExtraController.js';
@@ -17,6 +17,7 @@ router.post('/hr/room-rents', requireAuth, requireRole(...HR), h(createRoomRent)
 router.get('/hr/room-rents/:id/photo', requireAuth, requireRole(...HR), h(roomRentPhoto));
 router.get('/hr/leave-balance', requireAuth, requireRole(...HR), h(leaveBalance));
 router.get('/hr/leave-balances', requireAuth, requireRole(...HR), h(leaveBalances));
+router.post('/hr/leave-balances/pay', requireAuth, requireRole(...HR), h(payLeaveBalance));
 router.get('/hr/target-tasks/options', requireAuth, requireRole(...MGMT), h(targetOptions));
 router.get('/hr/target-tasks/pending-old', requireAuth, requireRole(...HR), h(pendingOldTargets));
 router.get('/hr/target-tasks', requireAuth, requireRole(...HR), h(listTargetTasks));
