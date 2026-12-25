@@ -789,7 +789,10 @@ export function SupervisorBranchVisit({ onClose, onDone }) {
   });
   const [notes, setNotes] = useState('');
   const [busy, setBusy] = useState(false);
+  const [cancellingId, setCancellingId] = useState('');
   const [errors, setErrors] = useState({});
+  const visitsApi = useApi(() => api.hr.supervisorVisits(supervisor ? { supervisor } : {}), [supervisor]);
+  const visits = visitsApi.data?.items || [];
 
   const all = everyone.data?.items || [];
   const isSupervisor = (e) => Boolean(
@@ -811,8 +814,9 @@ export function SupervisorBranchVisit({ onClose, onDone }) {
     try {
       const r = await api.hr.createSupervisorVisit({ supervisor, branch, visitDate, notes });
       toast.success(`Visit scheduled for ${dmy(r.item.visitDate)} at ${r.item.branchCode} · Notification sent`);
+      setNotes('');
+      visitsApi.reload();
       if (onDone) onDone();
-      onClose();
     } catch (err) {
       setErrors(err.errors || {});
       toast.error(err.message);
@@ -821,9 +825,23 @@ export function SupervisorBranchVisit({ onClose, onDone }) {
     }
   }
 
+  async function handleCancelVisit(v) {
+    setCancellingId(v.id);
+    try {
+      await api.hr.cancelSupervisorVisit(v.id);
+      toast.success(`Visit on ${dmy(v.visitDate)} (${v.branchCode}) cancelled`);
+      visitsApi.reload();
+      if (onDone) onDone();
+    } catch (err) {
+      toast.error(err.message || 'Failed to cancel visit');
+    } finally {
+      setCancellingId('');
+    }
+  }
+
   return (
-    <Modal open title="Schedule Supervisor Branch Visit" onClose={onClose} busy={busy} size="md"
-      footer={<><button className="btn" onClick={onClose} disabled={busy}>Cancel</button><button className="btn primary" onClick={submit} disabled={busy || !supervisor || !branch || !visitDate}>{busy ? 'Scheduling…' : 'Schedule Visit'}</button></>}>
+    <Modal open title="Schedule Supervisor Branch Visit" onClose={onClose} busy={busy} size="lg"
+      footer={<><button className="btn" onClick={onClose} disabled={busy}>Close</button><button className="btn primary" onClick={submit} disabled={busy || !supervisor || !branch || !visitDate}>{busy ? 'Scheduling…' : 'Schedule Visit'}</button></>}>
       <form onSubmit={submit} className="form-grid">
         <FormField id="sbvsup" label="Select Supervisor" required error={errors.supervisor} className="span-2">
           <select id="sbvsup" value={supervisor} onChange={(e) => { setSupervisor(e.target.value); setBranch(''); }}>
@@ -862,6 +880,62 @@ export function SupervisorBranchVisit({ onClose, onDone }) {
           An alert and notification with supervisor mobile, geo/pincode, and branch details will be sent. Staying consecutively at the same branch exempts room rent charges.
         </div>
       </form>
+
+      <div style={{ marginTop: 18, borderTop: '1px solid var(--border, #e2e8f0)', paddingTop: 14 }}>
+        <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: 8 }}>
+          <strong>Supervisor Visit Records ({visits.length})</strong>
+          <button type="button" className="btn sm" onClick={() => visitsApi.reload()} disabled={visitsApi.loading}>
+            {visitsApi.loading ? 'Refreshing…' : 'Refresh'}
+          </button>
+        </div>
+        {visitsApi.loading && !visits.length ? (
+          <div className="muted small">Loading supervisor visit records…</div>
+        ) : visits.length === 0 ? (
+          <div className="muted small">No supervisor visits scheduled yet.</div>
+        ) : (
+          <div style={{ maxHeight: 240, overflowY: 'auto' }}>
+            <table className="table">
+              <thead>
+                <tr>
+                  <th>Date</th>
+                  <th>Supervisor</th>
+                  <th>Branch</th>
+                  <th>Status</th>
+                  <th>Notes</th>
+                  <th>Action</th>
+                </tr>
+              </thead>
+              <tbody>
+                {visits.map((v) => (
+                  <tr key={v.id}>
+                    <td>{dmy(v.visitDate)}</td>
+                    <td>{v.supervisorName} ({v.supervisorCode})</td>
+                    <td>{v.branchCode} — {v.branchName}</td>
+                    <td>
+                      <span className={`pill ${v.status === 'cancelled' ? 'danger' : v.status === 'completed' ? 'ok' : 'warn'}`}>
+                        {v.status || 'scheduled'}
+                      </span>
+                    </td>
+                    <td>{v.notes || '—'}</td>
+                    <td>
+                      {v.status !== 'cancelled' && v.status !== 'completed' ? (
+                        <button
+                          type="button"
+                          className="btn sm danger"
+                          disabled={cancellingId === v.id}
+                          onClick={() => handleCancelVisit(v)}
+                        >
+                          {cancellingId === v.id ? 'Cancelling…' : 'Cancel Visit'}
+                        </button>
+                      ) : '—'}
+                    </td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
+        )}
+      </div>
     </Modal>
   );
 }

@@ -675,6 +675,20 @@ export async function listSupervisorVisits(req, res) {
   });
 }
 
+export async function cancelSupervisorVisit(req, res) {
+  const { id } = req.params;
+  if (!mongoose.isValidObjectId(id)) throw notFound('Visit not found');
+  const visit = await SupervisorVisit.findById(id);
+  if (!visit) throw notFound('Supervisor visit not found');
+  visit.status = 'cancelled';
+  if (req.body?.reason) {
+    visit.notes = `${visit.notes ? `${visit.notes} · ` : ''}Cancelled: ${asString(req.body.reason)}`;
+  }
+  await visit.save();
+  await audit(req, { action: 'hr.supervisor_visit.cancel', entity: 'SupervisorVisit', entityId: visit._id, after: { status: 'cancelled' } });
+  res.json({ ok: true, item: { id: visit._id, status: visit.status } });
+}
+
 export async function createSupervisorVisit(req, res) {
   const b = req.body || {};
   const supId = asString(b.supervisor);

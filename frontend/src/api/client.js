@@ -233,6 +233,7 @@ export const api = {
     supervisorBranchTransfer: (data) => request('/hr/supervisor-branch-transfer', { method: 'POST', body: data }),
     supervisorVisits: (params) => request(`/hr/supervisor-visits${qs(params)}`),
     createSupervisorVisit: (data) => request('/hr/supervisor-visits', { method: 'POST', body: data }),
+    cancelSupervisorVisit: (id, data) => request(`/hr/supervisor-visits/${encodeURIComponent(id)}/cancel`, { method: 'POST', body: data || {} }),
     setAttendanceLocation: (id, data) => request(`/hr/employees/${id}/attendance-location`, { method: 'PUT', body: data }),
     pendingVerification: (params) => request(`/hr/employees/pending-verification${qs(params)}`),
     sendEmployeeOtp: (id, data) => request(`/hr/employees/${id}/otp`, { method: 'POST', body: data }),

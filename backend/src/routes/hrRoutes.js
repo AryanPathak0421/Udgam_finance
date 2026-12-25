@@ -2,7 +2,7 @@ import { Router } from 'express';
 import { requireAuth, requireRole } from '../middleware/auth.js';
 import { asyncHandler as h } from '../utils/http.js';
 import {
-  departments, designations, listEmployees, getEmployee, employeePincode, pendingVerification, supervisorAssign, supervisorBranches, supervisorTransfer, supervisorBranchTransfer, listSupervisorVisits, createSupervisorVisit, sendEmployeeOtp, verifyEmployeeOtp, verifyEmployeeDocuments, saveSalarySetup, employeeStaffOptions, createEmployee, updateEmployee, setEmployeeStatus, syncFromUsers, hrOptions,
+  departments, designations, listEmployees, getEmployee, employeePincode, pendingVerification, supervisorAssign, supervisorBranches, supervisorTransfer, supervisorBranchTransfer, listSupervisorVisits, createSupervisorVisit, cancelSupervisorVisit, sendEmployeeOtp, verifyEmployeeOtp, verifyEmployeeDocuments, saveSalarySetup, employeeStaffOptions, createEmployee, updateEmployee, setEmployeeStatus, syncFromUsers, hrOptions,
   hrBranchOptions, sendNewEmployeeOtp, verifyNewEmployeeOtp, attendanceDay, markAttendance, setAttendanceLocation, setAttendanceTime, bulkAttendanceSettings, punchAttendance, autoAttendance, generateSalary, listSalary, adjustSalary, sendSalary, paySalary, branchWiseSalary, monthWiseSalary, mySalarySlips,
 } from '../controllers/hrController.js';
 
@@ -37,6 +37,7 @@ router.post('/hr/supervisor-transfer', requireAuth, requireRole(...ADMIN), h(sup
 router.post('/hr/supervisor-branch-transfer', requireAuth, requireRole(...ADMIN), h(supervisorBranchTransfer));
 router.get('/hr/supervisor-visits', requireAuth, requireRole(...HR), h(listSupervisorVisits));
 router.post('/hr/supervisor-visits', requireAuth, requireRole(...ADMIN), h(createSupervisorVisit));
+router.post('/hr/supervisor-visits/:id/cancel', requireAuth, requireRole(...ADMIN), h(cancelSupervisorVisit));
 router.get('/hr/employees/pending-verification', requireAuth, requireRole(...ADMIN), h(pendingVerification));
 router.post('/hr/employees/otp/send', requireAuth, requireRole(...ADMIN), h(sendNewEmployeeOtp));
 router.post('/hr/employees/otp/verify', requireAuth, requireRole(...ADMIN), h(verifyNewEmployeeOtp));
