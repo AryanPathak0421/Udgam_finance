@@ -1411,9 +1411,14 @@ export async function generateSalary(req, res) {
   // two days before the month as well: a Saturday at the end of the last month takes the Sunday and the Monday of this one
   const back = new Date(range.from.getTime() - 2 * DAY);
   const toEnd = new Date(range.to.getTime() + DAY);
-  const marksAll = await Attendance.find({ date: { $gte: back, $lt: toEnd }, employee: { $in: emps.map((e) => e._id) } }).select('employee date status source').lean();
+  const marksAll = await Attendance.find({ date: { $gte: back, $lt: toEnd }, employee: { $in: emps.map((e) => e._id) } }).select('employee date status source presentBranch').lean();
   const marks = new Map();
-  marksAll.forEach((a) => { const k = String(a.employee); if (!marks.has(k)) marks.set(k, new Map()); marks.get(k).set(iso(a.date), { status: a.status, source: a.source }); });
+  marksAll.forEach((a) => { const k = String(a.employee); if (!marks.has(k)) marks.set(k, new Map()); marks.get(k).set(iso(a.date), { status: a.status, source: a.source, presentBranch: a.presentBranch ? String(a.presentBranch) : '' }); });
+  const visitsMonth = await SupervisorVisit.find({ supervisor: { $in: emps.map((e) => e._id) }, visitDate: { $gte: range.from, $lt: toEnd }, status: { $ne: 'cancelled' } }).select('supervisor visitDate branch').lean();
+  const visitBranchByEmpDate = new Map();
+  visitsMonth.forEach((v) => {
+    if (v.supervisor && v.branch && v.visitDate) visitBranchByEmpDate.set(`${v.supervisor}|${iso(v.visitDate)}`, String(v.branch));
+  });
   const existing = new Map((await Salary.find({ month, employee: { $in: emps.map((e) => e._id) } }).lean()).map((s) => [String(s.employee), s]));
   const supIds = new Set((await Employee.distinct('supervisor', { isDeleted: false, supervisor: { $ne: null } })).map(String));
   const { by: variable, securityCut } = await loadVariable(month, range, emps.map((e) => e.employeeCode), new Set(emps.filter((e) => supIds.has(String(e._id))).map((e) => e.employeeCode)));
@@ -1443,8 +1448,61 @@ export async function generateSalary(req, res) {
     const kept = new Map((ex?.lines || []).filter((l) => l.manual).map((l) => [l.key, l.amountPaise]));
     if (ex && !ex.lines?.length) { if (ex.bonusPaise) kept.set('bonus', ex.bonusPaise); if (ex.otherDeductionPaise) kept.set('other', ex.otherDeductionPaise); }
     const lines = buildLines(e, c.payableDays / range.days, variable.get(String(e.employeeCode || '').toUpperCase()), securityCut.get(String(e._id)) || 0, kept, month, elMap.get(String(e._id)) || 0);
+    const tots = totalsOf(lines);
+    // Point 16: Allocate salary by the branch where the employee (Supervisor/HR/IT/Accounts) was present on each date
+    const empMarks = marks.get(String(e._id)) || new Map();
+    const branchWeight = new Map();
+    let totalWeight = 0;
+    for (const [dKey, mVal] of empMarks.entries()) {
+      if (dKey < iso(range.from) || dKey > iso(range.to)) continue;
+      if (!['present', 'half_day'].includes(mVal.status)) continue;
+      const w = mVal.status === 'half_day' ? 0.5 : 1;
+      const bId = mVal.presentBranch || visitBranchByEmpDate.get(`${e._id}|${dKey}`) || (e.branch?._id ? String(e.branch._id) : '');
+      if (bId) {
+        branchWeight.set(bId, (branchWeight.get(bId) || 0) + w);
+        totalWeight += w;
+      }
+    }
+    let branchBreakdown = [];
+    if (totalWeight > 0 && branchWeight.size > 0) {
+      const entries = [...branchWeight.entries()];
+      let remGross = c.grossPaise || 0;
+      let remEarned = c.earnedPaise || 0;
+      let remBonus = tots.bonusPaise || 0;
+      let remDed = tots.otherDeductionPaise || 0;
+      let remNet = tots.netPaise || 0;
+      branchBreakdown = entries.map(([bId, w], idx) => {
+        const last = idx === entries.length - 1;
+        const share = w / totalWeight;
+        const g = last ? remGross : Math.round((c.grossPaise || 0) * share);
+        const er = last ? remEarned : Math.round((c.earnedPaise || 0) * share);
+        const bo = last ? remBonus : Math.round((tots.bonusPaise || 0) * share);
+        const de = last ? remDed : Math.round((tots.otherDeductionPaise || 0) * share);
+        const ne = last ? remNet : Math.round((tots.netPaise || 0) * share);
+        remGross -= g; remEarned -= er; remBonus -= bo; remDed -= de; remNet -= ne;
+        return {
+          branch: new mongoose.Types.ObjectId(bId),
+          days: w,
+          grossPaise: g,
+          earnedPaise: er,
+          bonusPaise: bo,
+          deductionPaise: de,
+          netPaise: ne,
+        };
+      });
+    } else if (e.branch?._id) {
+      branchBreakdown = [{
+        branch: e.branch._id,
+        days: c.payableDays || 0,
+        grossPaise: c.grossPaise || 0,
+        earnedPaise: c.earnedPaise || 0,
+        bonusPaise: tots.bonusPaise || 0,
+        deductionPaise: tots.otherDeductionPaise || 0,
+        netPaise: tots.netPaise || 0,
+      }];
+    }
     const doc = {
-      employee: e._id, employeeCode: e.employeeCode, name: e.name, mobile: e.mobile, branch: e.branch?._id, department: e.department?.name || '', designation: e.designation?.name || '', month, daysInMonth: range.days, sundays: c.sundays || 0, ...c, lines, ...totalsOf(lines), generatedByCode: req.user.employeeCode || '',
+      employee: e._id, employeeCode: e.employeeCode, name: e.name, mobile: e.mobile, branch: e.branch?._id, department: e.department?.name || '', designation: e.designation?.name || '', month, daysInMonth: range.days, sundays: c.sundays || 0, ...c, lines, ...tots, branchBreakdown, generatedByCode: req.user.employeeCode || '',
     };
     if (ex) updated += 1; else made += 1;
     ops.push({ updateOne: { filter: { employee: e._id, month }, update: { $set: doc, $setOnInsert: { status: 'generated' } }, upsert: true } });
@@ -1676,8 +1734,56 @@ export async function branchWiseSalary(req, res) {
   if (!range) throw invalid({ month: 'Choose the month' });
   const agg = await Salary.aggregate([
     { $match: { month, ...salaryScope(req) } },
-    { $group: { _id: '$branch', employees: { $sum: 1 }, gross: { $sum: '$grossPaise' }, earned: { $sum: '$earnedPaise' }, bonus: { $sum: '$bonusPaise' }, deduction: { $sum: '$otherDeductionPaise' }, net: { $sum: '$netPaise' },
-      paid: { $sum: { $cond: [{ $eq: ['$status', 'paid'] }, '$netPaise', { $ifNull: ['$paidPaise', 0] }] } }, paidCount: { $sum: { $cond: [{ $eq: ['$status', 'paid'] }, 1, 0] } } } },
+    {
+      $addFields: {
+        _splits: {
+          $cond: [
+            { $gt: [{ $size: { $ifNull: ['$branchBreakdown', []] } }, 0] },
+            '$branchBreakdown',
+            [{
+              branch: '$branch',
+              grossPaise: '$grossPaise',
+              earnedPaise: '$earnedPaise',
+              bonusPaise: '$bonusPaise',
+              deductionPaise: '$otherDeductionPaise',
+              netPaise: '$netPaise',
+            }],
+          ],
+        },
+      },
+    },
+    { $unwind: '$_splits' },
+    {
+      $group: {
+        _id: '$_splits.branch',
+        employees: { $sum: 1 },
+        gross: { $sum: '$_splits.grossPaise' },
+        earned: { $sum: '$_splits.earnedPaise' },
+        bonus: { $sum: '$_splits.bonusPaise' },
+        deduction: { $sum: '$_splits.deductionPaise' },
+        net: { $sum: '$_splits.netPaise' },
+        paid: {
+          $sum: {
+            $cond: [
+              { $gt: [{ $ifNull: ['$netPaise', 0] }, 0] },
+              {
+                $round: [
+                  {
+                    $multiply: [
+                      { $cond: [{ $eq: ['$status', 'paid'] }, '$netPaise', { $ifNull: ['$paidPaise', 0] }] },
+                      { $divide: ['$_splits.netPaise', '$netPaise'] },
+                    ],
+                  },
+                  0,
+                ],
+              },
+              0,
+            ],
+          },
+        },
+        paidCount: { $sum: { $cond: [{ $eq: ['$status', 'paid'] }, 1, 0] } },
+      },
+    },
   ]);
   const active = await Employee.aggregate([{ $match: { isDeleted: false, status: 'active', ...scope(req) } }, { $group: { _id: '$branch', n: { $sum: 1 } } }]);
   const activeBy = new Map(active.map((a) => [String(a._id), a.n]));

@@ -177,6 +177,7 @@ const attendanceSchema = new mongoose.Schema(
     date: { type: Date, required: true },
     status: { type: String, enum: ATTENDANCE_STATUS, required: true },
     source: { type: String, enum: ['auto', 'manual', 'app'], default: 'manual' },
+    presentBranch: { type: mongoose.Schema.Types.ObjectId, ref: 'Branch' },
     lat: Number, // the place the attendance was marked from (app) and how far it was from the attendance location
     lng: Number,
     distanceM: Number,
@@ -219,6 +220,16 @@ const salarySchema = new mongoose.Schema(
     bonusPaise: { type: Number, default: 0 },
     otherDeductionPaise: { type: Number, default: 0 },
     netPaise: Number,
+    branchBreakdown: [{
+      _id: false,
+      branch: { type: mongoose.Schema.Types.ObjectId, ref: 'Branch' },
+      days: { type: Number, default: 0 },
+      grossPaise: { type: Number, default: 0 },
+      earnedPaise: { type: Number, default: 0 },
+      bonusPaise: { type: Number, default: 0 },
+      deductionPaise: { type: Number, default: 0 },
+      netPaise: { type: Number, default: 0 },
+    }],
     // the slip line by line (see services/salaryLines.js); the fields above stay as the totals the lists use
     lines: [{ _id: false, key: String, label: String, side: { type: String, enum: ['earn', 'ded'] }, amountPaise: { type: Number, default: 0 }, manual: { type: Boolean, default: false } }],
     totalEarningPaise: Number,

@@ -49,7 +49,7 @@ function scope(req) {
 const dateRange = (req, field) => {
   const from = parseDateOnly(asString(req.query.from));
   const to = parseDateOnly(asString(req.query.to));
-  return from || to ? { [field]: { ...(from ? { $gte: from } : {}), ...(to ? { $lte: to } : {}) } } : {};
+  return from || to ? { [field]: { ...(from ? { $gte: from } : {}), ...(to ? { $lt: new Date(to.getTime() + DAY) } : {}) } } : {};
 };
 /** An employee of the user's branches. */
 async function employeeOf(req, id, field = 'employee') {

@@ -1430,26 +1430,48 @@ export async function markSupervisorFirstMeetingAttendance(req, res) {
     }
   }
 
-  // Point 8: Pincode-wise attendance verification
+  // Point 8 & 17: Pincode-wise attendance verification against today's assigned branch (SupervisorVisit or assigned branches)
   const cleanPin = String(pincode || location?.pincode || '').replace(/\D/g, '').slice(0, 6);
-  let pincodeVerified = false;
-  if (cleanPin.length === 6) {
-    // Check against supervisor's branch, supervised branches, or active branch network
-    const allowedPins = [
-      emp.branch?.pincode,
-      ...(emp.supervisedBranches || []).map((b) => b.pincode),
-    ].filter(Boolean);
+  const nextDay = new Date(today.getTime() + 24 * 3600 * 1000);
+  const todayVisit = await SupervisorVisit.findOne({
+    supervisor: emp._id,
+    visitDate: { $gte: today, $lt: nextDay },
+    status: { $ne: 'cancelled' },
+  }).populate('branch', 'code name city pincode').sort({ createdAt: -1 }).lean();
 
-    if (allowedPins.length > 0) {
-      if (allowedPins.includes(cleanPin)) {
-        pincodeVerified = true;
-      } else {
-        // Also verify if it exists as an active branch pincode in company
-        const branchMatch = await Branch.findOne({ pincode: cleanPin, isActive: true });
-        if (branchMatch) pincodeVerified = true;
+  let matchedBranch = todayVisit?.branch || emp.branch || null;
+  let pincodeVerified = false;
+
+  if (todayVisit) {
+    const expectedPin = String(todayVisit.branch?.pincode || todayVisit.branchPincode || '').replace(/\D/g, '').slice(0, 6);
+    if (expectedPin) {
+      if (cleanPin !== expectedPin) {
+        throw new HttpError(422, `Today you are scheduled at ${todayVisit.branchName || todayVisit.branchCode}. Attendance can only be marked with branch pincode ${expectedPin}.`);
       }
-    } else {
       pincodeVerified = true;
+    } else if (cleanPin.length === 6) {
+      pincodeVerified = true;
+    }
+  } else {
+    const candidateBranches = [emp.branch, ...(emp.supervisedBranches || [])].filter(Boolean);
+    const allowedMap = new Map();
+    for (const br of candidateBranches) {
+      const bp = String(br.pincode || '').replace(/\D/g, '').slice(0, 6);
+      if (bp) allowedMap.set(bp, br);
+    }
+    if (allowedMap.size > 0) {
+      if (cleanPin.length === 6 && allowedMap.has(cleanPin)) {
+        matchedBranch = allowedMap.get(cleanPin);
+        pincodeVerified = true;
+      } else if (cleanPin.length === 6) {
+        throw new HttpError(422, `Pincode ${cleanPin} does not match your assigned branch pincode (${[...allowedMap.keys()].join(', ')}).`);
+      }
+    } else if (cleanPin.length === 6) {
+      const branchMatch = await Branch.findOne({ pincode: cleanPin, isActive: true }).lean();
+      if (branchMatch) {
+        matchedBranch = branchMatch;
+        pincodeVerified = true;
+      }
     }
   }
 
@@ -1470,14 +1492,14 @@ export async function markSupervisorFirstMeetingAttendance(req, res) {
 
   const resolvedLocation = {
     ...(location || {}),
-    pincode: cleanPin || emp.branch?.pincode || '',
+    pincode: cleanPin || matchedBranch?.pincode || emp.branch?.pincode || '',
     address: location?.address || (cleanPin ? `Pincode: ${cleanPin}` : ''),
   };
 
   const meetingRecord = await FirstMeetingAttendance.create({
     employeeCode: code,
     employeeName: emp.name,
-    branch: emp.branch?._id || emp.branch,
+    branch: matchedBranch?._id || matchedBranch || emp.branch?._id || emp.branch,
     date: today,
     photo,
     location: resolvedLocation,
@@ -1491,11 +1513,12 @@ export async function markSupervisorFirstMeetingAttendance(req, res) {
       date: today,
       status: 'present',
       source: 'app',
+      presentBranch: matchedBranch?._id || matchedBranch || emp.branch?._id || emp.branch,
       lat: location?.lat,
       lng: location?.lng,
       firstActivity: new Date(),
       lastActivity: new Date(),
-      remark: cleanPin ? `Supervisor attendance marked with Pincode ${cleanPin}` : 'Supervisor first meeting marked with photo in app',
+      remark: cleanPin ? `Supervisor attendance marked with Pincode ${cleanPin}${matchedBranch?.code ? ` (${matchedBranch.code})` : ''}` : 'Supervisor first meeting marked with photo in app',
     },
     { upsert: true }
   );
