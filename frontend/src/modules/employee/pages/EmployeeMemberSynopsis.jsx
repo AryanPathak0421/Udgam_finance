@@ -663,6 +663,30 @@ export default function EmployeeMemberSynopsis() {
                         Product Loan: {pl.product} = {inr(pl.value)} (EMI {inr(pl.emi)})
                       </div>
                     ))}
+                    {(l.formFrontPhoto || l.formBackPhoto || l.memberForms?.length > 0 || l.visitVerification?.photos?.length > 0) && (
+                      <div style={{ marginTop: 8, paddingTop: 8, borderTop: '1px dashed #e2e8f0' }}>
+                        {l.visitVerification && (
+                          <div style={{ fontSize: '0.72rem', fontWeight: 700, color: '#0f172a', marginBottom: 4 }}>
+                            Visit: {l.visitVerification.visitType === 'customer_business' ? 'Customer Business' : 'Customer Home Visit'}
+                            {l.visitVerification.otpVerifiedAt && <span style={{ color: '#059669', marginLeft: 6 }}>✓ OTP Verified</span>}
+                          </div>
+                        )}
+                        <PhotoThumbnails
+                          items={[
+                            ['Form Front', l.formFrontPhoto],
+                            ['Form Back', l.formBackPhoto],
+                            ...((l.memberForms || []).flatMap((mf) => [
+                              [`${mf.memberCode} Front`, mf.front],
+                              [`${mf.memberCode} Back`, mf.back],
+                            ])),
+                            ...((l.visitVerification?.photos || []).map((p, idx) => [
+                              idx === 2 ? 'Staff Selfie' : `Visit Photo ${idx + 1}`,
+                              p,
+                            ])),
+                          ]}
+                        />
+                      </div>
+                    )}
                   </div>
                 ))}
               </div>

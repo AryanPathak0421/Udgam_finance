@@ -2532,6 +2532,7 @@ export async function getMemberSynopsis(req, res) {
 
   // 2. Comprehensive Loan Requisitions & Paid Loans (matching software Loan Record)
   const reqs = await LoanRequisition.find({ isDeleted: false, $or: [{ member: m._id }, { members: m._id }] })
+    .select('+formFrontPhoto +formBackPhoto +memberForms.front +memberForms.back +visitVerification.photos')
     .sort({ createdAt: -1 })
     .lean();
 
@@ -2568,6 +2569,19 @@ export async function getMemberSynopsis(req, res) {
       })),
       status: r.status,
       employeeCode: r.employeeCode || '',
+      formFrontPhoto: r.formFrontPhoto || null,
+      formBackPhoto: r.formBackPhoto || null,
+      memberForms: (r.memberForms || []).filter((f) => String(f.member) === String(m._id)).map((f) => ({
+        memberCode: f.memberCode,
+        front: f.front || null,
+        back: f.back || null,
+        topUp: Boolean(f.topUp),
+      })),
+      visitVerification: r.visitVerification?.visitType ? {
+        visitType: r.visitVerification.visitType,
+        photos: r.visitVerification.photos || [],
+        otpVerifiedAt: r.visitVerification.otpVerifiedAt || null,
+      } : null,
     };
   });
 
@@ -3219,6 +3233,30 @@ export async function createLoanRequisition(req, res) {
     }
   }
 
+  // Point 10 (Personal & Product): Mobile OTP + visit type + 2 home/business photos + 1 staff selfie
+  let visitVerification = null;
+  if (kind === 'personal' || kind === 'product') {
+    const visitType = cleanStr(b.visitType);
+    if (!['customer_business', 'customer_home'].includes(visitType)) {
+      throw new HttpError(400, 'Select Customer Business or Customer Home Visit.');
+    }
+    const rawVisitPhotos = Array.isArray(b.visitPhotos) ? b.visitPhotos.filter((p) => typeof p === 'string' && p) : [];
+    if (rawVisitPhotos.length < 3) {
+      throw new HttpError(400, 'Upload 2 Home/Business photos and 1 Staff selfie photo.');
+    }
+    const otpCh = b.otpChallengeId
+      ? await takeVerified(b.otpChallengeId, req.user, 'member_mobile', memberDoc.mobile).catch(() => null)
+      : null;
+    if (!otpCh) {
+      throw new HttpError(400, 'Verify the borrower registered mobile OTP before submitting.');
+    }
+    visitVerification = {
+      visitType,
+      photos: rawVisitPhotos.slice(0, 3),
+      otpVerifiedAt: otpCh.verifiedAt || new Date(),
+    };
+  }
+
   // Point 7: Auto-derive and enforce Scheme parameters (Interest Rate, Term, Mode) strictly from Scheme
   let rate = Number(b.annualRate || b.rate) || 24;
   let term = Number(b.term) || 52;
@@ -3263,6 +3301,7 @@ export async function createLoanRequisition(req, res) {
     annualRateBp: rate * 100,
     employeeCode: code,
     member: memberDoc._id,
+    ...(visitVerification ? { visitVerification } : {}),
     formFrontPhoto: b.formFrontPhoto || '',
     formBackPhoto: b.formBackPhoto || '',
     memberForms: Array.isArray(b.memberForms) ? b.memberForms : [],

@@ -584,6 +584,8 @@ export default function EmployeeLoanRequisition({ initialKind }) {
   const [selectedBranch, setSelectedBranch] = useState(initialBranch);
   const [formFrontPhoto, setFormFrontPhoto] = useState('');
   const [formBackPhoto, setFormBackPhoto] = useState('');
+  const [visitType, setVisitType] = useState('');
+  const [visitPhotos, setVisitPhotos] = useState(['', '', '']);
 
   // Schemes & Stock
   const [schemes, setSchemes] = useState([]);
@@ -1237,8 +1239,14 @@ export default function EmployeeLoanRequisition({ initialKind }) {
       if (!formBackPhoto) found.formBackPhoto = 'Upload back photo of application form';
 
       // Mobile OTP check for individual borrower (Point 9.6 & 11)
-      if (borrowerDetail?.member && borrowerDetail.member.mobileVerified === false && !borrowerOtpVerified) {
+      if ((isPersonal || isProduct) && !otpChallengeId) {
+        found.borrowerMobile = 'Verify borrower registered mobile OTP before submitting!';
+      } else if (borrowerDetail?.member && borrowerDetail.member.mobileVerified === false && !borrowerOtpVerified) {
         found.borrowerMobile = 'Borrower phone number OTP verification is mandatory before loan requisition!';
+      }
+      if (isPersonal || isProduct) {
+        if (!visitType) found.visitType = 'Select Customer Business or Customer Home Visit';
+        if (visitPhotos.filter(Boolean).length < 3) found.visitPhotos = 'Upload 2 Home/Business photos and 1 Staff selfie photo';
       }
 
       // Point 13.1: Document Verification List check
@@ -1409,6 +1417,7 @@ export default function EmployeeLoanRequisition({ initialKind }) {
           borrowerMobile: pickedBorrower?.mobile,
           formFrontPhoto,
           formBackPhoto,
+          ...((isPersonal || isProduct) ? { otpChallengeId, visitType, visitPhotos } : {}),
         }),
         ...(isProduct ? {
           productId: prod.id,
@@ -1470,6 +1479,9 @@ export default function EmployeeLoanRequisition({ initialKind }) {
       setBorrowerDetail(null);
       setFormFrontPhoto('');
       setFormBackPhoto('');
+      setVisitType('');
+      setVisitPhotos(['', '', '']);
+      setOtpChallengeId('');
       setExtras({});
       setMemberForms({});
     } catch (err) {
@@ -2260,6 +2272,64 @@ export default function EmployeeLoanRequisition({ initialKind }) {
                       />
                     </div>
                   </div>
+
+                  {/* Personal & Product Loan: Mobile OTP + Visit Type + 2 Home/Business Photos + 1 Staff Selfie (Point 10) */}
+                  {(isPersonal || isProduct) && (
+                    <div style={{ borderTop: '1px solid var(--emp-border)', paddingTop: 10, marginTop: 12 }}>
+                      <div style={{ fontSize: '0.82rem', fontWeight: 700, color: 'var(--emp-text)', marginBottom: 8 }}>
+                        Mobile OTP &amp; Visit Verification *
+                      </div>
+                      <div style={{ marginBottom: 10 }}>
+                        <BorrowerOtpBox
+                          memberId={pickedBorrower.id || pickedBorrower._id}
+                          verified={Boolean(otpChallengeId)}
+                          onVerified={(id) => {
+                            setOtpChallengeId(id);
+                            setErrors((er) => ({ ...er, borrowerMobile: undefined }));
+                          }}
+                          onReset={() => setOtpChallengeId('')}
+                        />
+                        {errors.borrowerMobile && (
+                          <div style={{ fontSize: '0.72rem', color: '#dc2626', fontWeight: 600, marginTop: 4 }}>{errors.borrowerMobile}</div>
+                        )}
+                      </div>
+                      <div style={{ marginBottom: 10 }}>
+                        <label style={{ fontSize: '0.8rem', fontWeight: 600, color: 'var(--emp-text)', display: 'block', marginBottom: 4 }}>
+                          Visit Type <span style={{ color: '#dc2626' }}>*</span>
+                        </label>
+                        <select
+                          className="emp-input"
+                          value={visitType}
+                          onChange={(e) => {
+                            setVisitType(e.target.value);
+                            setErrors((er) => ({ ...er, visitType: undefined }));
+                          }}
+                        >
+                          <option value="">Select visit type</option>
+                          <option value="customer_business">Customer Business</option>
+                          <option value="customer_home">Customer Home Visit</option>
+                        </select>
+                        {errors.visitType && (
+                          <div style={{ fontSize: '0.72rem', color: '#dc2626', fontWeight: 600, marginTop: 4 }}>{errors.visitType}</div>
+                        )}
+                      </div>
+                      {[0, 1, 2].map((idx) => (
+                        <EmpPhotoField
+                          key={idx}
+                          id={`visitPhoto_${idx + 1}`}
+                          label={idx === 2 ? 'Staff Selfie Photo (with Home / Business)' : `Home / Business Photo ${idx + 1}`}
+                          required
+                          cameraOnly
+                          value={visitPhotos[idx]}
+                          error={idx === 0 ? errors.visitPhotos : undefined}
+                          onChange={(v) => {
+                            setVisitPhotos((prev) => prev.map((p, j) => (j === idx ? v : p)));
+                            setErrors((er) => ({ ...er, visitPhotos: undefined }));
+                          }}
+                        />
+                      ))}
+                    </div>
+                  )}
                 </div>
               )}
             </div>
