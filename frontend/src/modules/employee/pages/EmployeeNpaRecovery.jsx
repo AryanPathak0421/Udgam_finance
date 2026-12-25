@@ -124,15 +124,18 @@ export default function EmployeeNpaRecovery() {
 
   // Filter options for dropdowns (Item 18 Fix: Center & Staff options mapped with label & code)
   // The branches of these loans. The page opens on the branch the employee works in; "All branches" shows every branch.
+  const homeBranchId = String(empUser?.branch?.id || empUser?.branch?._id || empUser?.branch || '');
   const branchOptions = [...new Map(npaLoans.filter((i) => i.branchId).map((i) => [i.branchId, i.branchName])).entries()].map(([id, name]) => ({ id, name }));
-  const inBranch = (item) => selectedBranch === 'all' || item.branchId === selectedBranch;
+  const inBranch = (item) => {
+    if (homeBranchId && item.branchId && String(item.branchId) !== homeBranchId) return false;
+    return selectedBranch === 'all' || String(item.branchId) === String(selectedBranch);
+  };
   const scopedNpa = npaLoans.filter(inBranch);
-  const homeBranchId = empUser?.branch?.id ? String(empUser.branch.id) : '';
   useEffect(() => {
-    if (branchReady || !npaLoans.length) return;
-    if (homeBranchId && npaLoans.some((i) => i.branchId === homeBranchId)) setSelectedBranch(homeBranchId);
+    if (branchReady || !homeBranchId) return;
+    setSelectedBranch(homeBranchId);
     setBranchReady(true);
-  }, [npaLoans, homeBranchId, branchReady]);
+  }, [homeBranchId, branchReady]);
 
   const centerMap = new Map();
   scopedNpa.forEach((i) => {

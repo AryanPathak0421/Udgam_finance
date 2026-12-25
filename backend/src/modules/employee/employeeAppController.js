@@ -4705,7 +4705,10 @@ export async function getNpaLoans(req, res) {
   if (req.query.branchId && mongoose.isValidObjectId(req.query.branchId)) {
     bList = [String(req.query.branchId)];
   }
-  bList = [...new Set(bList)];
+  bList = [...new Set(bList)].filter((id) => mongoose.isValidObjectId(id));
+  if (bList.length === 0) {
+    return res.json({ items: [], settlements: [] });
+  }
 
   const isSupervisorUser = Boolean(
     ['supervisor', 'branch_manager', 'area_manager', 'admin', 'super_admin'].includes(req.user?.role)
@@ -4780,7 +4783,7 @@ export async function getNpaLoans(req, res) {
   // A borrower whose loan is under an active or pending settlement is listed once, as a Settlement row (added below).
   const settlements = await LoanSettlement.find({
     status: { $in: ['active', 'pending'] },
-    ...(bList.length ? { branch: { $in: bList } } : {}),
+    branch: { $in: bList },
   }).populate('branch', 'name code').lean();
   const settledKeys = new Set(settlements.map((s) => `${String(s.loanPayment)}_${s.memberCode}`));
 
