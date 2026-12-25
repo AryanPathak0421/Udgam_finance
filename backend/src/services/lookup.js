@@ -39,6 +39,31 @@ function recall(key) {
 
 const norm = (s) => String(s || '').toLowerCase().replace(/&/g, 'and').replace(/[^a-z0-9]/g, '');
 
+// Maps historical / India Post alternate district spellings to our canonical district names
+const DISTRICT_ALIASES = {
+  allahabad: 'Prayagraj',
+  faizabad: 'Ayodhya',
+  santravidasnagar: 'Bhadohi',
+  srbhadohi: 'Bhadohi',
+  kheri: 'Lakhimpur Kheri',
+  noida: 'Gautam Buddha Nagar',
+  gautambudhnagar: 'Gautam Buddha Nagar',
+  kanpur: 'Kanpur Nagar',
+  ramabainagar: 'Kanpur Dehat',
+  jyotibaphulenagar: 'Amroha',
+  mahamayanagar: 'Hathras',
+  kanshiramnagar: 'Kasganj',
+  panchsheelnagar: 'Hapur',
+  bhimnagar: 'Sambhal',
+  prabuddhanagar: 'Shamli',
+  chhatrapatishahujimaharajnagar: 'Amethi',
+  raebareli: 'Raebareli',
+  barabanki: 'Barabanki',
+  badaun: 'Budaun',
+  bulandshahar: 'Bulandshahr',
+  siddharthnagar: 'Siddharthnagar',
+};
+
 /** The state name as used in our own state list (or null). */
 export function matchState(name) {
   const n = norm(name);
@@ -51,6 +76,8 @@ export function matchDistrict(state, name) {
   const list = INDIA_LOCATIONS[state] || [];
   const n = norm(name);
   if (!n) return null;
+  const alias = DISTRICT_ALIASES[n];
+  if (alias && list.includes(alias)) return alias;
   return list.find((d) => norm(d) === n) || list.find((d) => norm(d).startsWith(n) || n.startsWith(norm(d))) || null;
 }
 
