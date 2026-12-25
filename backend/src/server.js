@@ -92,6 +92,43 @@ async function migrate() {
   }
   if (indexed) console.log(`Indexed KYC documents of ${indexed} member(s)`);
 
+  // Prune any dummy/placeholder or un-uploaded photo keys so Dashboard/KYC Pending counts never show empty KYCs
+  const cleanCursor = Member.collection.find(
+    { isDeleted: false, $or: [{ kycPending: true }, { 'kycKeys.0': { $exists: true } }] },
+    {
+      projection: {
+        kycKeys: 1, kycDocs: 1, kycPending: 1, kycRejected: 1, 'nominee.sameAsGuarantor': 1,
+        memberPhoto: 1, signaturePhoto: 1, aadhaarPhoto: 1, aadhaarBackPhoto: 1, panPhoto: 1, voterPhoto: 1, passbookPhoto: 1,
+        'guarantor.photo': 1, 'guarantor.signature': 1, 'guarantor.aadhaarPhoto': 1, 'guarantor.aadhaarBackPhoto': 1, 'guarantor.panPhoto': 1, 'guarantor.voterPhoto': 1, 'guarantor.jointPhoto': 1,
+        'nominee.photo': 1, 'nominee.signature': 1, 'nominee.aadhaarPhoto': 1, 'nominee.aadhaarBackPhoto': 1, 'nominee.panPhoto': 1, 'nominee.voterPhoto': 1,
+      },
+    },
+  ).batchSize(50);
+  const pathVal = (o, k) => k.split('.').reduce((a, p) => (a ? a[p] : undefined), o);
+  const isReal = (v) => typeof v === 'string' && v.trim().length > 180;
+  let cleanedKyc = 0;
+  for await (const m of cleanCursor) {
+    const sameNom = Boolean(m.nominee?.sameAsGuarantor);
+    const keepKey = (k) => !(sameNom && k.startsWith('nominee.')) && isReal(pathVal(m, k));
+    const nextKeys = (m.kycKeys || []).filter(keepKey);
+    const nextDocs = (m.kycDocs || []).filter((d) => keepKey(d.key));
+    const flags = kycFlags({ kycKeys: nextKeys, kycDocs: nextDocs, nominee: m.nominee });
+    if (
+      nextKeys.length !== (m.kycKeys || []).length ||
+      nextDocs.length !== (m.kycDocs || []).length ||
+      Boolean(m.kycPending) !== flags.kycPending ||
+      Boolean(m.kycRejected) !== flags.kycRejected
+    ) {
+      // eslint-disable-next-line no-await-in-loop
+      await Member.collection.updateOne(
+        { _id: m._id },
+        { $set: { kycKeys: nextKeys, kycDocs: nextDocs, kycPending: flags.kycPending, kycRejected: flags.kycRejected } },
+      );
+      cleanedKyc += 1;
+    }
+  }
+  if (cleanedKyc) console.log(`Cleaned un-uploaded KYC flags on ${cleanedKyc} member(s)`);
+
   // Ensure default supervisor dummy credentials are ready
   await ensureSupervisorSeed();
 

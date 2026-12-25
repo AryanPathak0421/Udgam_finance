@@ -13,7 +13,7 @@ import {
 import { Employee, Department, Designation, Attendance, Salary } from '../../models/Hr.js';
 import { User } from '../../models/User.js';
 import { Branch } from '../../models/Branch.js';
-import { Member } from '../../models/Member.js';
+import { Member, DUMMY_BLANK_IMAGE, isRealUploadedDoc } from '../../models/Member.js';
 import { LoanPayment } from '../../models/LoanPayment.js';
 import { EmiPayment } from '../../models/EmiPayment.js';
 import { AppEmiCollection } from '../../models/AppEmiCollection.js';
@@ -1301,18 +1301,41 @@ export async function registerMember(req, res) {
     formId = `FRM${String(count + 1001).padStart(6, '0')}`;
   }
 
-  const defaultPhoto = 'data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNk+A8AAQUBAScY42YAAAAASUVORK5CYII=';
+  const defaultPhoto = DUMMY_BLANK_IMAGE;
 
   try {
     const voterDocPhoto = b.voterPhoto || b.voterCardPhoto || '';
     const passbookDocPhoto = b.passbookPhoto || b.bankPassbookPhoto || '';
     const voterCardNum = cleanStr(b.voterCardNumber || b.voterId || b.voterNo).toUpperCase();
 
-    const kycKeys = ['memberPhoto', 'signaturePhoto', 'aadhaarPhoto', 'aadhaarBackPhoto'];
-    if (b.panPhoto) kycKeys.push('panPhoto');
-    if (voterDocPhoto) kycKeys.push('voterPhoto');
-    if (passbookDocPhoto) kycKeys.push('passbookPhoto');
-    if (b.guarantorName && b.guarantorPhoto) kycKeys.push('guarantor.photo');
+    // Only register keys that actually have real uploaded images (never the 1x1 blank placeholder).
+    const candidateDocs = [
+      ['memberPhoto', b.memberPhoto],
+      ['signaturePhoto', b.signaturePhoto],
+      ['aadhaarPhoto', b.aadhaarPhoto],
+      ['aadhaarBackPhoto', b.aadhaarBackPhoto],
+      ['panPhoto', b.panPhoto],
+      ['voterPhoto', voterDocPhoto],
+      ['passbookPhoto', passbookDocPhoto],
+      ...(b.guarantorName ? [
+        ['guarantor.photo', b.guarantorPhoto],
+        ['guarantor.signature', b.guarantorSignature],
+        ['guarantor.aadhaarPhoto', b.guarantorAadhaarPhoto],
+        ['guarantor.aadhaarBackPhoto', b.guarantorAadhaarBackPhoto],
+        ['guarantor.panPhoto', b.guarantorPanPhoto],
+        ['guarantor.voterPhoto', b.guarantorVoterPhoto],
+        ['guarantor.jointPhoto', b.jointPhoto || b.guarantorJointPhoto],
+      ] : []),
+      ...(b.nomineeName && !b.nomineeSameAsGuarantor ? [
+        ['nominee.photo', b.nomineePhoto],
+        ['nominee.signature', b.nomineeSignature],
+        ['nominee.aadhaarPhoto', b.nomineeAadhaarPhoto],
+        ['nominee.aadhaarBackPhoto', b.nomineeAadhaarBackPhoto],
+        ['nominee.panPhoto', b.nomineePanPhoto],
+        ['nominee.voterPhoto', b.nomineeVoterPhoto],
+      ] : []),
+    ];
+    const kycKeys = candidateDocs.filter(([, img]) => isRealUploadedDoc(img)).map(([k]) => k);
 
     const member = await Member.create({
       code: memberCode,
@@ -1349,13 +1372,13 @@ export async function registerMember(req, res) {
       accountVerifiedAt: b.accountVerifiedAt ? new Date(b.accountVerifiedAt) : undefined,
       accountHolderName: cleanStr(b.accountHolderName) || undefined,
       bankVerifiedDetails: b.bankVerifiedDetails && typeof b.bankVerifiedDetails === 'object' ? b.bankVerifiedDetails : undefined,
-      memberPhoto: b.memberPhoto || defaultPhoto,
-      signaturePhoto: b.signaturePhoto || defaultPhoto,
-      aadhaarPhoto: b.aadhaarPhoto || defaultPhoto,
-      aadhaarBackPhoto: b.aadhaarBackPhoto || b.aadhaarPhoto || defaultPhoto,
-      panPhoto: b.panPhoto || '',
-      voterPhoto: voterDocPhoto,
-      passbookPhoto: passbookDocPhoto,
+      memberPhoto: isRealUploadedDoc(b.memberPhoto) ? b.memberPhoto : defaultPhoto,
+      signaturePhoto: isRealUploadedDoc(b.signaturePhoto) ? b.signaturePhoto : defaultPhoto,
+      aadhaarPhoto: isRealUploadedDoc(b.aadhaarPhoto) ? b.aadhaarPhoto : defaultPhoto,
+      aadhaarBackPhoto: isRealUploadedDoc(b.aadhaarBackPhoto) ? b.aadhaarBackPhoto : '',
+      panPhoto: isRealUploadedDoc(b.panPhoto) ? b.panPhoto : '',
+      voterPhoto: isRealUploadedDoc(voterDocPhoto) ? voterDocPhoto : '',
+      passbookPhoto: isRealUploadedDoc(passbookDocPhoto) ? passbookDocPhoto : '',
       kycKeys,
       guarantor: b.guarantorName ? {
         name: cleanStr(b.guarantorName),
@@ -1371,13 +1394,13 @@ export async function registerMember(req, res) {
         voterDetails: b.guarantorVoterDetails && typeof b.guarantorVoterDetails === 'object' ? b.guarantorVoterDetails : undefined,
         aadhaarVerifiedAt: b.guarantorAadhaarVerifiedAt ? new Date(b.guarantorAadhaarVerifiedAt) : undefined,
         aadhaarDetails: b.guarantorAadhaarDetails && typeof b.guarantorAadhaarDetails === 'object' ? b.guarantorAadhaarDetails : undefined,
-        jointPhoto: b.jointPhoto || b.guarantorJointPhoto || '',
-        photo: b.guarantorPhoto || b.memberPhoto || defaultPhoto,
-        signature: b.guarantorSignature || b.signaturePhoto || defaultPhoto,
-        aadhaarPhoto: b.guarantorAadhaarPhoto || b.aadhaarPhoto || defaultPhoto,
-        aadhaarBackPhoto: b.guarantorAadhaarBackPhoto || '',
-        panPhoto: b.guarantorPanPhoto || '',
-        voterPhoto: b.guarantorVoterPhoto || '',
+        jointPhoto: isRealUploadedDoc(b.jointPhoto || b.guarantorJointPhoto) ? (b.jointPhoto || b.guarantorJointPhoto) : '',
+        photo: isRealUploadedDoc(b.guarantorPhoto) ? b.guarantorPhoto : defaultPhoto,
+        signature: isRealUploadedDoc(b.guarantorSignature) ? b.guarantorSignature : defaultPhoto,
+        aadhaarPhoto: isRealUploadedDoc(b.guarantorAadhaarPhoto) ? b.guarantorAadhaarPhoto : defaultPhoto,
+        aadhaarBackPhoto: isRealUploadedDoc(b.guarantorAadhaarBackPhoto) ? b.guarantorAadhaarBackPhoto : '',
+        panPhoto: isRealUploadedDoc(b.guarantorPanPhoto) ? b.guarantorPanPhoto : '',
+        voterPhoto: isRealUploadedDoc(b.guarantorVoterPhoto) ? b.guarantorVoterPhoto : '',
       } : undefined,
       nominee: b.nomineeName ? {
         name: cleanStr(b.nomineeName),
@@ -1392,19 +1415,19 @@ export async function registerMember(req, res) {
         voterDetails: b.nomineeVoterDetails && typeof b.nomineeVoterDetails === 'object' ? b.nomineeVoterDetails : undefined,
         aadhaarVerifiedAt: b.nomineeAadhaarVerifiedAt ? new Date(b.nomineeAadhaarVerifiedAt) : undefined,
         aadhaarDetails: b.nomineeAadhaarDetails && typeof b.nomineeAadhaarDetails === 'object' ? b.nomineeAadhaarDetails : undefined,
-        photo: b.nomineePhoto || b.memberPhoto || defaultPhoto,
-        signature: b.nomineeSignature || b.signaturePhoto || defaultPhoto,
-        aadhaarPhoto: b.nomineeAadhaarPhoto || b.aadhaarPhoto || defaultPhoto,
-        aadhaarBackPhoto: b.nomineeAadhaarBackPhoto || '',
-        panPhoto: b.nomineePanPhoto || '',
-        voterPhoto: b.nomineeVoterPhoto || '',
+        photo: isRealUploadedDoc(b.nomineePhoto) ? b.nomineePhoto : defaultPhoto,
+        signature: isRealUploadedDoc(b.nomineeSignature) ? b.nomineeSignature : defaultPhoto,
+        aadhaarPhoto: isRealUploadedDoc(b.nomineeAadhaarPhoto) ? b.nomineeAadhaarPhoto : defaultPhoto,
+        aadhaarBackPhoto: isRealUploadedDoc(b.nomineeAadhaarBackPhoto) ? b.nomineeAadhaarBackPhoto : '',
+        panPhoto: isRealUploadedDoc(b.nomineePanPhoto) ? b.nomineePanPhoto : '',
+        voterPhoto: isRealUploadedDoc(b.nomineeVoterPhoto) ? b.nomineeVoterPhoto : '',
       } : undefined,
       employeeCode: code,
       joiningApproval: {
         source: 'app',
         status: 'pending',
       },
-      kycPending: true,
+      kycPending: kycKeys.length > 0,
       createdBy: req.user._id,
       updatedBy: req.user._id,
     });
@@ -1451,13 +1474,13 @@ export async function getStaffRecentMembers(req, res) {
 
   res.json({
     items: members.map((m) => {
-      const hasPhoto = Boolean(m.memberPhoto);
-      const hasSignature = Boolean(m.signaturePhoto);
-      const hasAadhaarFront = Boolean(m.aadhaarPhoto);
-      const hasAadhaarBack = Boolean(m.aadhaarBackPhoto);
-      const hasPan = Boolean(m.panPhoto);
-      const hasVoter = Boolean(m.voterPhoto);
-      const hasPassbook = Boolean(m.passbookPhoto);
+      const hasPhoto = isRealUploadedDoc(m.memberPhoto);
+      const hasSignature = isRealUploadedDoc(m.signaturePhoto);
+      const hasAadhaarFront = isRealUploadedDoc(m.aadhaarPhoto);
+      const hasAadhaarBack = isRealUploadedDoc(m.aadhaarBackPhoto);
+      const hasPan = isRealUploadedDoc(m.panPhoto);
+      const hasVoter = isRealUploadedDoc(m.voterPhoto);
+      const hasPassbook = isRealUploadedDoc(m.passbookPhoto);
 
       // Point 9 Fix: Check if any mandatory document is missing. If even 1 doc is missing, NEVER show verified!
       const missingMandatoryDocs = [];
@@ -1517,66 +1540,68 @@ export async function getMemberKyc(req, res) {
     .lean();
   if (!m) throw new HttpError(404, 'Member not found');
 
-  const docStatus = (key, hasFile) => {
+  const docStatus = (key, imgVal) => {
+    const hasFile = isRealUploadedDoc(imgVal);
     const d = (m.kycDocs || []).find((x) => x.key === key || x.field === key);
+    if (!hasFile) return { status: 'missing', reason: 'Document missing — please upload' };
     if (d?.status === 'rejected') return { status: 'rejected', reason: d.reason || 'Document rejected by reviewer' };
     if (d?.status === 'approved') return { status: 'approved', reason: '' };
     if (d?.status === 'pending') return { status: 'pending', reason: '' };
-    if (!hasFile) return { status: 'missing', reason: 'Document missing — please upload' };
     const legacyApproved = Boolean(m.isKycApproved && !m.kycPending && !m.kycRejected && (!Array.isArray(m.kycDocs) || m.kycDocs.length === 0));
     return { status: legacyApproved ? 'approved' : 'pending', reason: '' };
   };
 
-  const photoDoc = docStatus('memberPhoto', Boolean(m.memberPhoto));
-  const signDoc = docStatus('signaturePhoto', Boolean(m.signaturePhoto));
-  const aadhaarFrontDoc = docStatus('aadhaarPhoto', Boolean(m.aadhaarPhoto));
-  const aadhaarBackDoc = docStatus('aadhaarBackPhoto', Boolean(m.aadhaarBackPhoto));
-  const panDoc = docStatus('panPhoto', Boolean(m.panPhoto));
-  const voterDoc = docStatus('voterPhoto', Boolean(m.voterPhoto));
-  const passbookDoc = docStatus('passbookPhoto', Boolean(m.passbookPhoto));
+  const photoDoc = docStatus('memberPhoto', m.memberPhoto);
+  const signDoc = docStatus('signaturePhoto', m.signaturePhoto);
+  const aadhaarFrontDoc = docStatus('aadhaarPhoto', m.aadhaarPhoto);
+  const aadhaarBackDoc = docStatus('aadhaarBackPhoto', m.aadhaarBackPhoto);
+  const panDoc = docStatus('panPhoto', m.panPhoto);
+  const voterDoc = docStatus('voterPhoto', m.voterPhoto);
+  const passbookDoc = docStatus('passbookPhoto', m.passbookPhoto);
 
   // Point 12: Old/Current Guarantor documents for re-upload and audit
-  const gPhotoDoc = docStatus('guarantor.photo', Boolean(m.guarantor?.photo));
-  const gSignDoc = docStatus('guarantor.signature', Boolean(m.guarantor?.signature));
-  const gAadhaarDoc = docStatus('guarantor.aadhaarPhoto', Boolean(m.guarantor?.aadhaarPhoto));
-  const gAadhaarBackDoc = docStatus('guarantor.aadhaarBackPhoto', Boolean(m.guarantor?.aadhaarBackPhoto));
-  const gPanDoc = docStatus('guarantor.panPhoto', Boolean(m.guarantor?.panPhoto));
-  const gJointDoc = docStatus('guarantor.jointPhoto', Boolean(m.guarantor?.jointPhoto));
+  const gPhotoDoc = docStatus('guarantor.photo', m.guarantor?.photo);
+  const gSignDoc = docStatus('guarantor.signature', m.guarantor?.signature);
+  const gAadhaarDoc = docStatus('guarantor.aadhaarPhoto', m.guarantor?.aadhaarPhoto);
+  const gAadhaarBackDoc = docStatus('guarantor.aadhaarBackPhoto', m.guarantor?.aadhaarBackPhoto);
+  const gPanDoc = docStatus('guarantor.panPhoto', m.guarantor?.panPhoto);
+  const gJointDoc = docStatus('guarantor.jointPhoto', m.guarantor?.jointPhoto);
 
   const gName = m.guarantor?.name || 'Guarantor';
 
   // Nominee documents
   const nName = m.nominee?.name || 'Nominee';
   const nSameAsGuarantor = Boolean(m.nominee?.sameAsGuarantor);
-  const nPhotoDoc = docStatus('nominee.photo', Boolean(m.nominee?.photo));
-  const nSignDoc = docStatus('nominee.signature', Boolean(m.nominee?.signature));
-  const nAadhaarDoc = docStatus('nominee.aadhaarPhoto', Boolean(m.nominee?.aadhaarPhoto));
-  const nAadhaarBackDoc = docStatus('nominee.aadhaarBackPhoto', Boolean(m.nominee?.aadhaarBackPhoto));
-  const nPanDoc = docStatus('nominee.panPhoto', Boolean(m.nominee?.panPhoto));
+  const nPhotoDoc = docStatus('nominee.photo', m.nominee?.photo);
+  const nSignDoc = docStatus('nominee.signature', m.nominee?.signature);
+  const nAadhaarDoc = docStatus('nominee.aadhaarPhoto', m.nominee?.aadhaarPhoto);
+  const nAadhaarBackDoc = docStatus('nominee.aadhaarBackPhoto', m.nominee?.aadhaarBackPhoto);
+  const nPanDoc = docStatus('nominee.panPhoto', m.nominee?.panPhoto);
 
+  const imgOf = (v) => (isRealUploadedDoc(v) ? v : null);
   const documents = [
     // 1. Member documents
-    { category: 'member', type: 'photo', field: 'memberPhoto', name: 'Member Photo', status: photoDoc.status, rejectReason: photoDoc.reason, uploadedAt: m.memberPhoto ? m.createdAt : null, image: m.memberPhoto || null, required: true },
-    { category: 'member', type: 'signature', field: 'signaturePhoto', name: 'Member Signature', status: signDoc.status, rejectReason: signDoc.reason, uploadedAt: m.signaturePhoto ? m.createdAt : null, image: m.signaturePhoto || null, required: true },
-    { category: 'member', type: 'aadhaar', field: 'aadhaarPhoto', name: 'Aadhaar Card (Front)', status: aadhaarFrontDoc.status, rejectReason: aadhaarFrontDoc.reason, uploadedAt: m.aadhaarPhoto ? m.createdAt : null, image: m.aadhaarPhoto || null, required: true },
-    { category: 'member', type: 'aadhaarBack', field: 'aadhaarBackPhoto', name: 'Aadhaar Card (Back)', status: aadhaarBackDoc.status, rejectReason: aadhaarBackDoc.reason, uploadedAt: m.aadhaarBackPhoto ? m.createdAt : null, image: m.aadhaarBackPhoto || null, required: true },
-    { category: 'member', type: 'pan', field: 'panPhoto', name: 'PAN Card Photo', status: panDoc.status, rejectReason: panDoc.reason, uploadedAt: m.panPhoto ? m.createdAt : null, image: m.panPhoto || null, required: false },
-    { category: 'member', type: 'voter', field: 'voterPhoto', name: 'Voter ID Card Photo', status: voterDoc.status, rejectReason: voterDoc.reason, uploadedAt: m.voterPhoto ? m.createdAt : null, image: m.voterPhoto || null, required: false },
-    { category: 'member', type: 'passbook', field: 'passbookPhoto', name: 'Bank Passbook Photo', status: passbookDoc.status, rejectReason: passbookDoc.reason, uploadedAt: m.passbookPhoto ? m.createdAt : null, image: m.passbookPhoto || null, required: false },
+    { category: 'member', type: 'photo', field: 'memberPhoto', name: 'Member Photo', status: photoDoc.status, rejectReason: photoDoc.reason, uploadedAt: imgOf(m.memberPhoto) ? m.createdAt : null, image: imgOf(m.memberPhoto), required: true },
+    { category: 'member', type: 'signature', field: 'signaturePhoto', name: 'Member Signature', status: signDoc.status, rejectReason: signDoc.reason, uploadedAt: imgOf(m.signaturePhoto) ? m.createdAt : null, image: imgOf(m.signaturePhoto), required: true },
+    { category: 'member', type: 'aadhaar', field: 'aadhaarPhoto', name: 'Aadhaar Card (Front)', status: aadhaarFrontDoc.status, rejectReason: aadhaarFrontDoc.reason, uploadedAt: imgOf(m.aadhaarPhoto) ? m.createdAt : null, image: imgOf(m.aadhaarPhoto), required: true },
+    { category: 'member', type: 'aadhaarBack', field: 'aadhaarBackPhoto', name: 'Aadhaar Card (Back)', status: aadhaarBackDoc.status, rejectReason: aadhaarBackDoc.reason, uploadedAt: imgOf(m.aadhaarBackPhoto) ? m.createdAt : null, image: imgOf(m.aadhaarBackPhoto), required: true },
+    { category: 'member', type: 'pan', field: 'panPhoto', name: 'PAN Card Photo', status: panDoc.status, rejectReason: panDoc.reason, uploadedAt: imgOf(m.panPhoto) ? m.createdAt : null, image: imgOf(m.panPhoto), required: false },
+    { category: 'member', type: 'voter', field: 'voterPhoto', name: 'Voter ID Card Photo', status: voterDoc.status, rejectReason: voterDoc.reason, uploadedAt: imgOf(m.voterPhoto) ? m.createdAt : null, image: imgOf(m.voterPhoto), required: false },
+    { category: 'member', type: 'passbook', field: 'passbookPhoto', name: 'Bank Passbook Photo', status: passbookDoc.status, rejectReason: passbookDoc.reason, uploadedAt: imgOf(m.passbookPhoto) ? m.createdAt : null, image: imgOf(m.passbookPhoto), required: false },
     // 2. Guarantor documents
-    { category: 'guarantor', type: 'guarantorPhoto', field: 'guarantor.photo', name: `Guarantor Photo (${gName})`, status: gPhotoDoc.status, rejectReason: gPhotoDoc.reason, uploadedAt: m.guarantor?.photo ? m.createdAt : null, image: m.guarantor?.photo || null, required: false },
-    { category: 'guarantor', type: 'guarantorSignature', field: 'guarantor.signature', name: `Guarantor Signature (${gName})`, status: gSignDoc.status, rejectReason: gSignDoc.reason, uploadedAt: m.guarantor?.signature ? m.createdAt : null, image: m.guarantor?.signature || null, required: false },
-    { category: 'guarantor', type: 'guarantorAadhaar', field: 'guarantor.aadhaarPhoto', name: `Guarantor Aadhaar Front (${gName})`, status: gAadhaarDoc.status, rejectReason: gAadhaarDoc.reason, uploadedAt: m.guarantor?.aadhaarPhoto ? m.createdAt : null, image: m.guarantor?.aadhaarPhoto || null, required: false },
-    { category: 'guarantor', type: 'guarantorAadhaarBack', field: 'guarantor.aadhaarBackPhoto', name: `Guarantor Aadhaar Back (${gName})`, status: gAadhaarBackDoc.status, rejectReason: gAadhaarBackDoc.reason, uploadedAt: m.guarantor?.aadhaarBackPhoto ? m.createdAt : null, image: m.guarantor?.aadhaarBackPhoto || null, required: false },
-    ...(m.guarantor?.panPhoto ? [{ category: 'guarantor', type: 'guarantorPan', field: 'guarantor.panPhoto', name: `Guarantor PAN Card (${gName})`, status: gPanDoc.status, rejectReason: gPanDoc.reason, uploadedAt: m.createdAt, image: m.guarantor.panPhoto, required: false }] : []),
-    ...(m.guarantor?.jointPhoto ? [{ category: 'guarantor', type: 'guarantorJoint', field: 'guarantor.jointPhoto', name: `Member & Guarantor Joint Photo`, status: gJointDoc.status, rejectReason: gJointDoc.reason, uploadedAt: m.createdAt, image: m.guarantor.jointPhoto, required: false }] : []),
+    { category: 'guarantor', type: 'guarantorPhoto', field: 'guarantor.photo', name: `Guarantor Photo (${gName})`, status: gPhotoDoc.status, rejectReason: gPhotoDoc.reason, uploadedAt: imgOf(m.guarantor?.photo) ? m.createdAt : null, image: imgOf(m.guarantor?.photo), required: false },
+    { category: 'guarantor', type: 'guarantorSignature', field: 'guarantor.signature', name: `Guarantor Signature (${gName})`, status: gSignDoc.status, rejectReason: gSignDoc.reason, uploadedAt: imgOf(m.guarantor?.signature) ? m.createdAt : null, image: imgOf(m.guarantor?.signature), required: false },
+    { category: 'guarantor', type: 'guarantorAadhaar', field: 'guarantor.aadhaarPhoto', name: `Guarantor Aadhaar Front (${gName})`, status: gAadhaarDoc.status, rejectReason: gAadhaarDoc.reason, uploadedAt: imgOf(m.guarantor?.aadhaarPhoto) ? m.createdAt : null, image: imgOf(m.guarantor?.aadhaarPhoto), required: false },
+    { category: 'guarantor', type: 'guarantorAadhaarBack', field: 'guarantor.aadhaarBackPhoto', name: `Guarantor Aadhaar Back (${gName})`, status: gAadhaarBackDoc.status, rejectReason: gAadhaarBackDoc.reason, uploadedAt: imgOf(m.guarantor?.aadhaarBackPhoto) ? m.createdAt : null, image: imgOf(m.guarantor?.aadhaarBackPhoto), required: false },
+    ...(imgOf(m.guarantor?.panPhoto) ? [{ category: 'guarantor', type: 'guarantorPan', field: 'guarantor.panPhoto', name: `Guarantor PAN Card (${gName})`, status: gPanDoc.status, rejectReason: gPanDoc.reason, uploadedAt: m.createdAt, image: m.guarantor.panPhoto, required: false }] : []),
+    ...(imgOf(m.guarantor?.jointPhoto) ? [{ category: 'guarantor', type: 'guarantorJoint', field: 'guarantor.jointPhoto', name: `Member & Guarantor Joint Photo`, status: gJointDoc.status, rejectReason: gJointDoc.reason, uploadedAt: m.createdAt, image: m.guarantor.jointPhoto, required: false }] : []),
     // 3. Nominee documents
     ...(!nSameAsGuarantor ? [
-      { category: 'nominee', type: 'nomineePhoto', field: 'nominee.photo', name: `Nominee Photo (${nName})`, status: nPhotoDoc.status, rejectReason: nPhotoDoc.reason, uploadedAt: m.nominee?.photo ? m.createdAt : null, image: m.nominee?.photo || null, required: false },
-      { category: 'nominee', type: 'nomineeSignature', field: 'nominee.signature', name: `Nominee Signature (${nName})`, status: nSignDoc.status, rejectReason: nSignDoc.reason, uploadedAt: m.nominee?.signature ? m.createdAt : null, image: m.nominee?.signature || null, required: false },
-      { category: 'nominee', type: 'nomineeAadhaar', field: 'nominee.aadhaarPhoto', name: `Nominee Aadhaar Front (${nName})`, status: nAadhaarDoc.status, rejectReason: nAadhaarDoc.reason, uploadedAt: m.nominee?.aadhaarPhoto ? m.createdAt : null, image: m.nominee?.aadhaarPhoto || null, required: false },
-      { category: 'nominee', type: 'nomineeAadhaarBack', field: 'nominee.aadhaarBackPhoto', name: `Nominee Aadhaar Back (${nName})`, status: nAadhaarBackDoc.status, rejectReason: nAadhaarBackDoc.reason, uploadedAt: m.nominee?.aadhaarBackPhoto ? m.createdAt : null, image: m.nominee?.aadhaarBackPhoto || null, required: false },
-      ...(m.nominee?.panPhoto ? [{ category: 'nominee', type: 'nomineePan', field: 'nominee.panPhoto', name: `Nominee PAN Card (${nName})`, status: nPanDoc.status, rejectReason: nPanDoc.reason, uploadedAt: m.createdAt, image: m.nominee.panPhoto, required: false }] : []),
+      { category: 'nominee', type: 'nomineePhoto', field: 'nominee.photo', name: `Nominee Photo (${nName})`, status: nPhotoDoc.status, rejectReason: nPhotoDoc.reason, uploadedAt: imgOf(m.nominee?.photo) ? m.createdAt : null, image: imgOf(m.nominee?.photo), required: false },
+      { category: 'nominee', type: 'nomineeSignature', field: 'nominee.signature', name: `Nominee Signature (${nName})`, status: nSignDoc.status, rejectReason: nSignDoc.reason, uploadedAt: imgOf(m.nominee?.signature) ? m.createdAt : null, image: imgOf(m.nominee?.signature), required: false },
+      { category: 'nominee', type: 'nomineeAadhaar', field: 'nominee.aadhaarPhoto', name: `Nominee Aadhaar Front (${nName})`, status: nAadhaarDoc.status, rejectReason: nAadhaarDoc.reason, uploadedAt: imgOf(m.nominee?.aadhaarPhoto) ? m.createdAt : null, image: imgOf(m.nominee?.aadhaarPhoto), required: false },
+      { category: 'nominee', type: 'nomineeAadhaarBack', field: 'nominee.aadhaarBackPhoto', name: `Nominee Aadhaar Back (${nName})`, status: nAadhaarBackDoc.status, rejectReason: nAadhaarBackDoc.reason, uploadedAt: imgOf(m.nominee?.aadhaarBackPhoto) ? m.createdAt : null, image: imgOf(m.nominee?.aadhaarBackPhoto), required: false },
+      ...(imgOf(m.nominee?.panPhoto) ? [{ category: 'nominee', type: 'nomineePan', field: 'nominee.panPhoto', name: `Nominee PAN Card (${nName})`, status: nPanDoc.status, rejectReason: nPanDoc.reason, uploadedAt: m.createdAt, image: m.nominee.panPhoto, required: false }] : []),
     ] : []),
   ];
 
@@ -1654,6 +1679,7 @@ export async function reuploadMemberKycDoc(req, res) {
   const docField = req.body?.docField || req.body?.docType;
   const fileData = req.body?.fileData;
   if (!docField || !fileData) throw new HttpError(400, 'Document field and data are required');
+  if (!isRealUploadedDoc(fileData)) throw new HttpError(422, 'Please upload a valid document photo');
 
   const q = cleanStr(req.params.id);
   const m = await Member.findOne({
@@ -2100,12 +2126,12 @@ export async function requestGuarantorChange(req, res) {
   }
 
   const guarantorKeys = [
-    'guarantor.photo',
-    'guarantor.signature',
-    'guarantor.aadhaarPhoto',
-    ...(b.aadhaarBackPhoto ? ['guarantor.aadhaarBackPhoto'] : []),
-    ...(b.panPhoto ? ['guarantor.panPhoto'] : []),
-    ...(b.jointPhoto ? ['guarantor.jointPhoto'] : []),
+    ...(isRealUploadedDoc(b.photo) ? ['guarantor.photo'] : []),
+    ...(isRealUploadedDoc(b.signature) ? ['guarantor.signature'] : []),
+    ...(isRealUploadedDoc(b.aadhaarPhoto) ? ['guarantor.aadhaarPhoto'] : []),
+    ...(isRealUploadedDoc(b.aadhaarBackPhoto) ? ['guarantor.aadhaarBackPhoto'] : []),
+    ...(isRealUploadedDoc(b.panPhoto) ? ['guarantor.panPhoto'] : []),
+    ...(isRealUploadedDoc(b.jointPhoto) ? ['guarantor.jointPhoto'] : []),
   ];
 
   if (!Array.isArray(m.kycKeys)) m.kycKeys = [];
@@ -2123,8 +2149,10 @@ export async function requestGuarantorChange(req, res) {
       resubmittedAt: new Date(),
     });
   }
-  m.kycPending = true;
-  m.kycRejected = false;
+  if (guarantorKeys.length > 0) {
+    m.kycPending = true;
+    m.kycRejected = false;
+  }
   await m.save();
 
   res.status(201).json({ item: request, message: 'Guarantor change request submitted and sent to KYC Approval' });
@@ -2620,10 +2648,10 @@ export async function getMemberSynopsis(req, res) {
 
   // Item 13 Fix: KYC status must accurately reflect incomplete/missing documents.
   // Mandatory documents: memberPhoto, signaturePhoto, aadhaarPhoto, aadhaarBackPhoto.
-  const hasMemberPhoto = Boolean(m.photo || m.memberPhoto);
-  const hasSignature = Boolean(m.signature || m.signaturePhoto);
-  const hasAadhaarFront = Boolean(m.aadhaarPhoto);
-  const hasAadhaarBack = Boolean(m.aadhaarBackPhoto);
+  const hasMemberPhoto = isRealUploadedDoc(m.photo || m.memberPhoto);
+  const hasSignature = isRealUploadedDoc(m.signature || m.signaturePhoto);
+  const hasAadhaarFront = isRealUploadedDoc(m.aadhaarPhoto);
+  const hasAadhaarBack = isRealUploadedDoc(m.aadhaarBackPhoto);
 
   const missingMandatoryDocs = [];
   if (!hasMemberPhoto) missingMandatoryDocs.push('Member Photo');
@@ -6551,7 +6579,7 @@ export async function checkCivilScore(req, res) {
   // If autoAddMember is true or member does not exist and name/mobile provided, we can add member
   let createdNewMember = false;
   if (!memberDoc && (autoAddMember || req.body?.addMemberImmediately) && name && (mobile || pan)) {
-    const defaultPhoto = 'data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNk+A8AAQUBAScY42YAAAAASUVORK5CYII=';
+    const defaultPhoto = DUMMY_BLANK_IMAGE;
     let newMemberCode;
     try {
       newMemberCode = await generateCode('MEM', 6);
@@ -6582,8 +6610,9 @@ export async function checkCivilScore(req, res) {
       memberPhoto: defaultPhoto,
       signaturePhoto: defaultPhoto,
       aadhaarPhoto: defaultPhoto,
-      aadhaarBackPhoto: defaultPhoto,
-      kycKeys: ['memberPhoto', 'signaturePhoto', 'aadhaarPhoto', 'aadhaarBackPhoto'],
+      aadhaarBackPhoto: '',
+      kycKeys: [],
+      kycPending: false,
       createdBy: req.user?._id,
     });
     createdNewMember = true;
@@ -6677,7 +6706,7 @@ export async function addCivilCheckedMember(req, res) {
   });
   const branchId = emp?.branch || req.user?.branch;
 
-  const defaultPhoto = 'data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNk+A8AAQUBAScY42YAAAAASUVORK5CYII=';
+  const defaultPhoto = DUMMY_BLANK_IMAGE;
   let memberCode;
   try {
     memberCode = await generateCode('MEM', 6);
@@ -6711,8 +6740,9 @@ export async function addCivilCheckedMember(req, res) {
     memberPhoto: defaultPhoto,
     signaturePhoto: defaultPhoto,
     aadhaarPhoto: defaultPhoto,
-    aadhaarBackPhoto: defaultPhoto,
-    kycKeys: ['memberPhoto', 'signaturePhoto', 'aadhaarPhoto', 'aadhaarBackPhoto'],
+    aadhaarBackPhoto: '',
+    kycKeys: [],
+    kycPending: false,
     createdBy: req.user?._id,
   });
 

@@ -202,11 +202,33 @@ const memberSchema = new mongoose.Schema(
   { timestamps: true }
 );
 
+// 1x1 blank PNG used only to satisfy Mongoose `required` on quick/draft app member creation (never counts as a real KYC upload).
+export const DUMMY_BLANK_IMAGE = 'data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNk+A8AAQUBAScY42YAAAAASUVORK5CYII=';
+
+/** True only when `val` is a real non-empty uploaded image (never empty or the 1x1 blank placeholder). */
+export function isRealUploadedDoc(val) {
+  if (typeof val !== 'string') return false;
+  const s = val.trim();
+  if (!s || s === DUMMY_BLANK_IMAGE) return false;
+  if (s.startsWith('data:image/') && s.length <= 180) return false;
+  return true;
+}
+
+const pathValue = (obj, key) => key.split('.').reduce((o, p) => (o ? o[p] : undefined), obj);
+
 /** The flags of the document review of a member (a document without a review record waits for its review). */
 export function kycFlags(m) {
   const reviewed = new Map((m.kycDocs || []).map((d) => [d.key, d.status]));
-  const keys = m.kycKeys || [];
-  const docs = m.kycDocs || [];
+  const sameNom = Boolean(m.nominee?.sameAsGuarantor);
+  const validKey = (k) => {
+    if (sameNom && String(k).startsWith('nominee.')) return false;
+    const raw = pathValue(m, k);
+    // When photo fields are loaded on the document, ignore empty or placeholder images
+    if (raw !== undefined && !isRealUploadedDoc(raw)) return false;
+    return true;
+  };
+  const keys = (m.kycKeys || []).filter(validKey);
+  const docs = (m.kycDocs || []).filter((d) => validKey(d.key));
   return {
     kycPending: keys.some((k) => !['approved', 'rejected'].includes(reviewed.get(k))) || docs.some((d) => d.status === 'pending'),
     kycRejected: keys.some((k) => reviewed.get(k) === 'rejected') || docs.some((d) => d.status === 'rejected'),

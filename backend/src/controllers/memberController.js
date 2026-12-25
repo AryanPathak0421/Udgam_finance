@@ -2,7 +2,7 @@ import { Employee } from '../models/Hr.js';
 import { isAppRequest } from '../services/appRequest.js';
 import crypto from 'crypto';
 import mongoose from 'mongoose';
-import { Member } from '../models/Member.js';
+import { Member, isRealUploadedDoc } from '../models/Member.js';
 import { Branch } from '../models/Branch.js';
 import { OtpChallenge } from '../models/OtpChallenge.js';
 import { generateCode } from '../services/codeSequence.js';
@@ -1131,16 +1131,25 @@ const isLegacyKycApproved = (m) => Boolean(
   (!Array.isArray(m.kycDocs) || m.kycDocs.length === 0)
 );
 
-const kycSummary = (m, keys) => {
+const kycSummary = (m, keys, realSet = null) => {
   const legacyAlreadyApproved = isLegacyKycApproved(m);
-  // Only consider documents that were actually registered or reviewed.
-  const effectiveKeys = (Array.isArray(keys) && keys.length)
-    ? keys
+  const sameNom = Boolean(m.nominee?.sameAsGuarantor);
+  // Only include documents that were actually uploaded (non-empty, non-placeholder, and not redundant nominee when sameAsGuarantor).
+  const isAllowedKey = (k) => {
+    if (sameNom && String(k).startsWith('nominee.')) return false;
+    if (realSet instanceof Set) return realSet.has(k);
+    return true;
+  };
+  let effectiveKeys = (Array.isArray(keys) && keys.length)
+    ? keys.filter(isAllowedKey)
     : (Array.isArray(m.kycKeys) && m.kycKeys.length)
-      ? m.kycKeys
+      ? m.kycKeys.filter(isAllowedKey)
       : (Array.isArray(m.kycDocs) && m.kycDocs.length)
-        ? m.kycDocs.map((d) => d.key)
+        ? m.kycDocs.map((d) => d.key).filter(isAllowedKey)
         : [];
+  if (realSet instanceof Set && realSet.size > 0 && effectiveKeys.length === 0) {
+    effectiveKeys = KYC_DOCS.map((d) => d.key).filter((k) => realSet.has(k) && !(sameNom && k.startsWith('nominee.')));
+  }
 
   const docs = docStates(m, effectiveKeys, legacyAlreadyApproved);
   const count = (st) => docs.filter((d) => d.status === st).length;
@@ -1150,11 +1159,11 @@ const kycSummary = (m, keys) => {
     nominee: partyState(docs, 'Nominee'),
   };
   // A nominee copied from the guarantor is covered by the guarantor's review.
-  if (m.nominee?.sameAsGuarantor) parties.nominee = { status: 'same', total: 0, approved: 0, rejected: 0, pending: 0, hasPending: false, hasRejected: false };
+  if (sameNom) parties.nominee = { status: 'same', total: 0, approved: 0, rejected: 0, pending: 0, hasPending: false, hasRejected: false };
   const changes = (m.guarantorHistory || []).map((h) => h.replacedAt).filter(Boolean);
 
   const hasPendingDocs = count('pending') > 0;
-  const hasRejectedDocs = count('rejected') > 0 || Boolean(m.kycRejected);
+  const hasRejectedDocs = count('rejected') > 0 || (docs.length > 0 && Boolean(m.kycRejected));
   const overallStatus = kycStatusOf(docs, legacyAlreadyApproved);
 
   return {
@@ -1180,6 +1189,32 @@ const kycSummary = (m, keys) => {
 
 const KYC_PROJECTION = '+aadhaarPhoto +aadhaarBackPhoto +panPhoto +voterPhoto +passbookPhoto +memberPhoto +signaturePhoto';
 
+/** Checks in MongoDB which KYC photo fields hold real non-placeholder images without transferring base64 strings. */
+async function realUploadedKeyMap(memberIds) {
+  if (!memberIds.length || typeof Member.aggregate !== 'function') return null;
+  const project = { _id: 1 };
+  for (const d of KYC_DOCS) {
+    const fieldRef = `$${d.key}`;
+    project[d.key.replace(/\./g, '__')] = {
+      $gt: [{ $strLenCP: { $ifNull: [fieldRef, ''] } }, 180],
+    };
+  }
+  const rows = await Member.aggregate([
+    { $match: { _id: { $in: memberIds } } },
+    { $project: project },
+  ]).catch(() => null);
+  if (!Array.isArray(rows)) return null;
+  const map = new Map();
+  for (const r of rows) {
+    const set = new Set();
+    for (const d of KYC_DOCS) {
+      if (r[d.key.replace(/\./g, '__')]) set.add(d.key);
+    }
+    map.set(String(r._id), set);
+  }
+  return map;
+}
+
 /** Date-wise queue of members whose documents need approval. */
 export async function listKyc(req, res) {
   const { page, limit, skip } = parsePaging(req.query, { defaultLimit: 25 });
@@ -1201,16 +1236,25 @@ export async function listKyc(req, res) {
     .select('name code formId mobile branch createdAt kycKeys kycDocs nominee.sameAsGuarantor guarantorHistory.replacedAt isBlocked isKycApproved kycPending kycRejected legacyImport joiningApproval kycVerified')
     .populate(POPULATE)
     .sort({ createdAt: -1 });
-  let rows = all.map((m) => kycSummary(m));
+
+  const candidateIds = all
+    .filter((m) => (m.kycKeys?.length || m.kycDocs?.length || m.kycPending || m.kycRejected || m.isKycApproved))
+    .map((m) => m._id);
+  const realMap = await realUploadedKeyMap(candidateIds);
+
+  let rows = all.map((m) => {
+    const rSet = realMap ? (realMap.get(String(m._id)) || new Set()) : null;
+    return kycSummary(m, null, rSet);
+  });
   if (!req.query.q) {
-    rows = rows.filter((r) => r.total > 0 || r.hasPending || r.hasRejected);
+    rows = rows.filter((r) => r.total > 0);
   }
   const counts = {
-    pending: rows.filter((r) => r.hasPending).length,
-    rejected: rows.filter((r) => r.hasRejected).length,
+    pending: rows.filter((r) => r.total > 0 && r.hasPending).length,
+    rejected: rows.filter((r) => r.total > 0 && r.hasRejected).length,
     approved: rows.filter((r) => r.status === 'approved' && r.total > 0).length,
   };
-  const matches = (r, st) => (st === 'pending' ? r.hasPending : st === 'rejected' ? r.hasRejected : r.status === 'approved');
+  const matches = (r, st) => (st === 'pending' ? (r.total > 0 && r.hasPending) : st === 'rejected' ? (r.total > 0 && r.hasRejected) : (r.total > 0 && r.status === 'approved'));
   // Optionally look at one person only: borrower (member), guarantor or nominee.
   const party = asString(req.query.party);
   if (['member', 'guarantor', 'nominee'].includes(party)) {
@@ -1237,7 +1281,7 @@ export async function listKyc(req, res) {
 export async function getKyc(req, res) {
   const m = await loadMemberFor(req);
   const full = await Member.findById(m._id).select(`${KYC_PROJECTION} ${PARTY_PHOTOS}`).populate(POPULATE);
-  const keys = KYC_DOCS.filter((d) => pathOf(full, d.key) && !(d.key.startsWith('nominee.') && full.nominee?.sameAsGuarantor)).map((d) => d.key);
+  const keys = KYC_DOCS.filter((d) => isRealUploadedDoc(pathOf(full, d.key)) && !(d.key.startsWith('nominee.') && full.nominee?.sameAsGuarantor)).map((d) => d.key);
   const docs = docStates(full, keys, isLegacyKycApproved(full)).map((d) => ({ ...d, image: pathOf(full, d.key) }));
   const fullView = MANAGERS.includes(req.user.role);
   res.json({
@@ -1275,7 +1319,7 @@ export async function reviewKyc(req, res) {
   const action = asString(req.body?.action);
   if (action === 'approve_all') {
     const full = await Member.findById(m._id).select(`${KYC_PROJECTION} ${PARTY_PHOTOS}`);
-    const keys = KYC_DOCS.filter((d) => pathOf(full, d.key) && !(d.key.startsWith('nominee.') && full.nominee?.sameAsGuarantor)).map((d) => d.key);
+    const keys = KYC_DOCS.filter((d) => isRealUploadedDoc(pathOf(full, d.key)) && !(d.key.startsWith('nominee.') && full.nominee?.sameAsGuarantor)).map((d) => d.key);
     const code = await staffId(req.user);
     const now = new Date();
     const existing = new Map((m.kycDocs || []).map((d) => [d.key, d]));
@@ -1302,12 +1346,12 @@ export async function reviewKyc(req, res) {
     throw new HttpError(422, 'Enter the reason for rejection (3–200 characters)', { reason: 'Enter the reason for rejection' });
   }
   const full = await Member.findById(m._id).select(`${KYC_PROJECTION} ${PARTY_PHOTOS}`);
-  if (!pathOf(full, key)) throw new HttpError(409, 'This document has not been uploaded');
+  if (!isRealUploadedDoc(pathOf(full, key))) throw new HttpError(409, 'This document has not been uploaded');
 
   const rec = { key, status: action === 'approve' ? 'approved' : 'rejected', reason: action === 'reject' ? reason : '', reviewedAt: new Date(), reviewedBy: req.user._id, reviewedByCode: await staffId(req.user) };
   const list = (m.kycDocs || []).filter((x) => x.key !== key);
   m.kycDocs = [...list, rec];
-  const reviewKeys = [...new Set([...(m.kycKeys || []), ...KYC_DOCS.filter((d) => pathOf(full, d.key) && !(d.key.startsWith('nominee.') && full.nominee?.sameAsGuarantor)).map((d) => d.key)])];
+  const reviewKeys = KYC_DOCS.filter((d) => isRealUploadedDoc(pathOf(full, d.key)) && !(d.key.startsWith('nominee.') && full.nominee?.sameAsGuarantor)).map((d) => d.key);
   m.kycKeys = reviewKeys;
   if (action === 'reject') {
     m.kycRejected = true;
