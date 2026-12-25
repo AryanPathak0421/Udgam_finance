@@ -304,6 +304,7 @@ export const NAV_SECTIONS = [
           { label: 'Staff wise NPA Report', path: '/reports/staff-npa', icon: 'users' },
           { label: 'Staff wise NPA Payment Report', path: '/reports/staff-npa-payment', icon: 'users' },
           { label: 'Staff wise Disbursement Report', path: '/reports/staff-disbursement', icon: 'users' },
+          { label: 'Employee Performance Report', path: '/reports/employee-performance', icon: 'users' },
           { label: 'Group wise Collection Report', path: '/reports/group-wise-collection', icon: 'group' },
           { label: 'CDS Report (Collection & Demand)', path: '/reports/group-collection', icon: 'group' },
           { label: 'CDS Reports', path: '/reports/cds-reports', icon: 'group' },

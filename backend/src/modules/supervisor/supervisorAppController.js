@@ -519,16 +519,22 @@ export async function getSupervisorDashboard(req, res) {
 
   const branchIds = await getSupervisorBranchIds(emp, req.user);
 
-  // Managed branches & staff
+  // Managed branches & strictly active, unblocked staff under this supervisor
   const branches = await Branch.find({ _id: { $in: branchIds } }).select('code name city');
-  const staffMembers = await Employee.find({ branch: { $in: branchIds }, isDeleted: false, status: 'active' })
+  const staffMembers = await Employee.find({
+    supervisor: emp._id,
+    isDeleted: false,
+    status: 'active',
+    isBlocked: { $ne: true },
+  })
     .select('employeeCode name designation branch mobile')
     .populate('branch', 'code name')
     .populate('designation', 'name');
 
-  // Today Dues from LoanPayment (status: 'paid'), excluding settled & already-paid installments
-  const todayEnd = new Date(`${todayDateString()}T23:59:59.999Z`);
-  const todayStart = new Date(`${todayDateString()}T00:00:00.000Z`);
+  // Today / selected date Dues from LoanPayment (status: 'paid'), excluding settled & already-paid installments
+  const reqDate = /^\d{4}-\d{2}-\d{2}$/.test(String(req.query.date || '')) ? String(req.query.date) : todayDateString();
+  const todayEnd = new Date(`${reqDate}T23:59:59.999Z`);
+  const todayStart = new Date(`${reqDate}T00:00:00.000Z`);
 
   const loans = await LoanPayment.find({
     branch: { $in: branchIds },
@@ -2512,13 +2518,27 @@ export async function recordSupervisorBranchVisit(req, res) {
 export async function updateSupervisorBranchVisitStatus(req, res) {
   const code = req.user?.employeeCode;
   const { id } = req.params;
-  const { status, notes } = req.body || {};
+  const { status, notes, reason, presentBranchId } = req.body || {};
 
   const visit = await SupervisorVisit.findById(id);
   if (!visit) throw new HttpError(404, 'Branch visit record not found');
 
+  if (status === 'cancelled') {
+    const cleanReason = cleanStr(reason || notes);
+    if (!cleanReason) throw new HttpError(400, 'Cancel reason is required when cancelling a branch visit');
+    let presentBranchLabel = '';
+    if (presentBranchId && mongoose.isValidObjectId(presentBranchId)) {
+      const pb = await Branch.findById(presentBranchId).select('code name').lean();
+      if (pb) presentBranchLabel = `${pb.code} — ${pb.name}`;
+    }
+    const parts = [`Cancelled: ${cleanReason}`];
+    if (presentBranchLabel) parts.push(`Present Branch: ${presentBranchLabel}`);
+    visit.notes = (visit.notes ? `${visit.notes} | ` : '') + parts.join(' · ');
+  } else if (notes) {
+    visit.notes = (visit.notes ? `${visit.notes} | ` : '') + cleanStr(notes);
+  }
+
   if (status) visit.status = status;
-  if (notes) visit.notes = (visit.notes ? `${visit.notes} | ` : '') + cleanStr(notes);
   await visit.save();
 
   res.json({

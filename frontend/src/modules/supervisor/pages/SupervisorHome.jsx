@@ -10,18 +10,22 @@ export default function SupervisorHome() {
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState('');
   const [activeTab, setActiveTab] = useState('staff'); // 'staff' | 'branch'
+  const [selectedDate, setSelectedDate] = useState(() => new Date().toISOString().slice(0, 10));
   const [notifications, setNotifications] = useState([]);
 
   useEffect(() => {
-    loadDashboard();
+    loadDashboard(selectedDate);
+  }, [selectedDate]);
+
+  useEffect(() => {
     loadNotifications();
   }, []);
 
-  async function loadDashboard() {
+  async function loadDashboard(dateParam = selectedDate) {
     setLoading(true);
     setError('');
     try {
-      const res = await api.supervisorApp.dashboard();
+      const res = await api.supervisorApp.dashboard({ date: dateParam });
       setData(res);
     } catch (err) {
       setError(err.message || 'Failed to load supervisor dashboard');
@@ -343,9 +347,18 @@ export default function SupervisorHome() {
 
       {/* Staff-wise & Branch-wise Overview Section */}
       <div className="sup-card" style={{ marginBottom: 16 }}>
-        <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: 12 }}>
+        <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: 12, gap: 8, flexWrap: 'wrap' }}>
           <strong style={{ fontSize: '0.95rem' }}>Collection Performance</strong>
-          <div style={{ display: 'flex', gap: 4 }}>
+          <div style={{ display: 'flex', gap: 6, alignItems: 'center', flexWrap: 'wrap' }}>
+            <input
+              type="date"
+              className="sup-input"
+              aria-label="Collection date"
+              value={selectedDate}
+              max={new Date().toISOString().slice(0, 10)}
+              onChange={(e) => setSelectedDate(e.target.value)}
+              style={{ padding: '4px 8px', fontSize: '0.78rem', width: 'auto', minWidth: 130 }}
+            />
             <button
               type="button"
               className={`sup-btn sm ${activeTab === 'staff' ? '' : 'secondary'}`}

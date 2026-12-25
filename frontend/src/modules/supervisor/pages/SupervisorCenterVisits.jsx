@@ -21,8 +21,11 @@ export default function SupervisorCenterVisits() {
   const [actionRemark, setActionRemark] = useState('');
   const [actionBusy, setActionBusy] = useState(false);
 
-  // New Branch Visit Modal (Point 9)
-  const [showBranchVisitModal, setShowBranchVisitModal] = useState(false);
+  // Branch Visit Cancel Modal (Reason + Present Branch Location)
+  const [cancelBranchVisit, setCancelBranchVisit] = useState(null);
+  const [cancelReason, setCancelReason] = useState('');
+  const [cancelPresentBranch, setCancelPresentBranch] = useState('');
+  const [savingCancel, setSavingCancel] = useState(false);
   const [bvBranchId, setBvBranchId] = useState('');
   const [bvDate, setBvDate] = useState(() => new Date().toISOString().slice(0, 10));
   const [bvRoomRent, setBvRoomRent] = useState(true);
@@ -150,14 +153,40 @@ export default function SupervisorCenterVisits() {
     }
   }
 
-  async function handleUpdateBranchVisitStatus(id, newStatus) {
+  async function handleUpdateBranchVisitStatus(id, newStatus, extra = {}) {
     setError('');
     try {
-      await api.supervisorApp.updateBranchVisitStatus(id, { status: newStatus });
+      await api.supervisorApp.updateBranchVisitStatus(id, { status: newStatus, ...extra });
       setSuccess(`Branch visit marked as ${newStatus}!`);
       loadAllVisits();
     } catch (err) {
       setError(err.message || 'Failed to update branch visit status');
+    }
+  }
+
+  async function handleConfirmCancelBranchVisit(e) {
+    e.preventDefault();
+    if (!cancelBranchVisit) return;
+    if (!cancelReason.trim()) {
+      setError('Please enter a reason for cancelling this branch visit');
+      return;
+    }
+    if (!cancelPresentBranch) {
+      setError('Please select your present branch location');
+      return;
+    }
+    setSavingCancel(true);
+    setError('');
+    try {
+      await handleUpdateBranchVisitStatus(cancelBranchVisit._id, 'cancelled', {
+        reason: cancelReason.trim(),
+        presentBranchId: cancelPresentBranch,
+      });
+      setCancelBranchVisit(null);
+      setCancelReason('');
+      setCancelPresentBranch('');
+    } finally {
+      setSavingCancel(false);
     }
   }
 
@@ -238,18 +267,6 @@ export default function SupervisorCenterVisits() {
             System Branch Audits, Field Inspections &amp; Team Tracking
           </div>
         </div>
-
-        {tab === 'branch_visits' && (
-          <button
-            type="button"
-            className="sup-btn sm"
-            style={{ width: 'auto' }}
-            onClick={() => setShowBranchVisitModal(true)}
-          >
-            <Icon name="plus" size={14} />
-            <span>New Branch Visit</span>
-          </button>
-        )}
       </div>
 
       {/* 3 Tabs */}
@@ -335,17 +352,9 @@ export default function SupervisorCenterVisits() {
             <div className="sup-card" style={{ textAlign: 'center', padding: '30px 16px', color: 'var(--sup-text-muted)' }}>
               <div style={{ fontSize: '2rem', marginBottom: 6 }}>🏢</div>
               <strong style={{ display: 'block', fontSize: '1rem', color: 'var(--sup-text)' }}>No Branch Visits Scheduled</strong>
-              <p style={{ margin: '6px 0 14px 0', fontSize: '0.8rem' }}>
-                Schedule a new branch inspection or audit visit to sync with the main system.
+              <p style={{ margin: '6px 0 0 0', fontSize: '0.8rem' }}>
+                Branch visits scheduled by Admin will appear here.
               </p>
-              <button
-                type="button"
-                className="sup-btn"
-                style={{ width: 'auto', margin: '0 auto' }}
-                onClick={() => setShowBranchVisitModal(true)}
-              >
-                + Schedule Branch Visit
-              </button>
             </div>
           ) : (
             branchVisits.map((v) => {
@@ -402,7 +411,12 @@ export default function SupervisorCenterVisits() {
                         type="button"
                         className="sup-btn sm secondary"
                         style={{ width: 'auto', padding: '3px 8px', fontSize: '0.72rem', color: 'var(--sup-danger)' }}
-                        onClick={() => handleUpdateBranchVisitStatus(v._id, 'cancelled')}
+                        onClick={() => {
+                          setCancelBranchVisit(v);
+                          setCancelReason('');
+                          setCancelPresentBranch('');
+                          setError('');
+                        }}
                       >
                         Cancel
                       </button>
@@ -644,73 +658,57 @@ export default function SupervisorCenterVisits() {
         </form>
       )}
 
-      {/* Point 9: Modal to Record New Branch Visit (System Persisted) */}
-      {showBranchVisitModal && (
+      {/* Cancel Branch Visit Modal (Reason + Present Branch Location) */}
+      {cancelBranchVisit && (
         <div style={{ position: 'fixed', inset: 0, zIndex: 100, background: 'rgba(0,0,0,0.5)', display: 'flex', alignItems: 'center', justifyContent: 'center', padding: 16 }}>
           <div style={{ background: 'var(--sup-card-bg)', width: '100%', maxWidth: 400, borderRadius: 16, padding: 20 }}>
             <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: 12 }}>
-              <strong style={{ fontSize: '1.05rem', color: 'var(--sup-primary)' }}>
-                Schedule New Branch Visit (System)
+              <strong style={{ fontSize: '1.05rem', color: 'var(--sup-danger)' }}>
+                Cancel Branch Visit
               </strong>
-              <button className="sup-icon-btn" onClick={() => setShowBranchVisitModal(false)}>
+              <button className="sup-icon-btn" onClick={() => setCancelBranchVisit(null)}>
                 <Icon name="cross" size={16} />
               </button>
             </div>
-
-            <form onSubmit={handleCreateBranchVisit}>
+            <div style={{ fontSize: '0.82rem', marginBottom: 12, color: 'var(--sup-text-muted)' }}>
+              Scheduled Branch: <strong style={{ color: 'var(--sup-text)' }}>{cancelBranchVisit.branchName || cancelBranchVisit.branch?.name}</strong>
+            </div>
+            <form onSubmit={handleConfirmCancelBranchVisit}>
               <div className="sup-input-group">
-                <label className="sup-label">Select Branch to Visit *</label>
+                <label className="sup-label">Present Branch Location *</label>
                 <select
                   className="sup-select"
                   required
-                  value={bvBranchId}
-                  onChange={(e) => setBvBranchId(e.target.value)}
+                  value={cancelPresentBranch}
+                  onChange={(e) => setCancelPresentBranch(e.target.value)}
                 >
+                  <option value="">Select present branch</option>
                   {branches.map((b) => (
                     <option key={b.id} value={b.id}>
-                      {b.name} ({b.code || b.id})
+                      {b.code ? `${b.code} — ` : ''}{b.name}
                     </option>
                   ))}
                 </select>
               </div>
-
               <div className="sup-input-group">
-                <label className="sup-label">Visit Date *</label>
-                <input
-                  type="date"
-                  required
-                  className="sup-input"
-                  value={bvDate}
-                  onChange={(e) => setBvDate(e.target.value)}
-                />
-              </div>
-
-              <div className="sup-input-group">
-                <label className="sup-label">Room Rent</label>
-                <select
-                  className="sup-select"
-                  value={bvRoomRent ? 'yes' : 'no'}
-                  onChange={(e) => setBvRoomRent(e.target.value === 'yes')}
-                >
-                  <option value="yes">Charged</option>
-                  <option value="no">Exempt (consecutive day stay)</option>
-                </select>
-              </div>
-
-              <div className="sup-input-group">
-                <label className="sup-label">Visit Agenda / Notes</label>
+                <label className="sup-label">Cancel Reason *</label>
                 <textarea
                   rows={2}
+                  required
                   className="sup-textarea"
-                  placeholder="e.g. Branch audit, loan disbursement verification, staff review"
-                  value={bvNotes}
-                  onChange={(e) => setBvNotes(e.target.value)}
+                  placeholder="Enter reason for cancelling branch visit"
+                  value={cancelReason}
+                  onChange={(e) => setCancelReason(e.target.value)}
                 />
               </div>
-
-              <button type="submit" className="sup-btn" disabled={bvSubmitting}>
-                {bvSubmitting ? 'Recording…' : 'Confirm & Save Branch Visit'}
-              </button>
+              <div style={{ display: 'flex', gap: 8, marginTop: 12 }}>
+                <button type="button" className="sup-btn secondary" style={{ flex: 1 }} onClick={() => setCancelBranchVisit(null)}>
+                  Back
+                </button>
+                <button type="submit" className="sup-btn" style={{ flex: 2, background: 'var(--sup-danger)', borderColor: 'var(--sup-danger)' }} disabled={savingCancel}>
+                  {savingCancel ? 'Cancelling…' : 'Confirm Cancel'}
+                </button>
+              </div>
             </form>
           </div>
         </div>
