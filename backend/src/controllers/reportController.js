@@ -15,6 +15,7 @@ import { slowRun } from '../services/slowRun.js';
 import { Employee } from '../models/Hr.js';
 import { blockedCodes } from '../services/blockedStaff.js';
 import { Group } from '../models/Group.js';
+import { ProductSaleOrder } from '../modules/employee/employeeAppModel.js';
 import { readBankAccount } from '../services/bankAccountPick.js';
 import { toMinor } from '../utils/money.js';
 import { generateCode } from '../services/codeSequence.js';
@@ -228,14 +229,14 @@ const REPORTS = {
     const q = asString(req.query.q).toLowerCase();
     const staff = asString(req.query.staff).trim().toUpperCase();
     const rows = (await scanBorrowers(req, asOf, (r) => (r.due > 0 && kindMatch(req)(r) && borrowerMatch(q)(r) && (!staff || String(r.staff || '').toUpperCase().includes(staff) || String(r.staffName || '').toUpperCase().includes(staff)) ? r : null), { dueOn: asOf })).sort((a, b) => b.due - a.due);
-    return { asOf: iso(asOf), rows, summary: { borrowers: rows.length, due: sumOf(rows, 'due'), outstanding: sumOf(rows, 'outstanding') } };
+    return { asOf: iso(asOf), rows, summary: { borrowers: rows.length, emi: sumOf(rows, 'emi'), due: sumOf(rows, 'due'), outstanding: sumOf(rows, 'outstanding') } };
   },
   // borrowers with an installment that is older than the date and still not paid
   async overdue(req) {
     const asOf = parseDateOnly(asString(req.query.date)) || startOfToday();
     const q = asString(req.query.q).toLowerCase();
     const rows = (await scanBorrowers(req, asOf, (r) => (r.overdueDays > 0 && kindMatch(req)(r) && borrowerMatch(q)(r) ? r : null))).sort((a, b) => b.overdueDays - a.overdueDays);
-    return { asOf: iso(asOf), rows, summary: { borrowers: rows.length, due: sumOf(rows, 'due'), outstanding: sumOf(rows, 'outstanding') } };
+    return { asOf: iso(asOf), rows, summary: { borrowers: rows.length, emi: sumOf(rows, 'emi'), due: sumOf(rows, 'due'), outstanding: sumOf(rows, 'outstanding') } };
   },
   // what every running borrower still has to pay
   async outstanding(req) {
@@ -258,7 +259,7 @@ const REPORTS = {
       const x = lastBy.get(`${r.loanPaymentId}|${r.memberCode}`);
       r.lastNpa = x ? { id: String(x._id), receiptNo: x.receiptNo, amount: rupees(x.amountPaise), date: iso(x.paidOn), staff: x.employeeCode || '' } : null;
     });
-    return { asOf: iso(asOf), rows, summary: { borrowers: rows.length, outstanding: sumOf(rows, 'outstanding'), loanAmount: sumOf(rows, 'loanAmount') } };
+    return { asOf: iso(asOf), rows, summary: { borrowers: rows.length, emi: sumOf(rows, 'emi'), outstanding: sumOf(rows, 'outstanding'), loanAmount: sumOf(rows, 'loanAmount') } };
   },
   async emiCollection(req) {
     const q = asString(req.query.q).toLowerCase();
@@ -352,8 +353,8 @@ const REPORTS = {
   },
   async requisition(req) {
     const q = asString(req.query.q).toLowerCase();
-    const status = ['pending', 'approved', 'rejected', 'cancelled'].includes(asString(req.query.status)) ? asString(req.query.status) : '';
-    const reqs = await LoanRequisition.find({ isDeleted: false, ...branchScope(req), ...dateRange(req, 'loanDate'), ...(status ? { status } : {}) }).sort({ loanDate: -1, createdAt: -1 }).limit(20000)
+    const status = ['pending', 'approved', 'rejected', 'cancelled'].includes(asString(req.query.status)) ? asString(req.query.status) : 'pending';
+    const reqs = await LoanRequisition.find({ isDeleted: false, ...branchScope(req), ...dateRange(req, 'loanDate'), status }).sort({ loanDate: -1, createdAt: -1 }).limit(20000)
       .select('kind formId batchFormId branch loanDate borrower groupInfo memberCount amountPaise totalAmountPaise schemeName mode term status employeeCode requestedAmountPaise createdBy')
       .populate('branch', 'code')
       .populate('createdBy', 'employeeCode name username')
@@ -794,8 +795,108 @@ Object.assign(REPORTS, {
       },
     };
   },
+  // Employee Performance Report (matching Employee App Personal Report)
+  async employeePerformance(req) {
+    const q = asString(req.query.q).toLowerCase();
+    const bScope = branchScope(req);
+    const from = parseDateOnly(asString(req.query.from)) || startOfToday();
+    const to = parseDateOnly(asString(req.query.to)) || startOfToday();
+    const toEnd = new Date(to.getTime() + DAY - 1);
+    const range = { $gte: from, $lte: toEnd };
+
+    const [emps, branches, disbAgg, memAgg, grpAgg, emiAgg, prodAgg] = await Promise.all([
+      Employee.find({ isDeleted: false, status: 'active', ...bScope }).select('employeeCode name branch').populate('branch', 'code name').lean(),
+      Branch.find({}).select('code name').lean(),
+      LoanPayment.aggregate([
+        { $match: { status: 'paid', ...bScope, paidOn: range } },
+        { $group: { _id: { $toUpper: { $ifNull: ['$employeeCode', ''] } }, amt: { $sum: { $ifNull: ['$totalAmountPaise', '$amountPaise'] } } } },
+      ]),
+      Member.aggregate([
+        { $match: { isDeleted: false, ...bScope, joiningDate: range } },
+        { $group: { _id: { $toUpper: { $ifNull: ['$employeeCode', ''] } }, n: { $sum: 1 } } },
+      ]),
+      Group.aggregate([
+        { $match: { isDeleted: false, ...bScope, openingDate: range } },
+        { $group: { _id: { $toUpper: { $ifNull: ['$employeeCode', ''] } }, n: { $sum: 1 } } },
+      ]),
+      EmiPayment.aggregate([
+        { $match: { status: 'paid', legacy: { $ne: true }, ...bScope, paidOn: range } },
+        {
+          $group: {
+            _id: { $toUpper: { $ifNull: ['$employeeCode', ''] } },
+            col: { $sum: { $cond: [{ $eq: ['$npa', true] }, 0, '$amountPaise'] } },
+            npa: { $sum: { $cond: [{ $eq: ['$npa', true] }, '$amountPaise', 0] } },
+          },
+        },
+      ]),
+      ProductSaleOrder.aggregate([
+        { $match: { isDeleted: { $ne: true }, status: { $in: ['approved', 'completed'] }, ...bScope, createdAt: range } },
+        {
+          $group: {
+            _id: { $toUpper: { $ifNull: ['$employeeCode', ''] } },
+            qty: { $sum: { $ifNull: ['$quantity', 1] } },
+            amt: { $sum: { $ifNull: ['$totalAmountPaise', 0] } },
+          },
+        },
+      ]),
+    ]);
+
+    const branchMap = new Map(branches.map((b) => [String(b._id), b.code || '']));
+    const map = new Map();
+    const ensure = (code, name = '', branch = '') => {
+      const k = String(code || '').trim().toUpperCase();
+      if (!k) return null;
+      if (!map.has(k)) {
+        map.set(k, {
+          key: k,
+          branch,
+          staffName: name,
+          staff: k,
+          disburse: 0,
+          newMembers: 0,
+          newGroups: 0,
+          collection: 0,
+          npaReceive: 0,
+          productSell: 0,
+          productSellAmount: 0,
+        });
+      }
+      const r = map.get(k);
+      if (name && !r.staffName) r.staffName = name;
+      if (branch && !r.branch) r.branch = branch;
+      return r;
+    };
+
+    emps.forEach((e) => ensure(e.employeeCode, e.name, e.branch?.code || branchMap.get(String(e.branch)) || ''));
+    disbAgg.forEach((x) => { const r = ensure(x._id); if (r) r.disburse = rupees(x.amt); });
+    memAgg.forEach((x) => { const r = ensure(x._id); if (r) r.newMembers = x.n || 0; });
+    grpAgg.forEach((x) => { const r = ensure(x._id); if (r) r.newGroups = x.n || 0; });
+    emiAgg.forEach((x) => { const r = ensure(x._id); if (r) { r.collection = rupees(x.col); r.npaReceive = rupees(x.npa); } });
+    prodAgg.forEach((x) => { const r = ensure(x._id); if (r) { r.productSell = x.qty || 0; r.productSellAmount = rupees(x.amt); } });
+
+    const names = await staffNames([...map.keys()]);
+    const rows = [...map.values()]
+      .map((r) => ({ ...r, staffName: r.staffName || names.get(r.staff) || '' }))
+      .filter((r) => matches(q, r.branch, r.staff, r.staffName))
+      .sort((a, b) => a.branch.localeCompare(b.branch) || a.staff.localeCompare(b.staff));
+
+    return {
+      rows,
+      noCall: true,
+      summary: {
+        staff: rows.length,
+        disburse: sumOf(rows, 'disburse'),
+        newMembers: sumOf(rows, 'newMembers'),
+        newGroups: sumOf(rows, 'newGroups'),
+        collection: sumOf(rows, 'collection'),
+        npaReceive: sumOf(rows, 'npaReceive'),
+        productSell: sumOf(rows, 'productSell'),
+        productSellAmount: sumOf(rows, 'productSellAmount'),
+      },
+    };
+  },
 });
-const NAMES = { due: 'due', overdue: 'overdue', outstanding: 'outstanding', npa: 'npa', 'personal-collection-sheet': 'personalCollectionSheet', 'msme-collection-sheet': 'msmeCollectionSheet', 'group-collection-sheet': 'groupCollectionSheet', 'collection-sheet': 'allCollectionSheet', 'write-off': 'writeOff', 'staff-npa': 'staffNpa', 'staff-npa-payment': 'staffNpaPayment', 'staff-disbursement': 'staffDisbursement', 'group-collection': 'groupCollection', 'group-wise-collection': 'groupWiseCollection', 'emi-collection': 'emiCollection', disbursement: 'disbursement', requisition: 'requisition', approval: 'approval', 'member-joining': 'memberJoining' };
+const NAMES = { due: 'due', overdue: 'overdue', outstanding: 'outstanding', npa: 'npa', 'personal-collection-sheet': 'personalCollectionSheet', 'msme-collection-sheet': 'msmeCollectionSheet', 'group-collection-sheet': 'groupCollectionSheet', 'collection-sheet': 'allCollectionSheet', 'write-off': 'writeOff', 'staff-npa': 'staffNpa', 'staff-npa-payment': 'staffNpaPayment', 'staff-disbursement': 'staffDisbursement', 'employee-performance': 'employeePerformance', 'group-collection': 'groupCollection', 'group-wise-collection': 'groupWiseCollection', 'emi-collection': 'emiCollection', disbursement: 'disbursement', requisition: 'requisition', approval: 'approval', 'member-joining': 'memberJoining' };
 
 /** Loan account ledger: a loan ID gives the loan, every borrower's installments and every receipt. */
 async function loanLedger(req) {

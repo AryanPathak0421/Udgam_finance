@@ -92,6 +92,7 @@ export const MENU_CATALOGUE = [
   { key: '/reports/staff-npa', label: 'Staff wise NPA Report', group: 'Reports' },
   { key: '/reports/staff-npa-payment', label: 'Staff wise NPA Payment Report', group: 'Reports' },
   { key: '/reports/staff-disbursement', label: 'Staff wise Disbursement Report', group: 'Reports' },
+  { key: '/reports/employee-performance', label: 'Employee Performance Report', group: 'Reports' },
   { key: '/reports/group-wise-collection', label: 'Group wise Collection Report', group: 'Reports' },
   { key: '/reports/group-collection', label: 'CDS Report (Collection & Demand Statement)', group: 'Reports' },
   { key: '/reports/cds-reports', label: 'CDS Reports', group: 'Reports' },

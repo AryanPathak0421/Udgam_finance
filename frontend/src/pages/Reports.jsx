@@ -102,6 +102,18 @@ COLS['write-off'] = [
 COLS['staff-npa'] = [['Staff', staffCell], ['NPA borrowers', (r) => r.borrowers, true], ['Loan amount', (r) => inr(r.loanAmount), true], ['Outstanding', (r) => <strong>{inr(r.outstanding)}</strong>, true], ['Oldest (days after term)', (r) => r.oldest, true]];
 COLS['staff-npa-payment'] = [['Staff', staffCell], ['Member name', (r) => ((r.members || []).length ? (r.members || []).map((m) => <div key={m.code}>{m.name || '—'} <span className="muted small">({m.code}){m.receipts > 1 ? ` × ${m.receipts}` : ''} · {inr(m.amount)}</span></div>) : '—')], ['NPA receipts', (r) => r.receipts, true], ['Collected', (r) => <strong>{inr(r.amount)}</strong>, true]];
 COLS['staff-disbursement'] = [['Staff', staffCell], ['Loans', (r) => r.loans, true], ['Borrowers', (r) => r.borrowers, true], ['Loan amount', (r) => <strong>{inr(r.amount)}</strong>, true], ['Cash paid', (r) => inr(r.cash), true]];
+COLS['employee-performance'] = [
+  ['Branch', (r) => r.branch || '—'],
+  ['Employee Name', (r) => r.staffName || '—'],
+  ['Employee Code', (r) => <strong>{r.staff}</strong>],
+  ['All Disburse', (r) => <strong>{inr(r.disburse)}</strong>, true],
+  ['New Member', (r) => r.newMembers, true],
+  ['New Group', (r) => r.newGroups, true],
+  ['Collection', (r) => <strong>{inr(r.collection)}</strong>, true],
+  ['NPA Receive', (r) => inr(r.npaReceive), true],
+  ['Product Sell', (r) => r.productSell, true],
+  ['Product Sell Amount', (r) => inr(r.productSellAmount), true],
+];
 COLS['group-wise-collection'] = [['Group', (r) => <strong>{r.group}</strong>], ['Branch', (r) => r.branch || '—'], ['Members who paid', (r) => r.members, true], ['Receipts', (r) => r.receipts, true], ['Collected', (r) => <strong>{inr(r.collected)}</strong>, true], ['Due', (r) => <strong style={r.due > 0 ? { color: '#b91c1c' } : undefined}>{inr(r.due || 0)}</strong>, true], ['Collected by', (r) => r.collectedBy || '—'], ['Last collection', (r) => dmy(r.lastDate)],
   ['View', (r) => (
     <details>
@@ -152,6 +164,7 @@ const REPORTS = {
   'staff-npa': { title: 'Staff wise NPA Report', description: 'NPA borrowers and what is outstanding on them, for every staff member (the staff of the loan). Search a staff member and choose a branch to narrow it.', asOf: true, noCall: true, staffFilter: true },
   'staff-npa-payment': { title: 'Staff wise NPA Payment Report', description: 'What every staff member collected on NPA loans (NPA payment), by the date it was received.', range: true, from: monthStart, noCall: true, staffFilter: true },
   'staff-disbursement': { title: 'Staff wise Disbursement Report', description: 'Loans paid out for every staff member, by the payment date.', range: true, from: monthStart, noCall: true },
+  'employee-performance': { title: 'Employee Performance Report', description: 'Branch, employee name & code, all disburse, new member, new group, collection, NPA receive, product sell & product sell amount.', range: true, from: monthStart, noCall: true },
   'group-wise-collection': { title: 'Group wise Collection Report', description: 'What every group paid in the dates: the members who paid, the receipts, the amount, who collected it and when last. The CDS Report shows the demand against the collection.', range: true, from: today, noCall: true },
   'group-collection': { title: 'CDS Report (Collection & Demand Statement)', description: 'For every group: the EMI that fell due in the period (demand), what was collected, shortage, advance and collection percentage (CDS format like the old software).', range: true, from: monthStart, noCall: true, print: true, typeFilter: true, staffFilter: true },
 };
@@ -392,13 +405,15 @@ function BranchSelect({ value, onChange }) {
 
 const SUMMARY_LABEL = {
   staff: 'Staff', groups: 'Groups', demand: 'Demand', collected: 'Collected', balance: 'Balance',
-  writtenOff: 'Written off', borrowers: 'Borrowers', due: 'Due', outstanding: 'Outstanding',
+  writtenOff: 'Written off', borrowers: 'Borrowers', emi: 'Total EMI', due: 'Due', outstanding: 'Outstanding',
   loanAmount: 'Loan amount', paid: 'Paid', receipts: 'Receipts', amount: 'Amount', loans: 'Loans',
   cash: 'Cash paid', requisitions: 'Requisitions', decided: 'Decided', approved: 'Approved',
   rejected: 'Rejected', members: 'Members',
   online: 'Online Receive', offline: 'Offline Receive', npa: 'NPA Receive',
+  disburse: 'All Disburse', newMembers: 'New Members', newGroups: 'New Groups',
+  collection: 'Collection', npaReceive: 'NPA Receive', productSell: 'Product Sell', productSellAmount: 'Product Sell Amount',
 };
-const COUNT_KEYS = ['staff', 'groups', 'borrowers', 'receipts', 'loans', 'requisitions', 'decided', 'approved', 'rejected', 'members'];
+const COUNT_KEYS = ['staff', 'groups', 'borrowers', 'receipts', 'loans', 'requisitions', 'decided', 'approved', 'rejected', 'members', 'newMembers', 'newGroups', 'productSell'];
 
 export function ReportPage({ name }) {
   const cfg = REPORTS[name];
@@ -761,5 +776,6 @@ export const WriteOffReport = () => <ReportPage name="write-off" />;
 export const StaffNpaReport = () => <ReportPage name="staff-npa" />;
 export const StaffNpaPaymentReport = () => <ReportPage name="staff-npa-payment" />;
 export const StaffDisbursementReport = () => <ReportPage name="staff-disbursement" />;
+export const EmployeePerformanceReport = () => <ReportPage name="employee-performance" />;
 export const GroupCollectionReport = () => <ReportPage name="group-collection" />;
 export const GroupWiseCollectionReport = () => <ReportPage name="group-wise-collection" />;

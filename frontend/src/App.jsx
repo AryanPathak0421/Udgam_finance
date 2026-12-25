@@ -34,7 +34,7 @@ import ProductOrders from './pages/ProductOrders.jsx';
 import StockTransfer from './pages/StockTransfer.jsx';
 import Cashbook from './pages/Cashbook.jsx';
 import { PaymentVoucher, ReceiveVoucher, BankDeposit, BankWithdraw, BranchTransfer } from './pages/AccountEntries.jsx';
-import { LoanLedger, RequisitionReport, ApprovalReport, DisbursementReport, DueReport, OverdueReport, OutstandingReport, EmiCollectionReport, MemberJoiningReport, NpaReport, PersonalCollectionSheet, MsmeCollectionSheet, GroupCollectionSheet, AllCollectionSheet, WriteOffReport, StaffNpaReport, StaffNpaPaymentReport, StaffDisbursementReport, GroupCollectionReport, GroupWiseCollectionReport } from './pages/Reports.jsx';
+import { LoanLedger, RequisitionReport, ApprovalReport, DisbursementReport, DueReport, OverdueReport, OutstandingReport, EmiCollectionReport, MemberJoiningReport, NpaReport, PersonalCollectionSheet, MsmeCollectionSheet, GroupCollectionSheet, AllCollectionSheet, WriteOffReport, StaffNpaReport, StaffNpaPaymentReport, StaffDisbursementReport, EmployeePerformanceReport, GroupCollectionReport, GroupWiseCollectionReport } from './pages/Reports.jsx';
 import CdsReports from './pages/CdsReports.jsx';
 import CenterSurveys from './pages/CenterSurveys.jsx';
 import { AppUsers, MemberApproval, EmiApproval, ProductBookingApproval, PhoneApproval } from './pages/AppSection.jsx';
@@ -145,6 +145,7 @@ const PAGES = {
   '/reports/staff-npa': StaffNpaReport,
   '/reports/staff-npa-payment': StaffNpaPaymentReport,
   '/reports/staff-disbursement': StaffDisbursementReport,
+  '/reports/employee-performance': EmployeePerformanceReport,
   '/reports/group-collection': GroupCollectionReport,
   '/reports/group-wise-collection': GroupWiseCollectionReport,
   '/reports/cds-reports': CdsReports,
