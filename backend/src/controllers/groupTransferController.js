@@ -3,6 +3,7 @@ import { blockedCodes } from '../services/blockedStaff.js';
 import { Group } from '../models/Group.js';
 import { Member } from '../models/Member.js';
 import { User } from '../models/User.js';
+import { Employee } from '../models/Hr.js';
 import { LoanPayment } from '../models/LoanPayment.js';
 import { LoanRequisition } from '../models/LoanRequisition.js';
 import { EmployeeTransfer } from '../models/EmployeeTransfer.js';
@@ -276,9 +277,29 @@ export async function history(req, res) {
   if (['group', 'loan', 'member'].includes(req.query.type)) filter.type = req.query.type;
   if (!isAdmin(req.user)) filter.branch = { $in: req.user.branches || [] };
   const rows = await EmployeeTransfer.find(filter).sort({ createdAt: -1 }).limit(50);
-  const codes = [...new Set(rows.flatMap((t) => [t.fromEmployee, t.toEmployee]).filter(Boolean))];
-  const names = new Map((await User.find({ employeeCode: { $in: codes } }).select('name employeeCode')).map((u) => [u.employeeCode, u.name]));
-  const who = (code) => (code ? `${code} — ${names.get(code) || ''}`.replace(/ — $/, '') : '');
+  const codes = [...new Set(rows.flatMap((t) => [t.fromEmployee, t.toEmployee]).filter(Boolean).map((c) => String(c).trim().toUpperCase()))];
+  const codeRegexes = codes.map((c) => new RegExp(`^${escapeRegex(c)}$`, 'i'));
+  const [users, emps] = codes.length
+    ? await Promise.all([
+        User.find({ employeeCode: { $in: codeRegexes } }).select('name employeeCode').lean(),
+        Employee.find({ employeeCode: { $in: codeRegexes } }).select('name employeeCode').lean(),
+      ])
+    : [[], []];
+  const names = new Map();
+  for (const e of emps) {
+    const k = String(e.employeeCode || '').trim().toUpperCase();
+    if (k && e.name) names.set(k, e.name);
+  }
+  for (const u of users) {
+    const k = String(u.employeeCode || '').trim().toUpperCase();
+    if (k && u.name) names.set(k, u.name);
+  }
+  const who = (c) => {
+    const raw = String(c || '').trim();
+    if (!raw) return '';
+    const name = names.get(raw.toUpperCase());
+    return name ? `${raw} — ${name}` : raw;
+  };
   res.json({
     items: rows.map((t) => ({
       id: t._id, type: t.type, from: t.type === 'member' ? t.fromGroup : who(t.fromEmployee), to: t.type === 'member' ? t.toGroup : who(t.toEmployee),
