@@ -34,6 +34,7 @@ import SupervisorDeathRequest from './pages/SupervisorDeathRequest.jsx';
 import { EmployeeAppContext } from '../employee/EmployeeAppContext.jsx';
 import EmployeeNewMember from '../employee/pages/EmployeeNewMember.jsx';
 import EmployeeGuarantorNominee from '../employee/pages/EmployeeGuarantorNominee.jsx';
+import EmployeeDeathRequest from '../employee/pages/EmployeeDeathRequest.jsx';
 
 import './supervisor.css';
 import '../employee/employee.css';
@@ -131,9 +132,9 @@ function SupervisorAppRoutes() {
             <Route path="staff-rating" element={supUser ? <SupervisorStaffRating /> : <Navigate to="/supervisor/login" replace />} />
             <Route path="staff-requisition" element={supUser ? <SupervisorStaffRequisition /> : <Navigate to="/supervisor/login" replace />} />
 
-            {/* Death Settlement Request (Point 16 Item 3) */}
-            <Route path="death-request" element={supUser ? <SupervisorDeathRequest /> : <Navigate to="/supervisor/login" replace />} />
-            <Route path="death-settlement" element={supUser ? <SupervisorDeathRequest /> : <Navigate to="/supervisor/login" replace />} />
+            {/* Death Settlement Request (Exact Same as Employee App) */}
+            <Route path="death-request" element={supUser ? <SupervisorEmployeeBridge supUser={supUser}><EmployeeDeathRequest /></SupervisorEmployeeBridge> : <Navigate to="/supervisor/login" replace />} />
+            <Route path="death-settlement" element={supUser ? <SupervisorEmployeeBridge supUser={supUser}><EmployeeDeathRequest /></SupervisorEmployeeBridge> : <Navigate to="/supervisor/login" replace />} />
 
             {/* New Special Sheet Requirements */}
             <Route path="team-staff" element={supUser ? <SupervisorStaffList /> : <Navigate to="/supervisor/login" replace />} />

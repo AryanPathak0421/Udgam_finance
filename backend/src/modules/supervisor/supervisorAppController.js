@@ -532,6 +532,7 @@ export async function getSupervisorDashboard(req, res) {
     .select('employeeCode name designation branch mobile')
     .populate('branch', 'code name')
     .populate('designation', 'name');
+  const allowedStaffCodes = new Set(staffMembers.map((s) => s.employeeCode).filter(Boolean));
 
   // Today / selected date Dues from LoanPayment (status: 'paid'), excluding settled & already-paid installments
   const reqDate = /^\d{4}-\d{2}-\d{2}$/.test(String(req.query.date || '')) ? String(req.query.date) : todayDateString();
