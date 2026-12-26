@@ -1,6 +1,7 @@
 import React, { useEffect, useState } from 'react';
 import { api } from '../../../api/client.js';
 import Icon from '../../../components/Icon.jsx';
+import { compressImage } from '../../../utils/image.js';
 
 export default function MemberKyc() {
   const [data, setData] = useState(null);
@@ -57,7 +58,8 @@ export default function MemberKyc() {
       const res = await api.verify.pan(cleanPan, false);
       if (res.success || res.status === 'VERIFIED') {
         setPanVerified(true);
-        setSuccessMsg(`✓ PAN verified with CGPey: ${res.data?.name || cleanPan}`);
+        await api.memberApp.markKycVerified({ type: 'pan', value: cleanPan }).catch(() => {});
+        setSuccessMsg(`✓ PAN verified & locked: ${res.data?.name || cleanPan}`);
       } else {
         setError(res.message || 'PAN verification failed');
       }
@@ -109,7 +111,8 @@ export default function MemberKyc() {
         const aData = res.data?.aadhaarData || res.aadhaarData || res.data || {};
         setAadhaarVerified(true);
         setOkycSession({ open: false, sessionId: '', otp: '' });
-        setSuccessMsg(`✓ Aadhaar OKYC successfully verified: ${aData?.name || 'Approved'}`);
+        await api.memberApp.markKycVerified({ type: 'aadhaar', value: aadhaarInput }).catch(() => {});
+        setSuccessMsg(`✓ Aadhaar OKYC verified & locked: ${aData?.name || 'Approved'}`);
         await loadKyc();
       } else {
         setError(res.message || 'Aadhaar OTP verification failed');
@@ -126,19 +129,18 @@ export default function MemberKyc() {
     setError('');
     setSuccessMsg('');
 
-    if (!docNumber.trim() && !docFileUrl.trim()) {
-      setError('Please provide document number or uploaded file link');
+    if (!docType || !docFileUrl) {
+      setError('Please select a rejected document and capture/upload its photo');
       return;
     }
 
     setUploading(true);
     try {
       const res = await api.memberApp.reuploadKycDoc({
-        docType,
-        docNumber: docNumber.trim(),
-        docFileUrl: docFileUrl.trim(),
+        key: docType,
+        photoDataUrl: docFileUrl,
       });
-      setSuccessMsg(res.message || 'KYC document submitted for verification successfully!');
+      setSuccessMsg(res.message || 'Rejected KYC document re-uploaded successfully!');
       setShowUpload(false);
       setDocNumber('');
       setDocFileUrl('');
@@ -159,8 +161,10 @@ export default function MemberKyc() {
     );
   }
 
-  const overall = data?.overallStatus || 'pending';
-  const docs = data?.documents || [];
+  const rep = data?.kycReport || data || {};
+  const overall = rep.overallStatus || 'pending';
+  const docs = rep.documents || [];
+  const rejectedDocs = docs.filter((d) => d.status === 'rejected');
 
   return (
     <div>
@@ -261,11 +265,12 @@ export default function MemberKyc() {
               className="mem-input"
               placeholder="Enter 12-digit Aadhaar Number"
               value={aadhaarInput}
+              disabled={aadhaarVerified}
               onChange={(e) => {
-                setAadhaarVerified(false);
+                if (aadhaarVerified) return;
                 setAadhaarInput(e.target.value.replace(/\D/g, '').slice(0, 12));
               }}
-              style={{ flex: 1, borderColor: aadhaarVerified ? '#10b981' : undefined }}
+              style={{ flex: 1, borderColor: aadhaarVerified ? '#10b981' : undefined, background: aadhaarVerified ? '#f0fdf4' : undefined }}
             />
             <button
               type="button"
@@ -279,10 +284,10 @@ export default function MemberKyc() {
                 color: aadhaarVerified ? '#166534' : undefined,
                 border: aadhaarVerified ? '1px solid #86efac' : undefined,
               }}
-              disabled={verifying.aadhaar || aadhaarInput.length !== 12}
+              disabled={aadhaarVerified || verifying.aadhaar || aadhaarInput.length !== 12}
               onClick={handleInitiateAadhaarOkyc}
             >
-              {verifying.aadhaar ? 'Sending OTP…' : aadhaarVerified ? '✓ OKYC Done' : 'Verify with OTP'}
+              {verifying.aadhaar ? 'Sending OTP…' : aadhaarVerified ? '🔒 Verified (Locked)' : 'Verify with OTP'}
             </button>
           </div>
         </div>
@@ -306,11 +311,12 @@ export default function MemberKyc() {
               className="mem-input"
               placeholder="e.g. ABCDE1234F"
               value={panInput}
+              disabled={panVerified}
               onChange={(e) => {
-                setPanVerified(false);
+                if (panVerified) return;
                 setPanInput(e.target.value.toUpperCase());
               }}
-              style={{ flex: 1, borderColor: panVerified ? '#10b981' : undefined }}
+              style={{ flex: 1, borderColor: panVerified ? '#10b981' : undefined, background: panVerified ? '#f0fdf4' : undefined }}
             />
             <button
               type="button"
@@ -324,31 +330,38 @@ export default function MemberKyc() {
                 color: panVerified ? '#166534' : undefined,
                 border: panVerified ? '1px solid #86efac' : undefined,
               }}
-              disabled={verifying.pan || panInput.length !== 10}
+              disabled={panVerified || verifying.pan || panInput.length !== 10}
               onClick={handleVerifyPan}
             >
-              {verifying.pan ? 'Verifying…' : panVerified ? '✓ Verified' : 'Verify PAN'}
+              {verifying.pan ? 'Verifying…' : panVerified ? '🔒 Verified (Locked)' : 'Verify PAN'}
             </button>
           </div>
         </div>
       </div>
 
-      {/* Re-upload Action Form */}
+      {/* Re-upload Action Form (Strictly for REJECTED documents only; approved docs cannot be edited) */}
       <div style={{ marginBottom: 16 }}>
-        {!showUpload ? (
+        {rejectedDocs.length === 0 ? (
+          <div style={{ padding: '10px 12px', background: '#f0fdf4', border: '1px solid #bbf7d0', borderRadius: 10, fontSize: '0.8rem', color: '#166534', fontWeight: 700 }}>
+            🔒 No rejected documents. Approved / verified documents cannot be edited.
+          </div>
+        ) : !showUpload ? (
           <button
             type="button"
             className="mem-btn"
-            onClick={() => setShowUpload(true)}
-            style={{ background: 'linear-gradient(135deg, #059669, #047857)' }}
+            onClick={() => {
+              setDocType(rejectedDocs[0].key);
+              setShowUpload(true);
+            }}
+            style={{ background: 'linear-gradient(135deg, #dc2626, #b91c1c)' }}
           >
             <Icon name="plus" size={18} />
-            <span>Submit / Update KYC Document</span>
+            <span>Re-upload Rejected Document ({rejectedDocs.length})</span>
           </button>
         ) : (
-          <div className="mem-card" style={{ borderTop: '4px solid var(--mem-primary)' }}>
+          <div className="mem-card" style={{ borderTop: '4px solid #dc2626' }}>
             <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: 12 }}>
-              <span style={{ fontWeight: 800, fontSize: '0.96rem' }}>Re-upload KYC Document</span>
+              <span style={{ fontWeight: 800, fontSize: '0.96rem' }}>Re-upload Rejected KYC Document</span>
               <button
                 type="button"
                 className="mem-btn sm secondary"
@@ -361,48 +374,40 @@ export default function MemberKyc() {
 
             <form onSubmit={handleReupload}>
               <div className="mem-input-group">
-                <label className="mem-label">Document Type *</label>
+                <label className="mem-label">Rejected Document *</label>
                 <select
                   className="mem-select"
                   value={docType}
                   onChange={(e) => setDocType(e.target.value)}
                 >
-                  <option value="aadhaar">Aadhaar Card</option>
-                  <option value="pan">PAN Card</option>
-                  <option value="photo">Passport Photograph</option>
-                  <option value="signature">Specimen Signature</option>
-                  <option value="bank_passbook">Bank Passbook / Cheque</option>
+                  {rejectedDocs.map((d) => (
+                    <option key={d.key} value={d.key}>{d.name}</option>
+                  ))}
                 </select>
               </div>
 
               <div className="mem-input-group">
-                <label className="mem-label">Document / ID Number (Optional)</label>
+                <label className="mem-label">Upload Document Photo *</label>
                 <input
-                  type="text"
+                  type="file"
+                  accept="image/*"
+                  capture="environment"
                   className="mem-input"
-                  placeholder="e.g. Aadhaar 12-digit or PAN 10-char"
-                  value={docNumber}
-                  onChange={(e) => setDocNumber(e.target.value)}
+                  onChange={async (e) => {
+                    const f = e.target.files?.[0];
+                    if (!f) return;
+                    const b64 = await compressImage(f, { maxWidth: 1000, maxHeight: 1000, quality: 0.8 });
+                    setDocFileUrl(b64);
+                  }}
+                  required={!docFileUrl}
                 />
+                {docFileUrl && (
+                  <img src={docFileUrl} alt="Preview" style={{ width: 90, height: 70, objectFit: 'cover', borderRadius: 8, marginTop: 6 }} />
+                )}
               </div>
 
-              <div className="mem-input-group">
-                <label className="mem-label">Document Image / URL *</label>
-                <input
-                  type="text"
-                  className="mem-input"
-                  placeholder="Document image URL or upload link"
-                  value={docFileUrl}
-                  onChange={(e) => setDocFileUrl(e.target.value)}
-                  required
-                />
-                <span style={{ fontSize: '0.7rem', color: 'var(--mem-text-muted)', marginTop: 4, display: 'block' }}>
-                  Paste a direct link or photo reference of your original ID document.
-                </span>
-              </div>
-
-              <button type="submit" className="mem-btn" disabled={uploading}>
-                {uploading ? 'Submitting Document…' : 'Submit for Verification'}
+              <button type="submit" className="mem-btn" disabled={uploading || !docFileUrl}>
+                {uploading ? 'Submitting Document…' : 'Submit Rejected Document'}
               </button>
             </form>
           </div>

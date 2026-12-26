@@ -486,6 +486,13 @@ export default function MemberHome() {
           </div>
           <span>Civil Score</span>
         </Link>
+
+        <Link to="/member/product-booking" className="mem-quick-item">
+          <div className="mem-quick-icon" style={{ background: '#fff7ed', color: '#ea580c' }}>
+            <Icon name="product" size={20} />
+          </div>
+          <span>Product Booking</span>
+        </Link>
       </div>
 
       {/* Recent Payments Section */}
@@ -526,6 +533,61 @@ export default function MemberHome() {
           </div>
         )}
       </div>
+
+      {/* Member Photos */}
+      {data?.photos && Object.values(data.photos).some(Boolean) && (
+        <div className="mem-card" style={{ marginTop: 12 }}>
+          <div className="mem-card-title">
+            <span>My Photos &amp; KYC Documents</span>
+          </div>
+          <div style={{ display: 'grid', gridTemplateColumns: 'repeat(3, 1fr)', gap: 8 }}>
+            {[
+              ['Member Photo', data.photos.memberPhoto],
+              ['Aadhaar Front', data.photos.aadhaarPhoto],
+              ['Aadhaar Back', data.photos.aadhaarBackPhoto],
+              ['PAN Card', data.photos.panPhoto],
+              ['Signature', data.photos.signaturePhoto],
+            ].filter(([, src]) => Boolean(src)).map(([label, src]) => (
+              <a key={label} href={src} target="_blank" rel="noreferrer" style={{ textAlign: 'center', textDecoration: 'none', color: 'var(--mem-text)' }}>
+                <img src={src} alt={label} style={{ width: '100%', height: 68, objectFit: 'cover', borderRadius: 8, border: '1px solid var(--mem-border)' }} />
+                <div style={{ fontSize: '0.68rem', fontWeight: 600, marginTop: 3 }}>{label}</div>
+              </a>
+            ))}
+          </div>
+        </div>
+      )}
+
+      {/* Borrower Synopsis Full Details */}
+      {data?.synopsis && (
+        <div className="mem-card" style={{ marginTop: 12 }}>
+          <div className="mem-card-title">
+            <span>Borrower Synopsis (All Details)</span>
+            <Link to="/member/synopsis" style={{ fontSize: '0.78rem', color: 'var(--mem-primary)', textDecoration: 'none' }}>
+              Full View
+            </Link>
+          </div>
+          <div style={{ fontSize: '0.8rem', display: 'flex', flexDirection: 'column', gap: 6 }}>
+            <div><strong>Name:</strong> {data.synopsis.name} ({data.synopsis.code})</div>
+            <div><strong>Mobile:</strong> {data.synopsis.mobile || '—'} &bull; <strong>Branch:</strong> {data.synopsis.branch || '—'}</div>
+            {(data.synopsis.husbandName || data.synopsis.fatherName) && (
+              <div><strong>Spouse/Father:</strong> {data.synopsis.husbandName || data.synopsis.fatherName}</div>
+            )}
+            <div><strong>Address:</strong> {data.synopsis.address || '—'}</div>
+            <div><strong>Aadhaar:</strong> {data.synopsis.aadhaar} &bull; <strong>PAN:</strong> {data.synopsis.pan}</div>
+            <div><strong>Bank:</strong> {data.synopsis.bankName} ({data.synopsis.accountNumber} / {data.synopsis.ifsc})</div>
+            {data.synopsis.guarantor?.name && (
+              <div style={{ paddingTop: 4, borderTop: '1px dashed var(--mem-border)' }}>
+                <strong>Guarantor:</strong> {data.synopsis.guarantor.name} ({data.synopsis.guarantor.relation || '—'}) &bull; {data.synopsis.guarantor.mobile || '—'}
+              </div>
+            )}
+            {data.synopsis.nominee?.name && (
+              <div>
+                <strong>Nominee:</strong> {data.synopsis.nominee.name} ({data.synopsis.nominee.relation || '—'})
+              </div>
+            )}
+          </div>
+        </div>
+      )}
     </div>
   );
 }

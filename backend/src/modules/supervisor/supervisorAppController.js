@@ -1671,11 +1671,20 @@ export async function getTeamCenterVisits(req, res) {
   const emp = await Employee.findOne({ employeeCode: code, isDeleted: false });
   if (!emp) throw new HttpError(404, 'Supervisor not found');
 
-  const branchIds = await getSupervisorBranchIds(emp, req.user);
-  const visits = await CenterVisit.find({ branch: { $in: branchIds } })
-    .populate('branch', 'code name')
-    .sort({ createdAt: -1 })
-    .limit(100);
+  const hierarchy = await resolveSupervisorHierarchy(emp);
+  const branchIds = hierarchy.branchIds;
+  const staffCodes = hierarchy.subordinateCodes;
+  const visits = (branchIds.length || staffCodes.length)
+    ? await CenterVisit.find({
+        $or: [
+          ...(branchIds.length ? [{ branch: { $in: branchIds } }] : []),
+          ...(staffCodes.length ? [{ employeeCode: { $in: staffCodes } }] : []),
+        ],
+      })
+        .populate('branch', 'code name')
+        .sort({ createdAt: -1 })
+        .limit(100)
+    : [];
 
   res.json({ visits });
 }

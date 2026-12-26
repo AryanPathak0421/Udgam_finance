@@ -1,6 +1,7 @@
 import React, { useEffect, useState, useMemo } from 'react';
 import { api } from '../../../api/client.js';
 import Icon from '../../../components/Icon.jsx';
+import NpaMemberToolsModal from '../../../components/NpaMemberToolsModal.jsx';
 
 export default function SupervisorNpaRecovery() {
   const [data, setData] = useState(null);
@@ -21,6 +22,7 @@ export default function SupervisorNpaRecovery() {
   const [recoveryAmount, setRecoveryAmount] = useState('');
   const [paymentMode, setPaymentMode] = useState('cash');
   const [busy, setBusy] = useState(false);
+  const [toolsLoan, setToolsLoan] = useState(null);
 
   useEffect(() => {
     loadNpaData();
@@ -372,6 +374,14 @@ export default function SupervisorNpaRecovery() {
                   >
                     Collect / Settle →
                   </button>
+                  <button
+                    type="button"
+                    className="sup-btn sm secondary"
+                    style={{ marginTop: 6, marginLeft: 6, padding: '4px 10px', fontSize: '0.75rem', width: 'auto' }}
+                    onClick={() => setToolsLoan(loan)}
+                  >
+                    📷 Selfie &amp; Synopsis
+                  </button>
                 </div>
               </div>
             </div>
@@ -624,6 +634,13 @@ export default function SupervisorNpaRecovery() {
             </form>
           </div>
         </div>
+      )}
+      {toolsLoan && (
+        <NpaMemberToolsModal
+          loan={toolsLoan}
+          appMode="supervisor"
+          onClose={() => setToolsLoan(null)}
+        />
       )}
     </div>
   );

@@ -3,7 +3,21 @@ import { api } from '../../api/client.js';
 
 const MemberAppContext = createContext(null);
 
+const MEM_HI = {
+  'Udgam Member': 'उद्गम मेंबर ऐप',
+  'Customer Portal': 'ग्राहक पोर्टल',
+  'Quick Actions': 'त्वरित सेवाएं',
+  'Passbook': 'पासबुक',
+  'Holidays': 'छुट्टियां',
+  'Civil Score': 'सिविल स्कोर',
+  'Product Booking': 'प्रोडक्ट बुकिंग',
+  'Apply Loan': 'लोन आवेदन',
+  'KYC': 'केवाईसी',
+  'Recent EMI Receipts': 'हाल की ईएमआई रसीदें',
+};
+
 export function MemberAppProvider({ children }) {
+  const [lang, setLang] = useState(() => localStorage.getItem('udgam_member_lang') || 'hi');
   const [memUser, setMemUser] = useState(() => {
     try {
       const saved = localStorage.getItem('udgam_member_user');
@@ -52,6 +66,20 @@ export function MemberAppProvider({ children }) {
     api.memberApp.logout();
   }
 
+  function toggleLang() {
+    const next = lang === 'hi' ? 'en' : 'hi';
+    setLang(next);
+    localStorage.setItem('udgam_member_lang', next);
+  }
+
+  const t = (key, enFallback) => (lang === 'hi' ? (MEM_HI[key] || enFallback || key) : (enFallback || key));
+
+  // Sync Google Translate / HTML lang when Hindi-first is active
+  useEffect(() => {
+    document.documentElement.lang = lang;
+    localStorage.setItem('udgam_member_lang', lang);
+  }, [lang]);
+
   return (
     <MemberAppContext.Provider
       value={{
@@ -60,6 +88,10 @@ export function MemberAppProvider({ children }) {
         isAuthenticated: Boolean(memUser),
         login,
         logout,
+        lang,
+        setLang,
+        toggleLang,
+        t,
       }}
     >
       {children}

@@ -167,41 +167,6 @@ export default function MemberLogin() {
       </div>
 
       <div className="mem-card" style={{ borderTop: '4px solid var(--mem-accent)' }}>
-        {/* Quick Demo Credentials Box */}
-        <div
-          style={{
-            background: 'var(--mem-primary-light)',
-            border: '1px dashed var(--mem-primary)',
-            borderRadius: 10,
-            padding: '10px 12px',
-            marginBottom: 16,
-            fontSize: '0.8rem',
-            display: 'flex',
-            alignItems: 'center',
-            justifyContent: 'space-between',
-            gap: 8,
-          }}
-        >
-          <div>
-            <div style={{ fontWeight: 700, color: 'var(--mem-primary)' }}>Demo Customer Account:</div>
-            <div style={{ color: 'var(--mem-text-muted)', marginTop: 2 }}>
-              Mobile: <strong>9876501234</strong> &bull; mPIN: <strong>1234</strong>
-            </div>
-          </div>
-          <button
-            type="button"
-            className="mem-btn sm"
-            style={{ padding: '4px 10px', fontSize: '0.75rem', width: 'auto', whiteSpace: 'nowrap' }}
-            onClick={() => {
-              setLoginMode('mpin');
-              setIdentifier('9876501234');
-              setMpin('1234');
-              setError('');
-            }}
-          >
-            Auto-Fill
-          </button>
-        </div>
 
         {/* Mode Switcher: mPIN vs OTP Login */}
         <div style={{ display: 'flex', borderBottom: '1px solid var(--mem-border)', marginBottom: 16 }}>

@@ -264,5 +264,23 @@ civilProspectSchema.index({ pan: 1, createdAt: -1 });
 
 export const CivilProspect = mongoose.model('CivilProspect', civilProspectSchema);
 
+const npaVisitPhotoSchema = new mongoose.Schema(
+  {
+    loanPayment: { type: mongoose.Schema.Types.ObjectId, ref: 'LoanPayment' },
+    loanId: { type: String, required: true, index: true },
+    memberCode: { type: String, index: true },
+    memberName: String,
+    branch: { type: mongoose.Schema.Types.ObjectId, ref: 'Branch' },
+    photo: { type: String, required: true },
+    visitDate: { type: String, required: true }, // YYYY-MM-DD
+    capturedByCode: String,
+    capturedByName: String,
+    notes: String,
+  },
+  { timestamps: true }
+);
+npaVisitPhotoSchema.index({ loanId: 1, memberCode: 1, createdAt: -1 });
+export const NpaVisitPhoto = mongoose.model('NpaVisitPhoto', npaVisitPhotoSchema);
+
 
 

@@ -501,7 +501,7 @@ export default function SupervisorCenterVisits() {
             </div>
           ) : (
             filteredVisits.map((v) => {
-              const curStatus = v.status || 'done';
+              const curStatus = v.status || 'pending';
               return (
                 <div key={v._id} className="sup-card" style={{ padding: 14, marginBottom: 10 }}>
                   <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'flex-start' }}>
@@ -553,7 +553,7 @@ export default function SupervisorCenterVisits() {
                         setActionRemark('');
                       }}
                     >
-                      ✓ Done
+                      ✓ Visit Done
                     </button>
                     <button
                       type="button"

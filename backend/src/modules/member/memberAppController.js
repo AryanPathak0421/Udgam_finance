@@ -7,7 +7,9 @@ import { BankAccount } from '../../models/BankAccount.js';
 import { LoanPayment } from '../../models/LoanPayment.js';
 import { EmiPayment } from '../../models/EmiPayment.js';
 import { LoanRequisition } from '../../models/LoanRequisition.js';
+import { LoanScheme } from '../../models/LoanScheme.js';
 import { SecurityWithdrawal } from '../../models/SecurityWithdrawal.js';
+import { StockProduct, ProductSaleOrder } from '../employee/employeeAppModel.js';
 import { Complaint } from '../../models/HrExtra.js';
 import { Holiday } from '../../models/SuperAdmin.js';
 import { generateCode } from '../../services/codeSequence.js';
@@ -504,6 +506,32 @@ export async function getMemberDashboard(req, res) {
       type: e.type,
       installments: e.installments,
     })),
+    photos: {
+      memberPhoto: member.memberPhoto || '',
+      aadhaarPhoto: member.aadhaarPhoto || '',
+      aadhaarBackPhoto: member.aadhaarBackPhoto || '',
+      panPhoto: member.panPhoto || '',
+      signaturePhoto: member.signaturePhoto || '',
+    },
+    synopsis: {
+      code: member.code,
+      name: member.name,
+      mobile: member.mobile || '',
+      dob: member.dob || '',
+      gender: member.gender || '',
+      husbandName: member.husbandName || '',
+      fatherName: member.fatherName || '',
+      address: [member.address, member.area, member.district, member.state, member.pincode].filter(Boolean).join(', '),
+      branch: member.branch?.name ? `${member.branch.code || ''} — ${member.branch.name}`.trim() : '',
+      aadhaar: member.aadhaar ? `••••••••${member.aadhaar.slice(-4)}` : '—',
+      pan: member.pan || '—',
+      voterId: member.voterId || '—',
+      bankName: member.bankName || '—',
+      accountNumber: member.accountNumber ? `••••${member.accountNumber.slice(-4)}` : '—',
+      ifsc: member.ifsc || '—',
+      guarantor: member.guarantor || null,
+      nominee: member.nominee || null,
+    },
   });
 }
 
@@ -1168,11 +1196,25 @@ export async function applyMemberLoan(req, res) {
   if (notReadyReasons.length) {
     throw new HttpError(409, `Your loan request cannot be sent yet. Please visit your branch to complete: ${notReadyReasons.join('; ')}`);
   }
-  const { loanType, requestedAmount, purpose, tenureMonths, gstNumber, businessName } = req.body;
+  const { loanType, schemeId, schemeCode, requestedAmount, purpose, tenureMonths, gstNumber, businessName } = req.body;
+
+  let selectedScheme = null;
+  if (schemeId) {
+    selectedScheme = await LoanScheme.findById(schemeId).lean();
+  } else if (schemeCode) {
+    selectedScheme = await LoanScheme.findOne({ code: schemeCode, isActive: true }).lean();
+  }
 
   const amtNum = Number(requestedAmount);
   if (!amtNum || amtNum < 1000) {
     throw new HttpError(400, 'Minimum requested loan amount must be ₹1,000');
+  }
+  if (selectedScheme) {
+    const minAmt = selectedScheme.amountMin || 1000;
+    const maxAmt = selectedScheme.amountMax || 500000;
+    if (amtNum < minAmt || amtNum > maxAmt) {
+      throw new HttpError(400, `Amount for ${selectedScheme.name} must be between ₹${minAmt} and ₹${maxAmt}`);
+    }
   }
   if (!purpose || !cleanStr(purpose)) {
     throw new HttpError(400, 'Please state the purpose of the loan');
@@ -1205,7 +1247,9 @@ export async function applyMemberLoan(req, res) {
     requisitionNo: formId,
     branch: member.branch?._id || member.branch,
     loanDate: new Date(),
-    kind: loanType || 'personal',
+    kind: selectedScheme?.loanType || loanType || 'personal',
+    scheme: selectedScheme?._id || undefined,
+    schemeName: selectedScheme?.name || undefined,
     member: member._id,
     borrower: {
       code: member.code,
@@ -1392,18 +1436,23 @@ export async function createMemberComplaint(req, res) {
     throw new HttpError(400, 'Please describe your complaint or issue');
   }
 
-  const complaintNo = await generateCode('complaint');
+  const ALLOWED_CATS = ['loan', 'emi', 'staff', 'insurance', 'product', 'other'];
+  const rawCat = cleanStr(category).toLowerCase();
+  const safeCat = ALLOWED_CATS.includes(rawCat) ? rawCat : 'other';
+  const descPrefix = !ALLOWED_CATS.includes(rawCat) && rawCat ? `[${rawCat.replace(/_/g, ' ').toUpperCase()}] ` : '';
+
+  const complaintNo = await generateCode('complaint').catch(() => `CMP${Date.now().toString().slice(-6)}`);
 
   const doc = await Complaint.create({
     complaintNo,
     date: new Date(),
-    callerName: member.name,
-    callerMobile: member.mobile,
-    branch: member.branch._id,
+    callerName: member.name || 'Member',
+    callerMobile: member.mobile || '',
+    branch: member.branch?._id || member.branch || undefined,
     memberCode: member.code,
-    category: category || 'other',
+    category: safeCat,
     loanId: cleanStr(loanId),
-    description: cleanStr(description),
+    description: `${descPrefix}${cleanStr(description)}`,
     status: 'open',
   });
 
@@ -1593,11 +1642,25 @@ export async function getMemberKycReport(req, res) {
 
 export async function reuploadMemberKycDoc(req, res) {
   const member = req.member;
-  const { key, photoDataUrl } = req.body;
+  const key = req.body?.key || req.body?.docType;
+  const photoDataUrl = req.body?.photoDataUrl || req.body?.docFileUrl;
 
   if (!key || !photoDataUrl) throw new HttpError(400, 'Document key and image data are required');
 
+  // Block re-upload once verified / approved; ONLY rejected documents can be re-uploaded
+  if (['aadhaarPhoto', 'aadhaarBackPhoto', 'aadhaar'].includes(key) && member.aadhaarVerified) {
+    throw new HttpError(403, 'Aadhaar is already verified and locked. Re-upload is not permitted.');
+  }
+  if (['panPhoto', 'pan'].includes(key) && member.panVerified) {
+    throw new HttpError(403, 'PAN is already verified and locked. Re-upload is not permitted.');
+  }
   const existing = (member.kycDocs || []).find((d) => d.key === key);
+  if (existing?.status === 'approved') {
+    throw new HttpError(403, 'Approved documents cannot be edited or re-uploaded.');
+  }
+  if (existing && existing.status !== 'rejected' && !member.kycRejected) {
+    throw new HttpError(403, 'Only rejected documents can be re-uploaded.');
+  }
   if (existing) {
     existing.status = 'pending';
     existing.reason = '';
@@ -1627,4 +1690,227 @@ export async function reuploadMemberKycDoc(req, res) {
     status: 'ok',
     message: 'Document re-uploaded successfully! It has been submitted for branch review.',
   });
+}
+
+export async function markMemberKycVerified(req, res) {
+  const member = req.member;
+  const { type, value } = req.body || {};
+  if (!['aadhaar', 'pan'].includes(type)) {
+    throw new HttpError(400, "Type must be 'aadhaar' or 'pan'");
+  }
+  if (type === 'aadhaar') {
+    if (member.aadhaarVerified) {
+      throw new HttpError(403, 'Aadhaar is already verified once and locked.');
+    }
+    member.aadhaarVerified = true;
+    if (value) member.aadhaar = cleanStr(value);
+  } else {
+    if (member.panVerified) {
+      throw new HttpError(403, 'PAN is already verified once and locked.');
+    }
+    member.panVerified = true;
+    if (value) member.pan = cleanStr(value).toUpperCase();
+  }
+  await member.save();
+  res.json({ ok: true, aadhaarVerified: Boolean(member.aadhaarVerified), panVerified: Boolean(member.panVerified) });
+}
+
+export async function getMemberLoanSchemes(req, res) {
+  const schemes = await LoanScheme.find({ isActive: true, isDeleted: { $ne: true } })
+    .select('code name loanType amountMin amountMax roiMin roiMax termMin termMax modes calculationType processingFee cost securityDeposit securityType')
+    .sort({ name: 1 })
+    .lean();
+  res.json({ items: schemes });
+}
+
+export async function getMemberPassbook(req, res) {
+  const member = req.member;
+  const [loans, withdrawals] = await Promise.all([
+    LoanPayment.find({
+      status: 'paid',
+      $or: [{ 'lines.member': member._id }, { 'lines.code': member.code }],
+    }).sort({ paidOn: -1, createdAt: -1 }).lean(),
+    SecurityWithdrawal.find({ member: member._id }).sort({ createdAt: -1 }).lean(),
+  ]);
+
+  const entries = [];
+  let totalCredits = 0;
+  let totalDebits = 0;
+
+  for (const l of loans) {
+    const mLine = (l.lines || []).find((x) => String(x.member) === String(member._id) || x.code === member.code);
+    if (mLine?.securityPaise > 0) {
+      totalCredits += mLine.securityPaise;
+      entries.push({
+        type: 'credit',
+        amountPaise: mLine.securityPaise,
+        date: l.paidOn || l.createdAt,
+        reference: l.loanId || l.formId || String(l._id),
+        remark: `Security deposit on Loan #${l.loanId || l.formId}`,
+      });
+    }
+  }
+
+  for (const w of withdrawals) {
+    if (w.status === 'approved') {
+      totalDebits += (w.amountPaise || 0);
+      entries.push({
+        type: 'debit',
+        amountPaise: w.amountPaise || 0,
+        date: w.createdAt,
+        reference: w.receiptNo || String(w._id),
+        remark: `Security withdrawal (${w.kind || 'refund'})`,
+      });
+    }
+  }
+
+  entries.sort((a, b) => new Date(b.date) - new Date(a.date));
+  res.json({
+    balancePaise: Math.max(0, totalCredits - totalDebits),
+    entries,
+  });
+}
+
+export async function getMemberProducts(req, res) {
+  const member = req.member;
+  const branchId = member.branch?._id || member.branch;
+  if (!branchId) return res.json({ items: [] });
+
+  const products = await StockProduct.find({
+    branch: branchId,
+    isDeleted: false,
+    isActive: true,
+    stockQty: { $gt: 0 },
+  }).lean();
+
+  res.json({
+    items: products.map((p) => ({
+      id: p._id,
+      code: p.code,
+      name: p.name,
+      category: p.category || '',
+      brand: p.brand || '',
+      model: p.model || '',
+      unitPrice: (p.unitPricePaise || 0) / 100,
+      stockQty: p.stockQty || 0,
+    })),
+  });
+}
+
+export async function bookMemberProduct(req, res) {
+  const member = req.member;
+  const branchId = member.branch?._id || member.branch;
+  const { productCode, quantity = 1, notes = '' } = req.body || {};
+  const qty = Math.max(1, Number(quantity) || 1);
+
+  const product = await StockProduct.findOne({
+    code: cleanStr(productCode),
+    branch: branchId,
+    isDeleted: false,
+    isActive: true,
+  });
+  if (!product) throw new HttpError(404, 'Product not found in your branch');
+  if ((product.stockQty || 0) < qty) throw new HttpError(400, `Only ${product.stockQty || 0} unit(s) available in stock`);
+
+  const unitPrice = (product.unitPricePaise || 0) / 100;
+  const totalAmount = unitPrice * qty;
+  const order = await ProductSaleOrder.create({
+    branch: branchId,
+    product: product._id,
+    productCode: product.code,
+    productName: product.name,
+    quantity: qty,
+    unitPrice,
+    totalAmount,
+    totalAmountPaise: Math.round(totalAmount * 100),
+    member: member._id,
+    memberCode: member.code,
+    memberName: member.name,
+    customerName: member.name,
+    customerMobile: member.mobile || '',
+    status: 'pending',
+    employeeCode: 'MEMBER_APP',
+    notes: cleanStr(notes) || 'Booked via Member App',
+  });
+
+  res.status(201).json({
+    ok: true,
+    message: `Product "${product.name}" (Qty: ${qty}) booked successfully! Branch staff will contact you.`,
+    booking: order,
+  });
+}
+
+export async function listMemberProductBookings(req, res) {
+  const member = req.member;
+  const bookings = await ProductSaleOrder.find({
+    $or: [{ member: member._id }, { memberCode: member.code }],
+    isDeleted: { $ne: true },
+  }).sort({ createdAt: -1 }).limit(50).lean();
+  res.json({ items: bookings });
+}
+
+export async function getMemberNotifications(req, res) {
+  const member = req.member;
+  const branchId = member.branch?._id || member.branch;
+  const today = startOfToday();
+
+  const [reqs, holidays, complaints] = await Promise.all([
+    LoanRequisition.find({ member: member._id }).sort({ createdAt: -1 }).limit(10).lean(),
+    Holiday.find({
+      date: { $gte: today },
+      $or: [{ branch: null }, ...(branchId ? [{ branch: branchId }] : [])],
+    }).sort({ date: 1 }).limit(5).lean(),
+    Complaint.find({ memberCode: member.code }).sort({ updatedAt: -1 }).limit(5).lean(),
+  ]);
+
+  const notifications = [];
+
+  for (const d of (member.kycDocs || [])) {
+    if (d.status === 'rejected') {
+      notifications.push({
+        id: `kyc_${d.key}`,
+        type: 'kyc',
+        title: `KYC Document Rejected (${d.key})`,
+        message: d.reason || 'Please re-upload your rejected document.',
+        link: '/member/kyc',
+        date: d.reviewedAt || member.updatedAt,
+      });
+    }
+  }
+
+  for (const r of reqs) {
+    notifications.push({
+      id: `req_${r._id}`,
+      type: 'loan',
+      title: `Loan Application ${String(r.status || 'pending').toUpperCase()}`,
+      message: `${r.schemeName || 'Loan'} (${r.requisitionNo || r.formId}) · ₹${Math.round((r.appliedAmountPaise || 0) / 100).toLocaleString('en-IN')}`,
+      link: '/member/apply-loan',
+      date: r.updatedAt || r.createdAt,
+    });
+  }
+
+  for (const c of complaints) {
+    notifications.push({
+      id: `cmp_${c._id}`,
+      type: 'complaint',
+      title: `Complaint ${c.complaintNo} (${c.status})`,
+      message: c.resolution || c.description?.slice(0, 60) || '',
+      link: '/member/complaints',
+      date: c.resolvedAt || c.updatedAt || c.createdAt,
+    });
+  }
+
+  for (const h of holidays) {
+    notifications.push({
+      id: `hol_${h._id}`,
+      type: 'holiday',
+      title: `Upcoming Holiday: ${h.name}`,
+      message: h.date ? new Date(h.date).toLocaleDateString('en-IN') : '',
+      link: '/member/holidays',
+      date: h.date,
+    });
+  }
+
+  notifications.sort((a, b) => new Date(b.date || 0) - new Date(a.date || 0));
+  res.json({ notifications });
 }

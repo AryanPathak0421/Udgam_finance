@@ -16,7 +16,10 @@ export default function MemberPassbook() {
     setError('');
     try {
       const res = await api.memberApp.passbook();
-      setPassbook(res);
+      setPassbook({
+        balancePaise: res?.balancePaise ?? res?.totalBalancePaise ?? 0,
+        entries: Array.isArray(res?.entries) ? res.entries : [],
+      });
     } catch (err) {
       setError(err.message || 'Failed to load passbook entries');
     } finally {

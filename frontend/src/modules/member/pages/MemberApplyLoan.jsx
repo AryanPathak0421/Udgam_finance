@@ -4,6 +4,8 @@ import { api } from '../../../api/client.js';
 import Icon from '../../../components/Icon.jsx';
 
 export default function MemberApplyLoan() {
+  const [schemes, setSchemes] = useState([]);
+  const [selectedSchemeId, setSelectedSchemeId] = useState('');
   const [loanType, setLoanType] = useState('personal');
   const [requestedAmount, setRequestedAmount] = useState('25000');
   const [purpose, setPurpose] = useState('');
@@ -24,6 +26,17 @@ export default function MemberApplyLoan() {
 
   useEffect(() => {
     loadPastRequisitions();
+    api.memberApp.loanSchemes().then((res) => {
+      const list = res?.items || [];
+      setSchemes(list);
+      if (list.length > 0) {
+        const first = list[0];
+        setSelectedSchemeId(first._id);
+        setLoanType(first.loanType || 'personal');
+        if (first.amountMin) setRequestedAmount(String(first.amountMin));
+        if (first.termMax || first.termMin) setTenureMonths(String(first.termMax || first.termMin));
+      }
+    }).catch(() => {});
   }, []);
 
   async function loadPastRequisitions() {
@@ -83,6 +96,7 @@ export default function MemberApplyLoan() {
     setBusy(true);
     try {
       const res = await api.memberApp.applyLoan({
+        schemeId: selectedSchemeId || undefined,
         loanType,
         requestedAmount: amt,
         purpose: purpose.trim(),
@@ -198,19 +212,42 @@ export default function MemberApplyLoan() {
         </div>
 
         <form onSubmit={handleSubmit}>
-          {/* Loan Type */}
+          {/* Real Loan Scheme Selector */}
           <div className="mem-input-group">
-            <label className="mem-label">Select Loan Type</label>
-            <select
-              className="mem-select"
-              value={loanType}
-              onChange={(e) => setLoanType(e.target.value)}
-            >
-              <option value="personal">Personal / Mahila Kalyan Loan</option>
-              <option value="business">Business / MSME Expansion Loan</option>
-              <option value="group">JLG Group Micro Loan</option>
-              <option value="product">Product / Asset Purchase Loan</option>
-            </select>
+            <label className="mem-label">Select Loan Scheme *</label>
+            {schemes.length > 0 ? (
+              <select
+                className="mem-select"
+                value={selectedSchemeId}
+                onChange={(e) => {
+                  const sId = e.target.value;
+                  setSelectedSchemeId(sId);
+                  const found = schemes.find((s) => s._id === sId);
+                  if (found) {
+                    setLoanType(found.loanType || 'personal');
+                    if (found.amountMin) setRequestedAmount(String(found.amountMin));
+                    if (found.termMax || found.termMin) setTenureMonths(String(found.termMax || found.termMin));
+                  }
+                }}
+              >
+                {schemes.map((s) => (
+                  <option key={s._id} value={s._id}>
+                    {s.name} ({s.code}) • ₹{(s.amountMin || 0).toLocaleString('en-IN')}–₹{(s.amountMax || 0).toLocaleString('en-IN')} • {s.roiMin || 0}%
+                  </option>
+                ))}
+              </select>
+            ) : (
+              <select
+                className="mem-select"
+                value={loanType}
+                onChange={(e) => setLoanType(e.target.value)}
+              >
+                <option value="personal">Personal / Mahila Kalyan Loan</option>
+                <option value="business">Business / MSME Expansion Loan</option>
+                <option value="group">JLG Group Micro Loan</option>
+                <option value="product">Product / Asset Purchase Loan</option>
+              </select>
+            )}
           </div>
 
           {/* Business GSTIN Verification Block */}

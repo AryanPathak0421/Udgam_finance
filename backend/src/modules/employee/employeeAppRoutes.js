@@ -43,6 +43,8 @@ import {
   advancePayment,
   getNpaLoans,
   recoverNpaLoan,
+  uploadNpaVisitPhoto,
+  listNpaVisitPhotos,
   getCompanyQr,
   reverseGeocodeAddress,
   createOnlineEmiQr,
@@ -150,6 +152,8 @@ router.post('/advance-payment', requireAuth, h(advancePayment));
 // NPA Recovery
 router.get('/npa/loans', requireAuth, h(getNpaLoans));
 router.post('/npa/recover', requireAuth, h(recoverNpaLoan));
+router.post('/npa/photo', requireAuth, h(uploadNpaVisitPhoto));
+router.get('/npa/photos/:loanId', requireAuth, h(listNpaVisitPhotos));
 
 // Dynamic Company UPI QR Code
 router.get('/company-qr', requireAuth, h(getCompanyQr));

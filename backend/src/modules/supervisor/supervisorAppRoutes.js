@@ -52,6 +52,7 @@ import {
   submitSupervisorDeathRequest,
   listSupervisorDeathRequests,
 } from './supervisorAppController.js';
+import { uploadNpaVisitPhoto, listNpaVisitPhotos } from '../employee/employeeAppController.js';
 
 const router = Router();
 
@@ -72,6 +73,8 @@ router.get('/collection-paid', requireAuth, h(getSupervisorCollectionPaid));
 router.get('/new-member-report', requireAuth, h(getSupervisorNewMemberReport));
 router.get('/npa-overview', requireAuth, h(getSupervisorNpaOverview));
 router.post('/npa/recover', requireAuth, h(recoverNpaLoan));
+router.post('/npa/photo', requireAuth, h(uploadNpaVisitPhoto));
+router.get('/npa/photos/:loanId', requireAuth, h(listNpaVisitPhotos));
 router.get('/staff-attendance', requireAuth, h(getSupervisorStaffAttendance));
 router.get('/salary-slips', requireAuth, h(getSupervisorSalarySlips));
 

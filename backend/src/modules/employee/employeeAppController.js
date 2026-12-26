@@ -9,6 +9,7 @@ import {
   ProductSaleOrder,
   DeathRequest,
   CivilProspect,
+  NpaVisitPhoto,
 } from './employeeAppModel.js';
 import { Employee, Department, Designation, Attendance, Salary } from '../../models/Hr.js';
 import { User } from '../../models/User.js';
@@ -4922,6 +4923,62 @@ export async function getNpaLoans(req, res) {
   const inNpaList = new Set(npaList.map((i) => `${String(i.loanPaymentId)}_${i.memberCode}`));
   const settlementsOnly = settlementList.filter((s) => !inNpaList.has(`${String(s.loanPaymentId)}_${s.memberCode}`));
   res.json({ items: npaList, settlements: settlementsOnly });
+}
+
+export async function uploadNpaVisitPhoto(req, res) {
+  const { loanPaymentId, loanId, memberCode, memberName, photo, notes = '' } = req.body || {};
+  if (!photo || typeof photo !== 'string' || !photo.startsWith('data:image')) {
+    throw new HttpError(400, 'Live camera selfie photo is required');
+  }
+  const cleanLoanId = cleanStr(loanId || loanPaymentId);
+  if (!cleanLoanId) throw new HttpError(400, 'Loan ID is required');
+
+  const { emp, branchId } = await getEmployeeContext(req);
+  const visitDate = todayDateString();
+  const doc = await NpaVisitPhoto.create({
+    loanPayment: mongoose.isValidObjectId(loanPaymentId) ? loanPaymentId : undefined,
+    loanId: cleanLoanId,
+    memberCode: cleanStr(memberCode).toUpperCase(),
+    memberName: cleanStr(memberName),
+    branch: branchId || undefined,
+    photo,
+    visitDate,
+    capturedByCode: emp?.employeeCode || req.user?.employeeCode || '',
+    capturedByName: emp?.name || req.user?.name || '',
+    notes: cleanStr(notes),
+  });
+
+  res.status(201).json({
+    ok: true,
+    item: {
+      id: doc._id,
+      loanId: doc.loanId,
+      memberCode: doc.memberCode,
+      photo: doc.photo,
+      visitDate: doc.visitDate,
+      capturedByCode: doc.capturedByCode,
+      capturedByName: doc.capturedByName,
+      notes: doc.notes,
+      createdAt: doc.createdAt,
+    },
+  });
+}
+
+export async function listNpaVisitPhotos(req, res) {
+  const cleanLoanId = cleanStr(req.params.loanId);
+  const memberCode = cleanStr(req.query.memberCode).toUpperCase();
+  if (!cleanLoanId) throw new HttpError(400, 'Loan ID is required');
+
+  const filter = {
+    $or: [
+      { loanId: cleanLoanId },
+      ...(mongoose.isValidObjectId(cleanLoanId) ? [{ loanPayment: cleanLoanId }] : []),
+    ],
+  };
+  if (memberCode) filter.memberCode = memberCode;
+
+  const items = await NpaVisitPhoto.find(filter).sort({ visitDate: -1, createdAt: -1 }).limit(50).lean();
+  res.json({ items });
 }
 
 export async function recoverNpaLoan(req, res) {

@@ -2,6 +2,7 @@ import { useEffect, useState } from 'react';
 import { api } from '../../../api/client.js';
 import { useEmployeeApp } from '../EmployeeAppContext.jsx';
 import Icon from '../../../components/Icon.jsx';
+import NpaMemberToolsModal from '../../../components/NpaMemberToolsModal.jsx';
 import RazorpayQrStatus from '../../../components/RazorpayQrStatus.jsx';
 
 export default function EmployeeNpaRecovery() {
@@ -34,6 +35,7 @@ export default function EmployeeNpaRecovery() {
   // Dynamic QR Code State
   const [qrModal, setQrModal] = useState(null);
   const [qrLoading, setQrLoading] = useState(false);
+  const [toolsLoan, setToolsLoan] = useState(null);
 
   const fetchNpa = async () => {
     setLoading(true);
@@ -296,13 +298,13 @@ export default function EmployeeNpaRecovery() {
                   </div>
                 </div>
 
-                {/* Pay Now Button (Toggles Inline Form directly under this card - Point 9) */}
-                <div style={{ marginTop: 12 }}>
+                {/* Pay Now + Selfie & Synopsis Buttons */}
+                <div style={{ marginTop: 12, display: 'flex', gap: 8 }}>
                   <button
                     type="button"
                     className="emp-btn-primary"
                     style={{
-                      width: '100%',
+                      flex: 1,
                       padding: '10px',
                       fontSize: '0.85rem',
                       fontWeight: 700,
@@ -311,6 +313,14 @@ export default function EmployeeNpaRecovery() {
                     onClick={() => handleTogglePay(item)}
                   >
                     {isCardActive ? '✕ Close Recovery Form' : 'Pay Now / Recover NPA'}
+                  </button>
+                  <button
+                    type="button"
+                    className="emp-btn-secondary"
+                    style={{ padding: '10px 12px', fontSize: '0.82rem', fontWeight: 700, width: 'auto' }}
+                    onClick={() => setToolsLoan(item)}
+                  >
+                    📷 Selfie &amp; Synopsis
                   </button>
                 </div>
 
@@ -724,6 +734,13 @@ export default function EmployeeNpaRecovery() {
             </>
           )}
         </div>
+      )}
+      {toolsLoan && (
+        <NpaMemberToolsModal
+          loan={toolsLoan}
+          appMode="employee"
+          onClose={() => setToolsLoan(null)}
+        />
       )}
     </div>
   );

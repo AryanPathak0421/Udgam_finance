@@ -248,7 +248,22 @@ export default function EmployeeLogin() {
           </Link>
         </div>
 
-        <div style={{ marginTop: 12, textAlign: 'center' }}>
+        <div style={{ marginTop: 12, display: 'flex', justifyContent: 'center', gap: 16, flexWrap: 'wrap' }}>
+          <Link
+            to="/supervisor/login"
+            style={{
+              display: 'inline-flex',
+              alignItems: 'center',
+              gap: 6,
+              fontSize: '0.82rem',
+              color: 'var(--emp-primary)',
+              fontWeight: 600,
+              textDecoration: 'none'
+            }}
+          >
+            <Icon name="shield" size={14} />
+            <span>Switch to Supervisor App</span>
+          </Link>
           <Link
             to="/login"
             style={{

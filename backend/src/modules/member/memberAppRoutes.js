@@ -28,10 +28,17 @@ import {
   listMemberComplaints,
   createMemberComplaint,
   getMemberSecuritySummary,
+  getMemberPassbook,
   createMemberSecurityWithdrawal,
   getMemberHolidays,
   getMemberKycReport,
   reuploadMemberKycDoc,
+  markMemberKycVerified,
+  getMemberLoanSchemes,
+  getMemberProducts,
+  bookMemberProduct,
+  listMemberProductBookings,
+  getMemberNotifications,
   getMemberCivilCheck,
   runMemberCivilCheck,
 } from './memberAppController.js';
@@ -128,7 +135,13 @@ router.post('/complaints', requireMemberAuth, h(createMemberComplaint));
 
 // 7. Security Deposit & Passbook & Withdrawal
 router.get('/security/summary', requireMemberAuth, h(getMemberSecuritySummary));
-router.get('/passbook', requireMemberAuth, h(getMemberSecuritySummary));
+router.get('/passbook', requireMemberAuth, h(getMemberPassbook));
+router.get('/loan-schemes', requireMemberAuth, h(getMemberLoanSchemes));
+router.post('/kyc/mark-verified', requireMemberAuth, h(markMemberKycVerified));
+router.get('/products', requireMemberAuth, h(getMemberProducts));
+router.post('/products/book', requireMemberAuth, h(bookMemberProduct));
+router.get('/products/bookings', requireMemberAuth, h(listMemberProductBookings));
+router.get('/notifications', requireMemberAuth, h(getMemberNotifications));
 router.post('/security/withdraw', requireMemberAuth, h(createMemberSecurityWithdrawal));
 
 // 8. Holidays & KYC
