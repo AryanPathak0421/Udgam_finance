@@ -159,16 +159,37 @@ export default function EmployeeReports() {
       {/* Content */}
       {loading ? (
         <div style={{ textAlign: 'center', padding: '30px', color: 'var(--emp-text-muted)' }}>Loading reports...</div>
+      ) : error || !reportData ? (
+        <div className="emp-card" style={{ textAlign: 'center', padding: '24px' }}>
+          <div style={{ color: '#dc2626', fontWeight: 700, marginBottom: 8 }}>
+            {error || 'Unable to load reports right now.'}
+          </div>
+          <button
+            type="button"
+            onClick={fetchReports}
+            style={{
+              padding: '8px 16px',
+              borderRadius: 8,
+              border: 'none',
+              background: 'var(--emp-primary)',
+              color: '#fff',
+              fontWeight: 700,
+              cursor: 'pointer',
+            }}
+          >
+            Retry
+          </button>
+        </div>
       ) : (
         <div style={{ display: 'flex', flexDirection: 'column', gap: 10 }}>
           {/* Tab 1: Disbursements */}
           {tab === 'disbursements' && (
-            reportData.disbursements?.length === 0 ? (
+            (reportData.disbursements || []).length === 0 ? (
               <div className="emp-card" style={{ textAlign: 'center', padding: '24px', color: 'var(--emp-text-muted)' }}>
                 No disbursements under your code for this period.
               </div>
             ) : (
-              reportData.disbursements.map((d, i) => (
+              (reportData.disbursements || []).map((d, i) => (
                 <div key={i} className="emp-card" style={{ margin: 0, padding: 12 }}>
                   <div style={{ display: 'flex', justifyContent: 'space-between' }}>
                     <div>
@@ -189,12 +210,12 @@ export default function EmployeeReports() {
 
           {/* Item 16: Tab New Members Added */}
           {tab === 'members' && (
-            reportData.newMembers?.length === 0 ? (
+            (reportData.newMembers || []).length === 0 ? (
               <div className="emp-card" style={{ textAlign: 'center', padding: '24px', color: 'var(--emp-text-muted)' }}>
                 No new members registered under your code for this period.
               </div>
             ) : (
-              reportData.newMembers.map((m) => (
+              (reportData.newMembers || []).map((m) => (
                 <div key={m.id || m.code} className="emp-card" style={{ margin: 0, padding: 12, border: '1px solid var(--emp-border)' }}>
                   <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'flex-start' }}>
                     <div>
@@ -229,12 +250,12 @@ export default function EmployeeReports() {
 
           {/* Tab 2: New Center Surveys */}
           {tab === 'surveys' && (
-            reportData.centerSurveys?.length === 0 ? (
+            (reportData.centerSurveys || []).length === 0 ? (
               <div className="emp-card" style={{ textAlign: 'center', padding: '24px', color: 'var(--emp-text-muted)' }}>
                 No center surveys recorded under your code for this period.
               </div>
             ) : (
-              reportData.centerSurveys.map((c, i) => (
+              (reportData.centerSurveys || []).map((c, i) => (
                 <div key={i} className="emp-card" style={{ margin: 0, padding: 12 }}>
                   <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'flex-start' }}>
                     <div>
@@ -269,12 +290,12 @@ export default function EmployeeReports() {
 
           {/* Tab 3: Requisitions */}
           {tab === 'requisitions' && (
-            reportData.requisitions?.length === 0 ? (
+            (reportData.requisitions || []).length === 0 ? (
               <div className="emp-card" style={{ textAlign: 'center', padding: '24px', color: 'var(--emp-text-muted)' }}>
                 No loan requisitions created in this period.
               </div>
             ) : (
-              reportData.requisitions.map((r, i) => (
+              (reportData.requisitions || []).map((r, i) => (
                 <div key={i} className="emp-card" style={{ margin: 0, padding: 12 }}>
                   <div style={{ display: 'flex', justifyContent: 'space-between' }}>
                     <div>
@@ -297,12 +318,12 @@ export default function EmployeeReports() {
 
           {/* Tab 3: Approvals */}
           {tab === 'approvals' && (
-            reportData.approvals?.length === 0 ? (
+            (reportData.approvals || []).length === 0 ? (
               <div className="emp-card" style={{ textAlign: 'center', padding: '24px', color: 'var(--emp-text-muted)' }}>
                 No approved requisitions found.
               </div>
             ) : (
-              reportData.approvals.map((a, i) => (
+              (reportData.approvals || []).map((a, i) => (
                 <div key={i} className="emp-card" style={{ margin: 0, padding: 12 }}>
                   <div style={{ display: 'flex', justifyContent: 'space-between' }}>
                     <div>
@@ -323,12 +344,12 @@ export default function EmployeeReports() {
 
           {/* Tab 4: NPA Recovery */}
           {tab === 'npa' && (
-            reportData.npaRecovery?.length === 0 ? (
+            (reportData.npaRecovery || []).length === 0 ? (
               <div className="emp-card" style={{ textAlign: 'center', padding: '24px', color: 'var(--emp-text-muted)' }}>
                 No NPA recovery payments logged in this period.
               </div>
             ) : (
-              reportData.npaRecovery.map((p, i) => (
+              (reportData.npaRecovery || []).map((p, i) => (
                 <div key={i} className="emp-card" style={{ margin: 0, padding: 12 }}>
                   <div style={{ display: 'flex', justifyContent: 'space-between' }}>
                     <div>
@@ -352,12 +373,12 @@ export default function EmployeeReports() {
 
           {/* Point 16: Tab Product Sell Requests */}
           {tab === 'productSales' && (
-            reportData.productSales?.length === 0 ? (
+            (reportData.productSales || []).length === 0 ? (
               <div className="emp-card" style={{ textAlign: 'center', padding: '24px', color: 'var(--emp-text-muted)' }}>
                 No product sell requests recorded for this period.
               </div>
             ) : (
-              reportData.productSales.map((p, i) => (
+              (reportData.productSales || []).map((p, i) => (
                 <div key={p.id || i} className="emp-card" style={{ margin: 0, padding: 12, border: '1px solid var(--emp-border)' }}>
                   <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
                     <div>
@@ -388,12 +409,12 @@ export default function EmployeeReports() {
 
           {/* Tab 5: Targets Show */}
           {tab === 'targets' && (
-            reportData.targets?.length === 0 ? (
+            (reportData.targets || []).length === 0 ? (
               <div className="emp-card" style={{ textAlign: 'center', padding: '24px', color: 'var(--emp-text-muted)' }}>
                 No active targets assigned.
               </div>
             ) : (
-              reportData.targets.map((t) => (
+              (reportData.targets || []).map((t) => (
                 <div key={t.id} className="emp-card">
                   <h4 style={{ fontSize: '0.95rem', fontWeight: 800, margin: '0 0 10px 0' }}>
                     Period: {new Date(t.fromDate).toLocaleDateString()} — {new Date(t.toDate).toLocaleDateString()}
