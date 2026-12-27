@@ -2,6 +2,7 @@ import React, { useState } from 'react';
 import { useNavigate, useLocation } from 'react-router-dom';
 import { useEmpApp } from '../EmployeeAppContext.jsx';
 import Icon from '../../../components/Icon.jsx';
+import LanguageSwitcher from '../../../components/LanguageSwitcher.jsx';
 
 export default function EmployeeHeader({ title }) {
   const { lang, toggleLang, theme, toggleTheme, t, notifications, unreadCount, markNotificationRead, notifOpen, setNotifOpen, empUser } = useEmpApp();
@@ -45,10 +46,7 @@ export default function EmployeeHeader({ title }) {
           <button className="emp-icon-btn" onClick={() => setSearchOpen((s) => !s)} title="Search borrower">
             <Icon name="search" size={16} />
           </button>
-          <button className="emp-icon-btn" onClick={toggleLang} title="Switch language" style={{ gap: 4 }}>
-            <Icon name="globe" size={15} />
-            <span style={{ fontSize: '0.78rem', fontWeight: 600 }}>{t('switch_lang')}</span>
-          </button>
+          <LanguageSwitcher />
           <button className="emp-icon-btn" onClick={toggleTheme} title="Switch theme">
             <Icon name={theme === 'dark' ? 'sun' : 'moon'} size={16} />
           </button>

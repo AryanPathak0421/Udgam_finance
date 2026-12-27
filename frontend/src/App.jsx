@@ -69,6 +69,7 @@ import Layout from './components/Layout.jsx';
 import EmployeeApp from './modules/employee/EmployeeApp.jsx';
 import SupervisorApp from './modules/supervisor/SupervisorApp.jsx';
 import MemberApp from './modules/member/MemberApp.jsx';
+import AppTranslator from './components/AppTranslator.jsx';
 import { routableItems, canOpenPath } from './config/nav.js';
 
 // Pages that exist; every other nav path renders the placeholder.
@@ -269,6 +270,7 @@ class AppErrorBoundary extends Component {
 export default function App() {
   return (
     <AppErrorBoundary>
+      <AppTranslator />
       <Routes>
         <Route path="/employee/*" element={<EmployeeApp />} />
         <Route path="/supervisor/*" element={<SupervisorApp />} />

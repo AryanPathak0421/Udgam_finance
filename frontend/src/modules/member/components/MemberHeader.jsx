@@ -3,6 +3,7 @@ import { Link } from 'react-router-dom';
 import { useMemberApp } from '../MemberAppContext.jsx';
 import { api } from '../../../api/client.js';
 import Icon from '../../../components/Icon.jsx';
+import LanguageSwitcher from '../../../components/LanguageSwitcher.jsx';
 
 export default function MemberHeader() {
   const { memUser, lang, toggleLang, t } = useMemberApp();
@@ -31,22 +32,7 @@ export default function MemberHeader() {
       </div>
 
       <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
-        <button
-          type="button"
-          onClick={toggleLang}
-          style={{
-            background: '#f1f5f9',
-            border: '1px solid #cbd5e1',
-            borderRadius: 16,
-            padding: '4px 10px',
-            fontSize: '0.72rem',
-            fontWeight: 700,
-            cursor: 'pointer',
-            color: '#0f172a',
-          }}
-        >
-          {lang === 'hi' ? '🇮🇳 हिंदी' : 'EN'}
-        </button>
+        <LanguageSwitcher />
 
         <button
           type="button"

@@ -2,6 +2,7 @@ import React from 'react';
 import { Link, useNavigate } from 'react-router-dom';
 import { useSupApp } from '../SupervisorAppContext.jsx';
 import Icon from '../../../components/Icon.jsx';
+import LanguageSwitcher from '../../../components/LanguageSwitcher.jsx';
 
 export default function SupervisorHeader() {
   const {
@@ -48,16 +49,7 @@ export default function SupervisorHeader() {
 
       <div className="sup-header-actions">
         {/* Language switch */}
-        <button
-          type="button"
-          className="sup-btn secondary sm"
-          style={{ padding: '4px 8px', fontSize: '0.75rem', gap: 4, width: 'auto' }}
-          onClick={toggleLang}
-          title="Switch Language"
-        >
-          <Icon name="globe" size={13} />
-          <span>{lang === 'hi' ? 'English' : 'हिंदी'}</span>
-        </button>
+        <LanguageSwitcher />
 
         {/* Theme toggle */}
         <button
