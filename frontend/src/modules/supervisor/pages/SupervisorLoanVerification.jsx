@@ -414,6 +414,7 @@ export default function SupervisorLoanVerification({ kind = 'personal' }) {
                         ['Aadhaar Back', detail.memberDetail.aadhaarBackPhoto],
                         ['PAN Photo', detail.memberDetail.panPhoto],
                         ['Voter Photo', detail.memberDetail.voterPhoto],
+                        ['Passbook Photo', detail.memberDetail.passbookPhoto],
                       ].filter(([, src]) => src).map(([lbl, src]) => (
                         <div key={lbl}>
                           <div style={{ fontSize: '0.68rem', fontWeight: 700, color: '#475569' }}>{lbl}</div>
@@ -440,6 +441,8 @@ export default function SupervisorLoanVerification({ kind = 'personal' }) {
                         ['Signature', detail.guarantorDetail?.signature],
                         ['Aadhaar Front', detail.guarantorDetail?.aadhaarPhoto],
                         ['Aadhaar Back', detail.guarantorDetail?.aadhaarBackPhoto],
+                        ['PAN Photo', detail.guarantorDetail?.panPhoto],
+                        ['Voter Photo', detail.guarantorDetail?.voterPhoto],
                       ].filter(([, src]) => src).map(([lbl, src]) => (
                         <div key={lbl}>
                           <div style={{ fontSize: '0.68rem', fontWeight: 700, color: '#475569' }}>{lbl}</div>

@@ -279,6 +279,7 @@ export async function loginWithMpin(req, res) {
 
   const ensuredUser = await ensureUserForSupervisor(emp);
   const activeUser = ensuredUser || user;
+  const userWithRank = await User.findById(activeUser._id).populate('rank', 'name level').lean();
   mpinDoc.lastLoginAt = new Date();
   mpinDoc.isSupervisor = true;
   await mpinDoc.save();
@@ -305,6 +306,8 @@ export async function loginWithMpin(req, res) {
       employeeCode: emp.employeeCode,
       name: emp.name,
       role: 'supervisor',
+      rankLevel: userWithRank?.rank?.level ?? null,
+      rankName: userWithRank?.rank?.name || '',
       branch: emp.branch ? { id: emp.branch._id, code: emp.branch.code, name: emp.branch.name } : null,
       supervisedBranches: (emp.supervisedBranches || []).map((b) => ({ id: b._id, code: b.code, name: b.name })),
       designation: emp.designation?.name || 'Supervisor',
@@ -733,6 +736,8 @@ export async function getSupervisorDashboard(req, res) {
     .lean();
 
   res.json({
+    rankLevel: req.user?.rank?.level ?? null,
+    rankName: req.user?.rank?.name || '',
     metrics: {
       totalDueToday: Math.round(totalDueToday),
       totalDueCount,
@@ -3012,6 +3017,13 @@ export async function listSupervisorDeathRequests(req, res) {
 // SUPERVISOR LOAN VERIFICATION MODULES (Personal Loan & Business / MSME Loan)
 // =============================================================================
 export async function listSupervisorLoanVerifications(req, res) {
+  const rankLevel = req.user?.rank?.level ?? null;
+  const isAdmin = ['super_admin', 'admin'].includes(req.user?.role);
+  const rawKind = String(req.query.kind || 'personal').toLowerCase();
+  const isBmOrSbm = rankLevel === 4 || rankLevel === 5;
+  if (!isAdmin && isBmOrSbm && rawKind === 'business') {
+    throw new HttpError(403, 'Business / MSME Loan is hidden for BM / SBM (Rank 4 & 5).');
+  }
   const code = req.user?.employeeCode;
   const emp = await Employee.findOne({
     $or: [{ employeeCode: new RegExp(`^${code}$`, 'i') }, { user: req.user?._id }],
@@ -3020,7 +3032,6 @@ export async function listSupervisorLoanVerifications(req, res) {
   if (!emp) throw new HttpError(404, 'Supervisor not found');
 
   const branchIds = await getSupervisorBranchIds(emp, req.user);
-  const rawKind = String(req.query.kind || 'personal').toLowerCase();
   const kindFilter = rawKind === 'business' ? { kind: 'business' } : { kind: 'personal' };
   const statusFilter = req.query.status && ['pending', 'approved', 'rejected'].includes(String(req.query.status))
     ? { status: String(req.query.status) }
@@ -3103,6 +3114,12 @@ export async function getSupervisorLoanVerificationDetail(req, res) {
     .populate('scheme', 'name code loanType')
     .lean();
   if (!r) throw new HttpError(404, 'Requisition not found');
+  const rankLevel = req.user?.rank?.level ?? null;
+  const isAdmin = ['super_admin', 'admin'].includes(req.user?.role);
+  const isBmOrSbm = rankLevel === 4 || rankLevel === 5;
+  if (!isAdmin && isBmOrSbm && r.kind === 'business') {
+    throw new HttpError(403, 'Business / MSME Loan is hidden for BM / SBM (Rank 4 & 5).');
+  }
 
   const [civilHistory, memberDoc] = await Promise.all([
     r.member
@@ -3110,7 +3127,7 @@ export async function getSupervisorLoanVerificationDetail(req, res) {
       : [],
     r.member
       ? Member.findById(r.member)
-          .select('code name husbandName dob age gender mobile aadhaar pan voterId address pincode district state memberPhoto signaturePhoto aadhaarPhoto aadhaarBackPhoto panPhoto voterPhoto guarantor')
+          .select('code name husbandName dob age gender mobile aadhaar pan voterId address pincode district state +memberPhoto +signaturePhoto +aadhaarPhoto +aadhaarBackPhoto +panPhoto +voterPhoto +passbookPhoto guarantor +guarantor.photo +guarantor.signature +guarantor.aadhaarPhoto +guarantor.aadhaarBackPhoto +guarantor.panPhoto +guarantor.voterPhoto +guarantor.jointPhoto')
           .lean()
       : null,
   ]);
@@ -3145,6 +3162,7 @@ export async function getSupervisorLoanVerificationDetail(req, res) {
         aadhaarBackPhoto: memberDoc.aadhaarBackPhoto || null,
         panPhoto: memberDoc.panPhoto || null,
         voterPhoto: memberDoc.voterPhoto || null,
+        passbookPhoto: memberDoc.passbookPhoto || null,
       } : null,
       guarantor: r.guarantor || {},
       guarantorDetail: {
@@ -3158,6 +3176,8 @@ export async function getSupervisorLoanVerificationDetail(req, res) {
         signature: memberDoc?.guarantor?.signature || null,
         aadhaarPhoto: memberDoc?.guarantor?.aadhaarPhoto || null,
         aadhaarBackPhoto: memberDoc?.guarantor?.aadhaarBackPhoto || null,
+        panPhoto: memberDoc?.guarantor?.panPhoto || null,
+        voterPhoto: memberDoc?.guarantor?.voterPhoto || null,
         jointPhoto: r.guarantor?.jointPhoto || memberDoc?.guarantor?.jointPhoto || null,
       },
       schemeName: r.schemeName || r.scheme?.name || '',
@@ -3234,6 +3254,12 @@ export async function submitSupervisorLoanVerification(req, res) {
     ...(branchIds.length ? { branch: { $in: branchIds } } : {}),
   });
   if (!r) throw new HttpError(404, 'Requisition not found');
+  const rankLevel = req.user?.rank?.level ?? null;
+  const isAdmin = ['super_admin', 'admin'].includes(req.user?.role);
+  const isBmOrSbm = rankLevel === 4 || rankLevel === 5;
+  if (!isAdmin && isBmOrSbm && r.kind === 'business') {
+    throw new HttpError(403, 'Business / MSME Loan is hidden for BM / SBM (Rank 4 & 5).');
+  }
 
   const b = req.body || {};
   const businessHomePhotos = Array.isArray(b.businessHomePhotos) ? b.businessHomePhotos.filter((p) => typeof p === 'string' && p) : [];
@@ -3285,10 +3311,6 @@ export async function submitSupervisorLoanVerification(req, res) {
 }
 
 export async function cancelSupervisorLoanVerification(req, res) {
-  const rankLevel = req.user?.rank?.level;
-  if (rankLevel !== 4 && rankLevel !== 5 && !['super_admin', 'admin'].includes(req.user?.role)) {
-    throw new HttpError(403, 'This module is only accessible to Rank 4 & 5 (BM) users.');
-  }
   if (!mongoose.isValidObjectId(req.params.id)) throw new HttpError(404, 'Requisition not found');
   const code = req.user?.employeeCode;
   const emp = await Employee.findOne({
@@ -3304,6 +3326,12 @@ export async function cancelSupervisorLoanVerification(req, res) {
     ...(branchIds.length ? { branch: { $in: branchIds } } : {}),
   });
   if (!r) throw new HttpError(404, 'Requisition not found');
+  const rankLevel = req.user?.rank?.level ?? null;
+  const isAdmin = ['super_admin', 'admin'].includes(req.user?.role);
+  const isBmOrSbm = rankLevel === 4 || rankLevel === 5;
+  if (!isAdmin && isBmOrSbm && r.kind === 'business') {
+    throw new HttpError(403, 'Business / MSME Loan is hidden for BM / SBM (Rank 4 & 5).');
+  }
   if (r.status !== 'pending') {
     throw new HttpError(409, `Only pending requisitions can be cancelled (current status: ${r.status}).`);
   }

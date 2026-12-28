@@ -21,8 +21,8 @@ export async function requireAuth(req, res, next) {
     const userId = decoded.id || decoded.userId;
     const iat = decoded.iat;
     if (!userId) return res.status(401).json({ message: 'Not authenticated' });
-    // Rank carries the menu permissions, so load it with the user.
-    const user = await User.findById(userId).populate('rank', 'name menuPermissions isActive');
+    // Rank carries the menu permissions and hierarchy level, so load it with the user.
+    const user = await User.findById(userId).populate('rank', 'name level menuPermissions isActive');
     if (!user || !user.isActive) return res.status(401).json({ message: 'Not authenticated' });
     // A password change invalidates every session issued before it.
     if (user.passwordChangedAt && iat < Math.floor(user.passwordChangedAt.getTime() / 1000)) {

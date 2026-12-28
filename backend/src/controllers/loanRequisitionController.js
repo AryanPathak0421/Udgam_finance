@@ -1585,7 +1585,7 @@ export async function getRequisition(req, res) {
     const [civilRows, memberDoc] = await Promise.all([
       CivilCheck.find({ member: r.member?._id || r.member, isDeleted: false }).sort({ reportDate: -1, createdAt: -1 }).limit(10).lean(),
       Member.findById(r.member?._id || r.member)
-        .select('code name husbandName dob age gender mobile aadhaar pan voterId address pincode district state memberPhoto signaturePhoto aadhaarPhoto aadhaarBackPhoto panPhoto voterPhoto guarantor')
+        .select('code name husbandName dob age gender mobile aadhaar pan voterId address pincode district state +memberPhoto +signaturePhoto +aadhaarPhoto +aadhaarBackPhoto +panPhoto +voterPhoto +passbookPhoto guarantor +guarantor.photo +guarantor.signature +guarantor.aadhaarPhoto +guarantor.aadhaarBackPhoto +guarantor.panPhoto +guarantor.voterPhoto +guarantor.jointPhoto')
         .lean(),
     ]);
     out.civilHistory = civilRows.map((c) => ({
@@ -1618,6 +1618,7 @@ export async function getRequisition(req, res) {
         aadhaarBackPhoto: memberDoc.aadhaarBackPhoto || null,
         panPhoto: memberDoc.panPhoto || null,
         voterPhoto: memberDoc.voterPhoto || null,
+        passbookPhoto: memberDoc.passbookPhoto || null,
       };
       out.guarantorDetail = {
         name: r.guarantor?.name || memberDoc.guarantor?.name || '',
@@ -1630,6 +1631,8 @@ export async function getRequisition(req, res) {
         signature: memberDoc.guarantor?.signature || null,
         aadhaarPhoto: memberDoc.guarantor?.aadhaarPhoto || null,
         aadhaarBackPhoto: memberDoc.guarantor?.aadhaarBackPhoto || null,
+        panPhoto: memberDoc.guarantor?.panPhoto || null,
+        voterPhoto: memberDoc.guarantor?.voterPhoto || null,
         jointPhoto: r.guarantor?.jointPhoto || memberDoc.guarantor?.jointPhoto || null,
       };
     }

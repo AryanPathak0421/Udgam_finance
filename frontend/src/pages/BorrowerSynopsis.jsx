@@ -723,38 +723,38 @@ export default function BorrowerSynopsis() {
                 {loans.map((l) => {
                   const hasForms = Boolean(l.formFrontPhoto || l.formBackPhoto || l.memberForms?.length || l.visitVerification?.photos?.length || l.supervisorVerification || l.business);
                   return (
-                  <tr key={l.id}>
-                    <td data-label="Loan ID">{l.loanId ? <strong>{l.loanId}</strong> : <span className="muted">Not paid out yet</span>}<div className="muted small">Form {l.formId}</div></td>
-                    <td data-label="Date">{fmtDate(l.loanDate)}</td>
-                    <td data-label="Type">{KIND[l.kind] || l.kind}</td>
-                    <td data-label="Scheme">{l.scheme}</td>
-                    <td data-label="Amount" className="num">{inr(l.amount)}</td>
-                    <td data-label="Cash" className="num">{inr(l.cash)}</td>
-                    <td data-label="EMI" className="num">{inr(l.emi)}</td>
-                    <td data-label="Term">{l.term} installments ({l.mode})</td>
-                    <td data-label="Status"><span className={`badge ${l.status === 'approved' ? 'green' : l.status === 'pending' ? 'grey' : 'danger'}`}>{cap(l.status)}</span></td>
-                    <td data-label="Details">
-                      {l.group && <div>Group {l.group}</div>}
-                      {l.product && <div>Product {l.product}</div>}
-                      {l.productLoans.map((p, i) => <div key={i}>Product loan: {p.product} = {inr(p.value)} (EMI {inr(p.emi)})</div>)}
-                      {l.supervisorVerification?.valueAmount != null && (
-                        <div className="small" style={{ color: '#0f766e', fontWeight: 700 }}>
-                          Supervisor Value: {inr(l.supervisorVerification.valueAmount)}
-                        </div>
-                      )}
-                      {l.civilCheck?.score && (
-                        <div className="small muted">CIBIL: {l.civilCheck.score}</div>
-                      )}
-                      <div className="muted small">Employee {l.employeeCode}</div>
-                    </td>
-                    <td data-label="Forms & Visit">
-                      {hasForms ? (
-                        <button type="button" className="btn sm" onClick={() => setPhotoLoan(l)}>View / Download</button>
-                      ) : (
-                        <span className="muted small">—</span>
-                      )}
-                    </td>
-                  </tr>
+                    <tr key={l.id}>
+                      <td data-label="Loan ID">{l.loanId ? <strong>{l.loanId}</strong> : <span className="muted">Not paid out yet</span>}<div className="muted small">Form {l.formId}</div></td>
+                      <td data-label="Date">{fmtDate(l.loanDate)}</td>
+                      <td data-label="Type">{KIND[l.kind] || l.kind}</td>
+                      <td data-label="Scheme">{l.scheme}</td>
+                      <td data-label="Amount" className="num">{inr(l.amount)}</td>
+                      <td data-label="Cash" className="num">{inr(l.cash)}</td>
+                      <td data-label="EMI" className="num">{inr(l.emi)}</td>
+                      <td data-label="Term">{l.term} installments ({l.mode})</td>
+                      <td data-label="Status"><span className={`badge ${l.status === 'approved' ? 'green' : l.status === 'pending' ? 'grey' : 'danger'}`}>{cap(l.status)}</span></td>
+                      <td data-label="Details">
+                        {l.group && <div>Group {l.group}</div>}
+                        {l.product && <div>Product {l.product}</div>}
+                        {l.productLoans.map((p, i) => <div key={i}>Product loan: {p.product} = {inr(p.value)} (EMI {inr(p.emi)})</div>)}
+                        {l.supervisorVerification?.valueAmount != null && (
+                          <div className="small" style={{ color: '#0f766e', fontWeight: 700 }}>
+                            Supervisor Value: {inr(l.supervisorVerification.valueAmount)}
+                          </div>
+                        )}
+                        {l.civilCheck?.score && (
+                          <div className="small muted">CIBIL: {l.civilCheck.score}</div>
+                        )}
+                        <div className="muted small">Employee {l.employeeCode}</div>
+                      </td>
+                      <td data-label="Forms & Visit">
+                        {hasForms ? (
+                          <button type="button" className="btn sm" onClick={() => setPhotoLoan(l)}>View / Download</button>
+                        ) : (
+                          <span className="muted small">—</span>
+                        )}
+                      </td>
+                    </tr>
                   );
                 })}
               </tbody>

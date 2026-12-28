@@ -38,7 +38,7 @@ export default function SupervisorHome() {
     try {
       const res = await api.supervisorApp.notifications();
       setNotifications(res?.notifications || []);
-    } catch {}
+    } catch { }
   }
 
   const metrics = data?.metrics || {
@@ -57,6 +57,11 @@ export default function SupervisorHome() {
 
   const branchVisits = data?.branchVisits || [];
   const pendingTasks = data?.pendingTasks || [];
+  const rankLevel = data?.rankLevel ?? supUser?.rankLevel ?? null;
+  const isAdmin = ['super_admin', 'admin'].includes(supUser?.role);
+  const isBmOrSbm = rankLevel === 4 || rankLevel === 5;
+  const showPersonalLoan = true;
+  const showBusinessLoan = !isBmOrSbm || isAdmin;
 
   return (
     <div className="sup-page-container">
@@ -505,19 +510,23 @@ export default function SupervisorHome() {
           <span style={{ fontSize: '0.76rem', fontWeight: 600 }}>Branch &amp; Visits</span>
         </Link>
 
-        <Link to="/supervisor/personal-loans" className="sup-action-card">
-          <div className="sup-action-icon" style={{ background: '#ecfeff', color: '#0284c7' }}>
-            <Icon name="user" size={20} />
-          </div>
-          <span style={{ fontSize: '0.76rem', fontWeight: 700 }}>Personal Loan</span>
-        </Link>
+        {showPersonalLoan && (
+          <Link to="/supervisor/personal-loans" className="sup-action-card">
+            <div className="sup-action-icon" style={{ background: '#ecfeff', color: '#0284c7' }}>
+              <Icon name="user" size={20} />
+            </div>
+            <span style={{ fontSize: '0.76rem', fontWeight: 700 }}>Personal Loan</span>
+          </Link>
+        )}
 
-        <Link to="/supervisor/business-loans" className="sup-action-card">
-          <div className="sup-action-icon" style={{ background: '#f0fdf4', color: '#15803d' }}>
-            <Icon name="briefcase" size={20} />
-          </div>
-          <span style={{ fontSize: '0.76rem', fontWeight: 700 }}>Business / MSME Loan</span>
-        </Link>
+        {showBusinessLoan && (
+          <Link to="/supervisor/business-loans" className="sup-action-card">
+            <div className="sup-action-icon" style={{ background: '#f0fdf4', color: '#15803d' }}>
+              <Icon name="briefcase" size={20} />
+            </div>
+            <span style={{ fontSize: '0.76rem', fontWeight: 700 }}>Business / MSME Loan</span>
+          </Link>
+        )}
       </div>
 
       {/* SECTION 2: HR & STAFF SUPERVISION */}

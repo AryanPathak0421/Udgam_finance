@@ -149,6 +149,7 @@ function ReviewDialog({ id, onClose, onDone }) {
                     ['Aadhaar Back', r.memberDetail.aadhaarBackPhoto],
                     ['PAN Photo', r.memberDetail.panPhoto],
                     ['Voter Photo', r.memberDetail.voterPhoto],
+                    ['Passbook Photo', r.memberDetail.passbookPhoto],
                   ].filter(([, src]) => src).map(([lbl, src]) => (
                     <div key={lbl}><div className="detail-label">{lbl}</div><Img src={src} alt={lbl} /></div>
                   ))}
@@ -172,6 +173,8 @@ function ReviewDialog({ id, onClose, onDone }) {
                     ['Signature', r.guarantorDetail?.signature],
                     ['Aadhaar Front', r.guarantorDetail?.aadhaarPhoto],
                     ['Aadhaar Back', r.guarantorDetail?.aadhaarBackPhoto],
+                    ['PAN Photo', r.guarantorDetail?.panPhoto],
+                    ['Voter Photo', r.guarantorDetail?.voterPhoto],
                   ].filter(([, src]) => src).map(([lbl, src]) => (
                     <div key={lbl}><div className="detail-label">{lbl}</div><Img src={src} alt={lbl} /></div>
                   ))}
@@ -447,7 +450,7 @@ function LoanApproval({ status, fixedKind = '' }) {
   const q = useDebounce(search);
 
   useEffect(() => {
-    api.groups.branchOptions().then((r) => setBranches(r.items)).catch(() => {});
+    api.groups.branchOptions().then((r) => setBranches(r.items)).catch(() => { });
   }, []);
   // Groups of the chosen branch (a single-branch user is on that branch already).
   const branchForGroups = branch || (branches.length === 1 ? branches[0].id : '');
