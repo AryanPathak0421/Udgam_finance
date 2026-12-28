@@ -741,7 +741,9 @@ export async function getSupervisorDashboard(req, res) {
 
   const dashRankLevel = req.user?.rank?.level ?? null;
   const dashDesig = (emp?.designation?.name || '').trim();
-  const dashIsBmOrSbm = /^(branch manager|senior branch manager|bm|sbm)$/i.test(dashDesig);
+  const dashRankName = (req.user?.rank?.name || '').trim();
+  const isBmText = (s) => Boolean(s) && !/assistant|\babm\b/i.test(s) && /(branch\s*manager|\bbm\b|\bsbm\b)/i.test(s);
+  const dashIsBmOrSbm = isBmText(dashDesig) || isBmText(dashRankName);
   res.json({
     rankLevel: dashRankLevel,
     rankName: req.user?.rank?.name || '',
@@ -3033,7 +3035,8 @@ export async function listSupervisorLoanVerifications(req, res) {
     isDeleted: false,
   }).populate('designation', 'name');
   if (!emp) throw new HttpError(404, 'Supervisor not found');
-  const isBmOrSbm = /^(branch manager|senior branch manager|bm|sbm)$/i.test((emp.designation?.name || '').trim());
+  const isBmText = (s) => Boolean(s) && !/assistant|\babm\b/i.test(s) && /(branch\s*manager|\bbm\b|\bsbm\b)/i.test(s);
+  const isBmOrSbm = isBmText(emp.designation?.name || '') || isBmText(req.user?.rank?.name || '');
   if (!isAdmin && isBmOrSbm && rawKind === 'business') {
     throw new HttpError(403, 'Business / MSME Loan is hidden for Branch Manager / Senior Branch Manager.');
   }
@@ -3122,7 +3125,8 @@ export async function getSupervisorLoanVerificationDetail(req, res) {
     .lean();
   if (!r) throw new HttpError(404, 'Requisition not found');
   const isAdmin = ['super_admin', 'admin'].includes(req.user?.role);
-  const isBmOrSbm = /^(branch manager|senior branch manager|bm|sbm)$/i.test((emp.designation?.name || '').trim());
+  const isBmText = (s) => Boolean(s) && !/assistant|\babm\b/i.test(s) && /(branch\s*manager|\bbm\b|\bsbm\b)/i.test(s);
+  const isBmOrSbm = isBmText(emp.designation?.name || '') || isBmText(req.user?.rank?.name || '');
   if (!isAdmin && isBmOrSbm && r.kind === 'business') {
     throw new HttpError(403, 'Business / MSME Loan is hidden for Branch Manager / Senior Branch Manager.');
   }
@@ -3267,7 +3271,8 @@ export async function submitSupervisorLoanVerification(req, res) {
   });
   if (!r) throw new HttpError(404, 'Requisition not found');
   const isAdmin = ['super_admin', 'admin'].includes(req.user?.role);
-  const isBmOrSbm = /^(branch manager|senior branch manager|bm|sbm)$/i.test((emp.designation?.name || '').trim());
+  const isBmText = (s) => Boolean(s) && !/assistant|\babm\b/i.test(s) && /(branch\s*manager|\bbm\b|\bsbm\b)/i.test(s);
+  const isBmOrSbm = isBmText(emp.designation?.name || '') || isBmText(req.user?.rank?.name || '');
   if (!isAdmin && isBmOrSbm && r.kind === 'business') {
     throw new HttpError(403, 'Business / MSME Loan is hidden for Branch Manager / Senior Branch Manager.');
   }
@@ -3349,7 +3354,8 @@ export async function cancelSupervisorLoanVerification(req, res) {
   });
   if (!r) throw new HttpError(404, 'Requisition not found');
   const isAdmin = ['super_admin', 'admin'].includes(req.user?.role);
-  const isBmOrSbm = /^(branch manager|senior branch manager|bm|sbm)$/i.test((emp.designation?.name || '').trim());
+  const isBmText = (s) => Boolean(s) && !/assistant|\babm\b/i.test(s) && /(branch\s*manager|\bbm\b|\bsbm\b)/i.test(s);
+  const isBmOrSbm = isBmText(emp.designation?.name || '') || isBmText(req.user?.rank?.name || '');
   if (!isAdmin && isBmOrSbm && r.kind === 'business') {
     throw new HttpError(403, 'Business / MSME Loan is hidden for Branch Manager / Senior Branch Manager.');
   }

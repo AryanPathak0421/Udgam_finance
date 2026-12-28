@@ -58,7 +58,8 @@ export default function SupervisorHome() {
   const branchVisits = data?.branchVisits || [];
   const pendingTasks = data?.pendingTasks || [];
   const isAdmin = ['super_admin', 'admin'].includes(supUser?.role);
-  const isBmOrSbm = Boolean(data ? data.isBmOrSbm : false) || /^(branch manager|senior branch manager|bm|sbm)$/i.test((supUser?.designation || '').trim());
+  const isBmText = (s) => Boolean(s) && !/assistant|\babm\b/i.test(s) && /(branch\s*manager|\bbm\b|\bsbm\b)/i.test(s);
+  const isBmOrSbm = Boolean(data ? data.isBmOrSbm : false) || isBmText(supUser?.designation) || isBmText(supUser?.rankName);
   const showPersonalLoan = true;
   const showBusinessLoan = !isBmOrSbm || isAdmin;
 

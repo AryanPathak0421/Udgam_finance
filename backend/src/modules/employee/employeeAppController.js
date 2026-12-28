@@ -442,7 +442,9 @@ export async function createMpin(req, res) {
     Employee.findById(emp._id).populate('designation', 'name').lean(),
   ]);
   const loginDesig = (empWithDesig?.designation?.name || emp.designation?.name || '').trim();
-  const loginIsBmOrSbm = /^(branch manager|senior branch manager|bm|sbm)$/i.test(loginDesig);
+  const loginRankName = (userWithRank?.rank?.name || '').trim();
+  const isBmText = (s) => Boolean(s) && !/assistant|\babm\b/i.test(s) && /(branch\s*manager|\bbm\b|\bsbm\b)/i.test(s);
+  const loginIsBmOrSbm = isBmText(loginDesig) || isBmText(loginRankName);
   const mpinHash = await EmployeeMpin.hashMpin(mpin);
   const isSupervisor = Boolean(
     (emp.teamCount && emp.teamCount > 0) ||
@@ -496,7 +498,9 @@ export async function loginWithMpin(req, res) {
     Employee.findById(emp._id).populate('designation', 'name').lean(),
   ]);
   const loginDesig = (empWithDesig?.designation?.name || emp.designation?.name || '').trim();
-  const loginIsBmOrSbm = /^(branch manager|senior branch manager|bm|sbm)$/i.test(loginDesig);
+  const loginRankName = (userWithRank?.rank?.name || '').trim();
+  const isBmText = (s) => Boolean(s) && !/assistant|\babm\b/i.test(s) && /(branch\s*manager|\bbm\b|\bsbm\b)/i.test(s);
+  const loginIsBmOrSbm = isBmText(loginDesig) || isBmText(loginRankName);
 
   mpinDoc.lastLoginAt = new Date();
   await mpinDoc.save();
@@ -824,7 +828,9 @@ export async function getDashboard(req, res) {
 
   const empRankLevel = req.user?.rank?.level ?? null;
   const empDesig = (emp?.designation?.name || '').trim();
-  const isBmOrSbm = /^(branch manager|senior branch manager|bm|sbm)$/i.test(empDesig);
+  const empRankName = (req.user?.rank?.name || '').trim();
+  const isBmText = (s) => Boolean(s) && !/assistant|\babm\b/i.test(s) && /(branch\s*manager|\bbm\b|\bsbm\b)/i.test(s);
+  const isBmOrSbm = isBmText(empDesig) || isBmText(empRankName);
 
   res.json({
     rankLevel: empRankLevel,
@@ -5524,7 +5530,9 @@ export async function getEmployeeReports(req, res) {
 
   const empRankLevel = req.user?.rank?.level ?? null;
   const empDesig = (emp?.designation?.name || '').trim();
-  const isBmOrSbm = /^(branch manager|senior branch manager|bm|sbm)$/i.test(empDesig);
+  const empRankName = (req.user?.rank?.name || '').trim();
+  const isBmText = (s) => Boolean(s) && !/assistant|\babm\b/i.test(s) && /(branch\s*manager|\bbm\b|\bsbm\b)/i.test(s);
+  const isBmOrSbm = isBmText(empDesig) || isBmText(empRankName);
 
   res.json({
     rankLevel: empRankLevel,
