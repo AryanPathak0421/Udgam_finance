@@ -54,6 +54,7 @@ import {
   listSupervisorLoanVerifications,
   getSupervisorLoanVerificationDetail,
   submitSupervisorLoanVerification,
+  cancelSupervisorLoanVerification,
 } from './supervisorAppController.js';
 import { uploadNpaVisitPhoto, listNpaVisitPhotos } from '../employee/employeeAppController.js';
 
@@ -137,5 +138,6 @@ router.get('/death-requests', requireAuth, h(listSupervisorDeathRequests));
 router.get('/loan-verifications', requireAuth, h(listSupervisorLoanVerifications));
 router.get('/loan-verifications/:id', requireAuth, h(getSupervisorLoanVerificationDetail));
 router.post('/loan-verifications/:id/verify', requireAuth, h(submitSupervisorLoanVerification));
+router.post('/loan-verifications/:id/cancel', requireAuth, h(cancelSupervisorLoanVerification));
 
 export default router;

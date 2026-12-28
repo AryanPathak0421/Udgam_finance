@@ -128,6 +128,9 @@ export default function SupervisorLoanVerification({ kind = 'personal' }) {
   const [remarks, setRemarks] = useState('');
   const [saving, setSaving] = useState(false);
   const [msg, setMsg] = useState('');
+  const [cancelOpen, setCancelOpen] = useState(false);
+  const [cancelReason, setCancelReason] = useState('');
+  const [cancelling, setCancelling] = useState(false);
 
   const loadList = async () => {
     setLoading(true);
@@ -155,6 +158,8 @@ export default function SupervisorLoanVerification({ kind = 'personal' }) {
     setDetail(null);
     setDetailLoading(true);
     setMsg('');
+    setCancelOpen(false);
+    setCancelReason('');
     try {
       const res = await api.supervisorApp.loanVerificationDetail(id);
       const r = res?.requisition;
@@ -608,7 +613,7 @@ export default function SupervisorLoanVerification({ kind = 'personal' }) {
 
                   <button
                     type="submit"
-                    disabled={saving}
+                    disabled={saving || cancelling}
                     style={{
                       width: '100%',
                       padding: '11px',
@@ -623,6 +628,72 @@ export default function SupervisorLoanVerification({ kind = 'personal' }) {
                   >
                     {saving ? 'Saving Verification...' : 'Submit Verification & Value Amount'}
                   </button>
+
+                  {detail.status === 'pending' && (
+                    <div style={{ marginTop: 4 }}>
+                      {!cancelOpen ? (
+                        <button
+                          type="button"
+                          onClick={() => setCancelOpen(true)}
+                          style={{
+                            width: '100%',
+                            padding: '10px',
+                            borderRadius: 10,
+                            border: '1px solid #dc2626',
+                            background: '#fff',
+                            color: '#dc2626',
+                            fontWeight: 800,
+                            fontSize: '0.88rem',
+                            cursor: 'pointer',
+                          }}
+                        >
+                          Cancel Requisition
+                        </button>
+                      ) : (
+                        <div style={{ border: '1px solid #fecaca', background: '#fef2f2', borderRadius: 10, padding: 10, display: 'flex', flexDirection: 'column', gap: 8 }}>
+                          <div style={{ fontSize: '0.78rem', fontWeight: 700, color: '#991b1b' }}>Cancel Reason *</div>
+                          <input
+                            type="text"
+                            value={cancelReason}
+                            onChange={(e) => setCancelReason(e.target.value)}
+                            placeholder="Enter reason to cancel requisition..."
+                            style={{ width: '100%', padding: '8px 10px', borderRadius: 8, border: '1px solid #fca5a5', fontSize: '0.82rem' }}
+                          />
+                          <div style={{ display: 'flex', gap: 8 }}>
+                            <button
+                              type="button"
+                              disabled={cancelling || !cancelReason.trim()}
+                              onClick={async () => {
+                                setCancelling(true);
+                                setMsg('');
+                                try {
+                                  const res = await api.supervisorApp.cancelLoanVerification(viewId, { reason: cancelReason.trim() });
+                                  setMsg(res?.message || 'Requisition cancelled.');
+                                  setCancelOpen(false);
+                                  await loadList();
+                                  await openView(viewId);
+                                } catch (err) {
+                                  setMsg(err.message || 'Failed to cancel requisition');
+                                } finally {
+                                  setCancelling(false);
+                                }
+                              }}
+                              style={{ flex: 1, padding: '9px', borderRadius: 8, border: 'none', background: '#dc2626', color: '#fff', fontWeight: 700, fontSize: '0.82rem', cursor: 'pointer' }}
+                            >
+                              {cancelling ? 'Cancelling...' : 'Confirm Cancel'}
+                            </button>
+                            <button
+                              type="button"
+                              onClick={() => { setCancelOpen(false); setCancelReason(''); }}
+                              style={{ padding: '9px 14px', borderRadius: 8, border: '1px solid #cbd5e1', background: '#fff', fontWeight: 700, fontSize: '0.82rem', cursor: 'pointer' }}
+                            >
+                              Back
+                            </button>
+                          </div>
+                        </div>
+                      )}
+                    </div>
+                  )}
                 </form>
               </div>
             )}

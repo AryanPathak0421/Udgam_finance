@@ -3284,3 +3284,49 @@ export async function submitSupervisorLoanVerification(req, res) {
   });
 }
 
+export async function cancelSupervisorLoanVerification(req, res) {
+  const rankLevel = req.user?.rank?.level;
+  if (rankLevel !== 4 && rankLevel !== 5 && !['super_admin', 'admin'].includes(req.user?.role)) {
+    throw new HttpError(403, 'This module is only accessible to Rank 4 & 5 (BM) users.');
+  }
+  if (!mongoose.isValidObjectId(req.params.id)) throw new HttpError(404, 'Requisition not found');
+  const code = req.user?.employeeCode;
+  const emp = await Employee.findOne({
+    $or: [{ employeeCode: new RegExp(`^${code}$`, 'i') }, { user: req.user?._id }],
+    isDeleted: false,
+  });
+  if (!emp) throw new HttpError(404, 'Supervisor not found');
+  const branchIds = await getSupervisorBranchIds(emp, req.user);
+
+  const r = await LoanRequisition.findOne({
+    _id: req.params.id,
+    isDeleted: false,
+    ...(branchIds.length ? { branch: { $in: branchIds } } : {}),
+  });
+  if (!r) throw new HttpError(404, 'Requisition not found');
+  if (r.status !== 'pending') {
+    throw new HttpError(409, `Only pending requisitions can be cancelled (current status: ${r.status}).`);
+  }
+
+  const reason = cleanStr(req.body?.reason).slice(0, 300) || 'Cancelled during verification';
+  r.status = 'cancelled';
+  r.rejectReason = reason;
+  r.decidedAt = new Date();
+  r.decidedBy = req.user._id;
+  r.decidedByCode = emp.employeeCode || code || '';
+  r.updatedBy = req.user._id;
+  await r.save();
+
+  await audit(req, {
+    action: 'loanRequisition.supervisorCancel',
+    entity: 'LoanRequisition',
+    entityId: r._id,
+    after: { formId: r.formId, reason, cancelledByCode: emp.employeeCode || code },
+  }).catch(() => {});
+
+  res.json({
+    success: true,
+    message: `Requisition ${r.formId} cancelled.`,
+  });
+}
+

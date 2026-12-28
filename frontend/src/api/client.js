@@ -750,6 +750,7 @@ export const api = {
     loanVerifications: (params) => request(`/supervisor/loan-verifications${qs(params)}`),
     loanVerificationDetail: (id) => request(`/supervisor/loan-verifications/${encodeURIComponent(id)}`),
     submitLoanVerification: (id, data) => request(`/supervisor/loan-verifications/${encodeURIComponent(id)}/verify`, { method: 'POST', body: data }),
+    cancelLoanVerification: (id, data) => request(`/supervisor/loan-verifications/${encodeURIComponent(id)}/cancel`, { method: 'POST', body: data }),
     reports: (params) => request(`/employee/reports${qs(params)}`),
     holidays: (params) => request(`/employee/holidays${qs(params)}`),
   },
