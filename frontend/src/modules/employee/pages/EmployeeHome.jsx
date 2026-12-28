@@ -26,6 +26,7 @@ export default function EmployeeHome() {
   };
 
   const graph = data?.performanceGraph || [];
+  const isBmOrSbm = Boolean(data?.isBmOrSbm) || data?.rankLevel === 4 || data?.rankLevel === 5 || /\b(bm|sbm|branch manager|senior branch manager)\b/i.test(empUser?.designation || '');
 
   return (
     <div className="emp-page-container">
@@ -264,7 +265,8 @@ export default function EmployeeHome() {
             <Icon name="arrowright" size={14} style={{ opacity: 0.6 }} />
           </div>
 
-          {/* 2. Business / MSME Loan */}
+          {/* 2. Business / MSME Loan (hidden for BM Rank 4 & SBM Rank 5) */}
+          {!isBmOrSbm && (
           <div
             onClick={() => navigate('/employee/requisition?kind=business')}
             style={{
@@ -288,6 +290,7 @@ export default function EmployeeHome() {
             </div>
             <Icon name="arrowright" size={14} style={{ opacity: 0.6 }} />
           </div>
+          )}
 
           {/* 3. Product Loan Requisition */}
           <div
@@ -385,12 +388,23 @@ export default function EmployeeHome() {
           <div className="tile-title">Personal Loan</div>
         </div>
 
-        <div className="emp-action-tile" onClick={() => navigate('/employee/requisition?kind=business')}>
-          <div className="tile-icon" style={{ color: 'var(--emp-primary)' }}>
-            <Icon name="bank" size={22} />
+        {!isBmOrSbm && (
+          <div className="emp-action-tile" onClick={() => navigate('/employee/requisition?kind=business')}>
+            <div className="tile-icon" style={{ color: 'var(--emp-primary)' }}>
+              <Icon name="bank" size={22} />
+            </div>
+            <div className="tile-title">Business / MSME</div>
           </div>
-          <div className="tile-title">Business / MSME</div>
-        </div>
+        )}
+
+        {isBmOrSbm && (
+          <div className="emp-action-tile" onClick={() => navigate('/employee/bm-personal-loans')}>
+            <div className="tile-icon" style={{ color: '#0284c7' }}>
+              <Icon name="shield" size={22} />
+            </div>
+            <div className="tile-title">Personal Loan Verify (BM)</div>
+          </div>
+        )}
 
         <div className="emp-action-tile" onClick={() => navigate('/employee/requisition?kind=product')}>
           <div className="tile-icon" style={{ color: 'var(--emp-primary)' }}>

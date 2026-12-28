@@ -58,6 +58,7 @@ import EmployeeGuarantorChange from './pages/EmployeeGuarantorChange.jsx';
 import EmployeeGuarantorNominee from './pages/EmployeeGuarantorNominee.jsx';
 import EmployeeMemberSynopsis from './pages/EmployeeMemberSynopsis.jsx';
 import EmployeeLoanRequisition from './pages/EmployeeLoanRequisition.jsx';
+import SupervisorLoanVerification from '../supervisor/pages/SupervisorLoanVerification.jsx';
 import EmployeeEmiPayment from './pages/EmployeeEmiPayment.jsx';
 import EmployeeAdvancePayment from './pages/EmployeeAdvancePayment.jsx';
 import EmployeeNpaRecovery from './pages/EmployeeNpaRecovery.jsx';
@@ -130,6 +131,7 @@ function EmployeeAppRoutes() {
               <Route path="group-loan" element={empUser ? <EmployeeLoanRequisition initialKind="group" /> : <Navigate to="/employee/login" replace />} />
               <Route path="business-loan" element={empUser ? <EmployeeLoanRequisition initialKind="business" /> : <Navigate to="/employee/login" replace />} />
               <Route path="product-loan" element={empUser ? <EmployeeLoanRequisition initialKind="product" /> : <Navigate to="/employee/login" replace />} />
+              <Route path="bm-personal-loans" element={empUser ? <SupervisorLoanVerification kind="personal" /> : <Navigate to="/employee/login" replace />} />
               <Route path="emi-payment" element={empUser ? <EmployeeEmiPayment /> : <Navigate to="/employee/login" replace />} />
               <Route path="advance-payment" element={empUser ? <EmployeeAdvancePayment /> : <Navigate to="/employee/login" replace />} />
               <Route path="npa-recovery" element={empUser ? <EmployeeNpaRecovery /> : <Navigate to="/employee/login" replace />} />

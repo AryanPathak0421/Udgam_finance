@@ -806,7 +806,14 @@ export async function getDashboard(req, res) {
   const averageRating = emp?.averageRating || mpinDoc?.averageRating || 5;
   const ratingsCount = emp?.ratings?.length || mpinDoc?.ratings?.length || 0;
 
+  const empRankLevel = req.user?.rank?.level ?? null;
+  const empDesig = emp?.designation?.name || '';
+  const isBmOrSbm = empRankLevel === 4 || empRankLevel === 5 || /\b(bm|sbm|branch manager|senior branch manager)\b/i.test(empDesig);
+
   res.json({
+    rankLevel: empRankLevel,
+    rankName: req.user?.rank?.name || '',
+    isBmOrSbm,
     summary: {
       todayCollected,
       todayReceiptsCount,
@@ -5499,7 +5506,14 @@ export async function getEmployeeReports(req, res) {
     'employees.code': code,
   }).sort({ fromDate: -1 }).limit(5).lean();
 
+  const empRankLevel = req.user?.rank?.level ?? null;
+  const empDesig = emp?.designation?.name || '';
+  const isBmOrSbm = empRankLevel === 4 || empRankLevel === 5 || /\b(bm|sbm|branch manager|senior branch manager)\b/i.test(empDesig);
+
   res.json({
+    rankLevel: empRankLevel,
+    rankName: req.user?.rank?.name || '',
+    isBmOrSbm,
     summary: {
       totalDisbursed,
       disbursementCount: disbursements.length,
