@@ -318,21 +318,21 @@ export async function getEmployeeContext(req) {
     emp = await Employee.findOne({
       employeeCode: new RegExp(`^${code}$`, 'i'),
       isDeleted: { $ne: true },
-    }).populate('branch', 'code name city pincode').lean();
+    }).populate('branch', 'code name city pincode').populate('designation', 'name').lean();
   }
 
   if (!emp && user?._id) {
     emp = await Employee.findOne({
       user: user._id,
       isDeleted: { $ne: true },
-    }).populate('branch', 'code name city pincode').lean();
+    }).populate('branch', 'code name city pincode').populate('designation', 'name').lean();
   }
 
   if (!emp && user?.email) {
     emp = await Employee.findOne({
       email: user.email.toLowerCase(),
       isDeleted: { $ne: true },
-    }).populate('branch', 'code name city pincode').lean();
+    }).populate('branch', 'code name city pincode').populate('designation', 'name').lean();
   }
 
   if (!emp && user?.mobile) {
@@ -341,7 +341,7 @@ export async function getEmployeeContext(req) {
       emp = await Employee.findOne({
         mobile: { $regex: `${last10}$` },
         isDeleted: { $ne: true },
-      }).populate('branch', 'code name city pincode').lean();
+      }).populate('branch', 'code name city pincode').populate('designation', 'name').lean();
     }
   }
 
