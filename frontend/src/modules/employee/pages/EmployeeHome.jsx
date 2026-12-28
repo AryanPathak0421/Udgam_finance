@@ -26,7 +26,7 @@ export default function EmployeeHome() {
   };
 
   const graph = data?.performanceGraph || [];
-  const isBmOrSbm = Boolean(data?.isBmOrSbm || empUser?.isBmOrSbm) || data?.rankLevel === 4 || data?.rankLevel === 5 || empUser?.rankLevel === 4 || empUser?.rankLevel === 5 || /\b(bm|sbm|branch manager|senior branch manager)\b/i.test(empUser?.designation || '');
+  const isBmOrSbm = Boolean(data ? data.isBmOrSbm : empUser?.isBmOrSbm) || /^(branch manager|senior branch manager|bm|sbm)$/i.test((empUser?.designation || '').trim());
 
   return (
     <div className="emp-page-container">

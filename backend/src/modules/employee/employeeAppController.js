@@ -441,9 +441,8 @@ export async function createMpin(req, res) {
     User.findById(user._id).populate('rank', 'name level').lean(),
     Employee.findById(emp._id).populate('designation', 'name').lean(),
   ]);
-  const loginRankLevel = userWithRank?.rank?.level ?? null;
-  const loginDesig = empWithDesig?.designation?.name || emp.designation?.name || '';
-  const loginIsBmOrSbm = loginRankLevel === 4 || loginRankLevel === 5 || /\b(bm|sbm|branch manager|senior branch manager)\b/i.test(loginDesig);
+  const loginDesig = (empWithDesig?.designation?.name || emp.designation?.name || '').trim();
+  const loginIsBmOrSbm = /^(branch manager|senior branch manager|bm|sbm)$/i.test(loginDesig);
   const mpinHash = await EmployeeMpin.hashMpin(mpin);
   const isSupervisor = Boolean(
     (emp.teamCount && emp.teamCount > 0) ||
@@ -496,9 +495,8 @@ export async function loginWithMpin(req, res) {
     User.findById(user._id).populate('rank', 'name level').lean(),
     Employee.findById(emp._id).populate('designation', 'name').lean(),
   ]);
-  const loginRankLevel = userWithRank?.rank?.level ?? null;
-  const loginDesig = empWithDesig?.designation?.name || emp.designation?.name || '';
-  const loginIsBmOrSbm = loginRankLevel === 4 || loginRankLevel === 5 || /\b(bm|sbm|branch manager|senior branch manager)\b/i.test(loginDesig);
+  const loginDesig = (empWithDesig?.designation?.name || emp.designation?.name || '').trim();
+  const loginIsBmOrSbm = /^(branch manager|senior branch manager|bm|sbm)$/i.test(loginDesig);
 
   mpinDoc.lastLoginAt = new Date();
   await mpinDoc.save();
@@ -525,7 +523,7 @@ export async function loginWithMpin(req, res) {
       employeeCode: emp.employeeCode,
       name: emp.name,
       role: user.role,
-      rankLevel: loginRankLevel,
+      rankLevel: userWithRank?.rank?.level ?? null,
       rankName: userWithRank?.rank?.name || '',
       designation: loginDesig,
       isBmOrSbm: loginIsBmOrSbm,
@@ -825,8 +823,8 @@ export async function getDashboard(req, res) {
   const ratingsCount = emp?.ratings?.length || mpinDoc?.ratings?.length || 0;
 
   const empRankLevel = req.user?.rank?.level ?? null;
-  const empDesig = emp?.designation?.name || '';
-  const isBmOrSbm = empRankLevel === 4 || empRankLevel === 5 || /\b(bm|sbm|branch manager|senior branch manager)\b/i.test(empDesig);
+  const empDesig = (emp?.designation?.name || '').trim();
+  const isBmOrSbm = /^(branch manager|senior branch manager|bm|sbm)$/i.test(empDesig);
 
   res.json({
     rankLevel: empRankLevel,
@@ -5525,8 +5523,8 @@ export async function getEmployeeReports(req, res) {
   }).sort({ fromDate: -1 }).limit(5).lean();
 
   const empRankLevel = req.user?.rank?.level ?? null;
-  const empDesig = emp?.designation?.name || '';
-  const isBmOrSbm = empRankLevel === 4 || empRankLevel === 5 || /\b(bm|sbm|branch manager|senior branch manager)\b/i.test(empDesig);
+  const empDesig = (emp?.designation?.name || '').trim();
+  const isBmOrSbm = /^(branch manager|senior branch manager|bm|sbm)$/i.test(empDesig);
 
   res.json({
     rankLevel: empRankLevel,

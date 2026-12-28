@@ -57,9 +57,8 @@ export default function SupervisorHome() {
 
   const branchVisits = data?.branchVisits || [];
   const pendingTasks = data?.pendingTasks || [];
-  const rankLevel = data?.rankLevel ?? supUser?.rankLevel ?? null;
   const isAdmin = ['super_admin', 'admin'].includes(supUser?.role);
-  const isBmOrSbm = Boolean(data?.isBmOrSbm) || rankLevel === 4 || rankLevel === 5 || /\b(bm|sbm|branch manager|senior branch manager)\b/i.test(supUser?.designation || '');
+  const isBmOrSbm = Boolean(data ? data.isBmOrSbm : false) || /^(branch manager|senior branch manager|bm|sbm)$/i.test((supUser?.designation || '').trim());
   const showPersonalLoan = true;
   const showBusinessLoan = !isBmOrSbm || isAdmin;
 
