@@ -16,6 +16,12 @@ const businessSchema = new mongoose.Schema(
     civilScore: Number,
     shopPhoto: { type: String, select: false }, // the first of the shop photos (older requisitions have this one only)
     shopPhotos: { type: [String], select: false }, // three photos of the shop
+    shopOwnerPhoto: { type: String, select: false }, // shop + owner photo
+    voterCardNumber: String,
+    voterCardPhoto: { type: String, select: false },
+    guarantorBusinessHomePhotos: { type: [String], select: false }, // 2 guarantor business / home photos
+    guarantorStandingPhoto: { type: String, select: false }, // 1 guarantor standing photo
+    guarantorStaffSelfie: { type: String, select: false }, // 1 staff selfie with guarantor
     bankStatement: { type: String, select: false }, // PDF or image data URL
     itr: { type: String, select: false }, // income tax return (PDF or image)
     agreement: { type: String, select: false }, // shop / business agreement
@@ -149,6 +155,20 @@ const loanRequisitionSchema = new mongoose.Schema(
       visitType: { type: String, enum: ['customer_business', 'customer_home'] },
       photos: { type: [String], select: false },
       otpVerifiedAt: Date,
+    },
+    // Supervisor App verification (Personal & Business/MSME): 2 shop/home photos + 1 customer photo + 1 supervisor selfie + value amount.
+    supervisorVerification: {
+      status: { type: String, enum: ['pending', 'verified'], default: 'pending' },
+      visitType: { type: String, enum: ['customer_business', 'customer_home'] },
+      businessHomePhotos: { type: [String], select: false },
+      customerPhoto: { type: String, select: false },
+      selfiePhoto: { type: String, select: false },
+      valueAmountPaise: Number,
+      remarks: String,
+      verifiedAt: Date,
+      verifiedBy: { type: mongoose.Schema.Types.ObjectId, ref: 'User' },
+      verifiedByCode: String,
+      verifiedByName: String,
     },
 
     scheme: { type: mongoose.Schema.Types.ObjectId, ref: 'LoanScheme', required: true },

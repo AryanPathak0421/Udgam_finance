@@ -51,6 +51,9 @@ import {
   getSupervisorMemberSynopsis,
   submitSupervisorDeathRequest,
   listSupervisorDeathRequests,
+  listSupervisorLoanVerifications,
+  getSupervisorLoanVerificationDetail,
+  submitSupervisorLoanVerification,
 } from './supervisorAppController.js';
 import { uploadNpaVisitPhoto, listNpaVisitPhotos } from '../employee/employeeAppController.js';
 
@@ -129,5 +132,10 @@ router.patch('/branch-visits/:id/status', requireAuth, h(updateSupervisorBranchV
 router.get('/members/synopsis/:query', requireAuth, h(getSupervisorMemberSynopsis));
 router.post('/death-requests', requireAuth, h(submitSupervisorDeathRequest));
 router.get('/death-requests', requireAuth, h(listSupervisorDeathRequests));
+
+// Supervisor Loan Verification Modules (Personal Loan & Business / MSME Loan)
+router.get('/loan-verifications', requireAuth, h(listSupervisorLoanVerifications));
+router.get('/loan-verifications/:id', requireAuth, h(getSupervisorLoanVerificationDetail));
+router.post('/loan-verifications/:id/verify', requireAuth, h(submitSupervisorLoanVerification));
 
 export default router;

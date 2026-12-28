@@ -169,6 +169,13 @@ export async function preparePayment(req, res) {
       id: r._id, formId: r.formId, kind, loanDate: iso(r.loanDate), schemeName: r.schemeName, mode: r.mode, modeLabel: MODES[r.mode]?.label || r.mode,
       term: r.term, rate: r.annualRateBp / 100, emi: money(r.installmentPaise), group: r.groupInfo?.code ? `${r.groupInfo.code} — ${r.groupInfo.name}` : '',
       subject: kind === 'group' ? `${r.groupInfo?.code} — ${r.groupInfo?.name}` : `${r.borrower?.code} — ${r.borrower?.name}`,
+      civilCheck: r.civilCheck?.score ? { score: r.civilCheck.score, bureau: r.civilCheck.bureau || '', reportDate: r.civilCheck.reportDate ? iso(r.civilCheck.reportDate) : '' } : null,
+      supervisorVerification: r.supervisorVerification?.status === 'verified' ? {
+        valueAmount: r.supervisorVerification.valueAmountPaise != null ? money(r.supervisorVerification.valueAmountPaise) : null,
+        verifiedByCode: r.supervisorVerification.verifiedByCode || '',
+        verifiedByName: r.supervisorVerification.verifiedByName || '',
+        remarks: r.supervisorVerification.remarks || '',
+      } : null,
     },
     dates: {
       paidOn: iso(paidOn), emiStartDate: iso(start), emiEndDate: iso(end), defaultEmiStartDate: iso(defaultStart), minPaidOn: iso(r.loanDate),

@@ -3267,11 +3267,34 @@ export async function createLoanRequisition(req, res) {
     if (!otpCh) {
       throw new HttpError(400, 'Verify the borrower registered mobile OTP before submitting.');
     }
+    if (kind === 'personal' && !(b.aadhaarOkycVerified || memberDoc.aadhaarVerifiedAt)) {
+      throw new HttpError(400, 'Verify Aadhaar-linked mobile OTP (OKYC) before submitting Personal Loan.');
+    }
     visitVerification = {
       visitType,
       photos: rawVisitPhotos.slice(0, 3),
       otpVerifiedAt: otpCh.verifiedAt || new Date(),
     };
+  }
+
+  if (kind === 'business' || kind === 'msme' || kind === 'business_msme') {
+    const biz = b.business && typeof b.business === 'object' ? b.business : b;
+    const shopOwnerPhoto = biz.shopOwnerPhoto || b.shopOwnerPhoto || '';
+    const agreementDoc = biz.agreement || b.agreement || '';
+    const voterCardNumber = cleanStr(biz.voterCardNumber || b.voterCardNumber || memberDoc.voterId || '');
+    const voterCardPhoto = biz.voterCardPhoto || b.voterCardPhoto || '';
+    const gBizHomePhotos = Array.isArray(biz.guarantorBusinessHomePhotos || b.guarantorBusinessHomePhotos)
+      ? (biz.guarantorBusinessHomePhotos || b.guarantorBusinessHomePhotos).filter((p) => typeof p === 'string' && p)
+      : [];
+    const gStandingPhoto = biz.guarantorStandingPhoto || b.guarantorStandingPhoto || '';
+    const gStaffSelfie = biz.guarantorStaffSelfie || b.guarantorStaffSelfie || '';
+
+    if (!shopOwnerPhoto) throw new HttpError(400, 'Upload Shop + Owner photo for Business / MSME loan.');
+    if (!agreementDoc) throw new HttpError(400, 'Upload 3-year Shop / Business Agreement for Business / MSME loan.');
+    if (!voterCardNumber || !voterCardPhoto) throw new HttpError(400, 'Voter Card number and photo are mandatory for Business / MSME loan.');
+    if (gBizHomePhotos.length < 2) throw new HttpError(400, 'Upload 2 Guarantor Business / Home photos.');
+    if (!gStandingPhoto) throw new HttpError(400, 'Upload Guarantor standing photo.');
+    if (!gStaffSelfie) throw new HttpError(400, 'Upload Staff selfie with guarantor.');
   }
 
   // Point 7: Auto-derive and enforce Scheme parameters (Interest Rate, Term, Mode) strictly from Scheme
@@ -3359,6 +3382,12 @@ export async function createLoanRequisition(req, res) {
       civilScore: Number(b.civilScore) || 740,
       shopPhoto: b.shopPhoto1 || b.shopPhotos?.[0] || b.shopPhoto || '',
       shopPhotos: [b.shopPhoto1 || b.shopPhoto || '', b.shopPhoto2 || '', b.staffWithShopPhoto || ''].filter(Boolean),
+      shopOwnerPhoto: b.business?.shopOwnerPhoto || b.shopOwnerPhoto || '',
+      voterCardNumber: cleanStr(b.business?.voterCardNumber || b.voterCardNumber || memberDoc.voterId || ''),
+      voterCardPhoto: b.business?.voterCardPhoto || b.voterCardPhoto || '',
+      guarantorBusinessHomePhotos: (b.business?.guarantorBusinessHomePhotos || b.guarantorBusinessHomePhotos || []).filter(Boolean).slice(0, 2),
+      guarantorStandingPhoto: b.business?.guarantorStandingPhoto || b.guarantorStandingPhoto || '',
+      guarantorStaffSelfie: b.business?.guarantorStaffSelfie || b.guarantorStaffSelfie || '',
       bankStatement: b.bankStatement || '',
       itr: b.itr || '',
       agreement: b.agreement || '',
@@ -3391,10 +3420,17 @@ export async function createLoanRequisition(req, res) {
         panFormatOk: Boolean(memberDoc.pan),
         panVerified: Boolean(memberDoc.panVerifiedAt || b.panDetails),
         panDetails: b.panDetails || undefined,
-        aadhaarOtp: b.aadhaarOkycVerified ? 'verified' : 'not_available',
+        aadhaarOtp: (b.aadhaarOkycVerified || memberDoc.aadhaarVerifiedAt) ? 'verified' : 'not_available',
         aadhaarMatched: Boolean(memberDoc.aadhaar),
-        aadhaarOkycData: b.aadhaarOkycData || undefined,
-        otpVerifiedAt: b.aadhaarOkycVerified ? new Date() : undefined,
+        aadhaarOkycData: b.aadhaarOkycData || memberDoc.aadhaarDetails || undefined,
+        otpVerifiedAt: new Date(),
+      },
+    } : kind === 'personal' ? {
+      verification: {
+        aadhaarOtp: (b.aadhaarOkycVerified || memberDoc.aadhaarVerifiedAt) ? 'verified' : 'not_available',
+        aadhaarMatched: Boolean(memberDoc.aadhaar),
+        aadhaarOkycData: b.aadhaarOkycData || memberDoc.aadhaarDetails || undefined,
+        otpVerifiedAt: new Date(),
       },
     } : {}),
     product: (kind === 'product' || b.extraProduct) ? {

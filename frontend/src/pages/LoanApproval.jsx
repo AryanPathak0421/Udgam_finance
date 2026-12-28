@@ -147,6 +147,7 @@ function ReviewDialog({ id, onClose, onDone }) {
                   ['Loan type', r.business.loanType === 'msme' ? 'MSME loan' : 'Business loan'], ['Business name', r.business.businessName || '—'],
                   ['GST number', r.business.gstNumber ? `${r.business.gstNumber}${r.business.gstVerified ? ' ✓ verified' : ''}` : '—'],
                   ...(r.business.loanType === 'msme' ? [['Udyam number', r.business.udgamNumber || '—']] : []),
+                  ['Voter Card number', r.business.voterCardNumber || '—'],
                   ['Civil score', String(r.business.civilScore ?? '—')],
                 ]} />
                 {r.business.gstDetails && <GstDetailsCard details={r.business.gstDetails} />}
@@ -156,7 +157,22 @@ function ReviewDialog({ id, onClose, onDone }) {
                   {(r.business.shopPhotos?.length ? r.business.shopPhotos : [r.business.shopPhoto]).map((p, i) => (
                     <div key={`shop${i}`}><div className="detail-label">{i === 2 ? 'Staff + shop photo' : `Shop photo ${i + 1}`}</div><Img src={p} alt={i === 2 ? 'Staff + shop photo' : `Shop photo ${i + 1}`} /></div>
                   ))}
-                  {[['Bank statement', 'bankStatement'], ['ITR', 'itr'], ['Shop / business agreement', 'agreement'], ['Udyam certificate', 'udyamCertificate']].map(([label, k]) => (
+                  {r.business.shopOwnerPhoto && (
+                    <div><div className="detail-label">Shop + Owner photo</div><Img src={r.business.shopOwnerPhoto} alt="Shop + Owner photo" /></div>
+                  )}
+                  {r.business.voterCardPhoto && (
+                    <div><div className="detail-label">Voter Card photo</div><Img src={r.business.voterCardPhoto} alt="Voter Card photo" /></div>
+                  )}
+                  {(r.business.guarantorBusinessHomePhotos || []).map((p, i) => (
+                    <div key={`gbh${i}`}><div className="detail-label">Guarantor Biz/Home {i + 1}</div><Img src={p} alt={`Guarantor Biz/Home ${i + 1}`} /></div>
+                  ))}
+                  {r.business.guarantorStandingPhoto && (
+                    <div><div className="detail-label">Guarantor standing</div><Img src={r.business.guarantorStandingPhoto} alt="Guarantor standing" /></div>
+                  )}
+                  {r.business.guarantorStaffSelfie && (
+                    <div><div className="detail-label">Staff selfie (Guarantor)</div><Img src={r.business.guarantorStaffSelfie} alt="Staff selfie (Guarantor)" /></div>
+                  )}
+                  {[['Bank statement', 'bankStatement'], ['ITR', 'itr'], ['3-year agreement', 'agreement'], ['Udyam certificate', 'udyamCertificate']].map(([label, k]) => (
                     <div key={k}>
                       <div className="detail-label">{label}</div>
                       {r.business[k] ? <a className="btn sm" href={r.business[k]} download={`${r.formId}-${k}`} target="_blank" rel="noreferrer">Open / download</a> : <span className="muted">—</span>}
@@ -164,6 +180,64 @@ function ReviewDialog({ id, onClose, onDone }) {
                   ))}
                 </div>
               </>
+            )}
+            {!r.business && r.verification?.aadhaarOkycData && (
+              <div style={{ marginTop: 12 }}>
+                <h3 className="section-title">Aadhaar OKYC Verification</h3>
+                <AadhaarOkycCard data={r.verification.aadhaarOkycData} />
+              </div>
+            )}
+            {(r.civilCheck || (r.civilHistory && r.civilHistory.length > 0)) && (
+              <div style={{ marginTop: 14 }}>
+                <h3 className="section-title">Civil Score &amp; Report</h3>
+                {r.civilCheck && (
+                  <DetailList items={[
+                    ['Latest Civil Score', String(r.civilCheck.score)],
+                    ['Bureau', r.civilCheck.bureau || '—'],
+                    ['Report Date', r.civilCheck.reportDate || '—'],
+                  ]} />
+                )}
+                {r.civilHistory?.length > 0 && (
+                  <div className="table-wrap" style={{ marginTop: 6 }}>
+                    <table className="data-table">
+                      <thead><tr><th>Date</th><th>Score</th><th>Bureau</th><th>Report No.</th><th>Remark</th></tr></thead>
+                      <tbody>
+                        {r.civilHistory.map((c) => (
+                          <tr key={c.id}>
+                            <td>{c.reportDate || '—'}</td>
+                            <td><strong>{c.score}</strong></td>
+                            <td>{c.bureau || '—'}</td>
+                            <td>{c.reportNumber || '—'}</td>
+                            <td>{c.remark || '—'}</td>
+                          </tr>
+                        ))}
+                      </tbody>
+                    </table>
+                  </div>
+                )}
+              </div>
+            )}
+            {r.supervisorVerification && (
+              <div style={{ marginTop: 14 }}>
+                <h3 className="section-title">Supervisor Verification &amp; Value Amount</h3>
+                <DetailList items={[
+                  ['Verification Status', r.supervisorVerification.status === 'verified' ? 'Verified' : 'Pending'],
+                  ['Supervisor Value Amount', r.supervisorVerification.valueAmount != null ? inr(r.supervisorVerification.valueAmount) : '—'],
+                  ['Verified By', r.supervisorVerification.verifiedByName ? `${r.supervisorVerification.verifiedByName} (${r.supervisorVerification.verifiedByCode})` : (r.supervisorVerification.verifiedByCode || '—')],
+                  ['Remarks', r.supervisorVerification.remarks || '—'],
+                ]} />
+                <div className="stamp-view sign-row" style={{ marginTop: 8 }}>
+                  {(r.supervisorVerification.businessHomePhotos || []).map((p, i) => (
+                    <div key={`sup-bh-${i}`}><div className="detail-label">Supervisor Shop/Home {i + 1}</div><Img src={p} alt={`Supervisor Shop/Home ${i + 1}`} /></div>
+                  ))}
+                  {r.supervisorVerification.customerPhoto && (
+                    <div><div className="detail-label">Customer + Shop/Home</div><Img src={r.supervisorVerification.customerPhoto} alt="Customer + Shop/Home" /></div>
+                  )}
+                  {r.supervisorVerification.selfiePhoto && (
+                    <div><div className="detail-label">Supervisor Selfie</div><Img src={r.supervisorVerification.selfiePhoto} alt="Supervisor Selfie" /></div>
+                  )}
+                </div>
+              </div>
             )}
             <h3 className="section-title" style={{ marginTop: 14 }}>Offline application form</h3>
             {r.formPhotoReview && (

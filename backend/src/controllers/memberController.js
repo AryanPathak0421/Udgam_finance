@@ -1539,7 +1539,7 @@ export async function synopsis(req, res) {
   const base = present(m, req.user, { detail: true });
   // Every loan requisition of the member (own loans, product loans, and the group loans the member is part of).
   const reqs = await LoanRequisition.find({ isDeleted: false, $or: [{ member: m._id }, { members: m._id }] })
-    .select('+formFrontPhoto +formBackPhoto +memberForms.front +memberForms.back +visitVerification.photos')
+    .select('+business.shopPhoto +business.shopPhotos +business.shopOwnerPhoto +business.voterCardPhoto +business.guarantorBusinessHomePhotos +business.guarantorStandingPhoto +business.guarantorStaffSelfie +business.agreement +business.bankStatement +business.itr +business.udyamCertificate +formFrontPhoto +formBackPhoto +memberForms.front +memberForms.back +visitVerification.photos +supervisorVerification.businessHomePhotos +supervisorVerification.customerPhoto +supervisorVerification.selfiePhoto')
     .sort({ createdAt: -1 });
   // the Loan ID is given when the loan is paid out; until then the loan has only its form ID
   const paidLoanIds = new Map((await LoanPayment.find({ requisition: { $in: reqs.map((r) => r._id) }, status: 'paid' }).select('requisition loanId').lean()).map((p) => [String(p.requisition), p.loanId || '']));
@@ -1577,6 +1577,36 @@ export async function synopsis(req, res) {
         visitType: r.visitVerification.visitType,
         photos: r.visitVerification.photos || [],
         otpVerifiedAt: r.visitVerification.otpVerifiedAt || null,
+      } : null,
+      civilCheck: r.civilCheck?.score ? r.civilCheck : null,
+      verification: r.verification || null,
+      business: r.business ? {
+        loanType: r.business.loanType,
+        businessName: r.business.businessName || '',
+        gstNumber: r.business.gstNumber || '',
+        voterCardNumber: r.business.voterCardNumber || '',
+        voterCardPhoto: r.business.voterCardPhoto || null,
+        shopOwnerPhoto: r.business.shopOwnerPhoto || null,
+        shopPhotos: (r.business.shopPhotos && r.business.shopPhotos.length ? r.business.shopPhotos : r.business.shopPhoto ? [r.business.shopPhoto] : []),
+        guarantorBusinessHomePhotos: r.business.guarantorBusinessHomePhotos || [],
+        guarantorStandingPhoto: r.business.guarantorStandingPhoto || null,
+        guarantorStaffSelfie: r.business.guarantorStaffSelfie || null,
+        agreement: r.business.agreement || null,
+        bankStatement: r.business.bankStatement || null,
+        itr: r.business.itr || null,
+        udyamCertificate: r.business.udyamCertificate || null,
+      } : null,
+      supervisorVerification: r.supervisorVerification && (r.supervisorVerification.status === 'verified' || r.supervisorVerification.valueAmountPaise) ? {
+        status: r.supervisorVerification.status || 'pending',
+        visitType: r.supervisorVerification.visitType || '',
+        businessHomePhotos: r.supervisorVerification.businessHomePhotos || [],
+        customerPhoto: r.supervisorVerification.customerPhoto || null,
+        selfiePhoto: r.supervisorVerification.selfiePhoto || null,
+        valueAmount: r.supervisorVerification.valueAmountPaise != null ? r.supervisorVerification.valueAmountPaise / 100 : null,
+        remarks: r.supervisorVerification.remarks || '',
+        verifiedAt: r.supervisorVerification.verifiedAt || null,
+        verifiedByCode: r.supervisorVerification.verifiedByCode || '',
+        verifiedByName: r.supervisorVerification.verifiedByName || '',
       } : null,
     };
   });

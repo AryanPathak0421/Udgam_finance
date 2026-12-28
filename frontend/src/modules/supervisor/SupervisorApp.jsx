@@ -31,6 +31,7 @@ import SupervisorStaffRequisition from './pages/SupervisorStaffRequisition.jsx';
 import SupervisorStaffList from './pages/SupervisorStaffList.jsx';
 import SupervisorTasks from './pages/SupervisorTasks.jsx';
 import SupervisorDeathRequest from './pages/SupervisorDeathRequest.jsx';
+import SupervisorLoanVerification from './pages/SupervisorLoanVerification.jsx';
 import { EmployeeAppContext } from '../employee/EmployeeAppContext.jsx';
 import EmployeeNewMember from '../employee/pages/EmployeeNewMember.jsx';
 import EmployeeGuarantorNominee from '../employee/pages/EmployeeGuarantorNominee.jsx';
@@ -139,6 +140,8 @@ function SupervisorAppRoutes() {
             {/* New Special Sheet Requirements */}
             <Route path="team-staff" element={supUser ? <SupervisorStaffList /> : <Navigate to="/supervisor/login" replace />} />
             <Route path="tasks" element={supUser ? <SupervisorTasks /> : <Navigate to="/supervisor/login" replace />} />
+            <Route path="personal-loans" element={supUser ? <SupervisorLoanVerification kind="personal" /> : <Navigate to="/supervisor/login" replace />} />
+            <Route path="business-loans" element={supUser ? <SupervisorLoanVerification kind="business" /> : <Navigate to="/supervisor/login" replace />} />
 
             {/* Fallback */}
             <Route path="*" element={<Navigate to="/supervisor" replace />} />

@@ -246,13 +246,12 @@ export function GroupTopUp({ members, stock, onDone }) {
     try {
       await api.loanRequisitions.topUp(m.runningInGroup.requisitionId, {
         additional: [{ member: m.id, stockProduct: e.id, quantity: Number(e.qty) || 1, schemeId: e.scheme }],
-        memberForms: [{ member: m.id, front: e.front, back: e.back }],
       });
       toast.success(`Product loan added for ${m.code}`);
       setRow((r) => ({ ...r, [m.id]: undefined }));
       onDone();
     } catch (err) {
-      setErrors((x) => ({ ...x, [m.id]: { additional: err.errors?.additional || err.message, scheme: err.errors?.schemeId, front: err.errors?.[`memberForms.${m.id}.front`], back: err.errors?.[`memberForms.${m.id}.back`] } }));
+      setErrors((x) => ({ ...x, [m.id]: { additional: err.errors?.additional || err.message, scheme: err.errors?.schemeId } }));
     } finally {
       setBusy('');
     }
@@ -294,8 +293,6 @@ export function GroupTopUp({ members, stock, onDone }) {
                     <ProductSchemeField id={`tps-${m.id}`} code={m.code} schemes={productSchemes} mode={l.mode} term={l.term} rate={l.rate} value={value} schemeId={e.scheme} onChange={(v) => set(m.id, { scheme: v })} error={er.scheme} />
                   </div>
                 )}
-                <PhotoField id={`tpf-${m.id}`} label="Form front photo" required value={e.front} error={er.front} onChange={(v) => set(m.id, { front: v })} />
-                <PhotoField id={`tpb-${m.id}`} label="Form back photo" required value={e.back} error={er.back} onChange={(v) => set(m.id, { back: v })} />
                 <div><button type="button" className="btn primary" disabled={busy === m.id} onClick={() => add(m)}>{busy === m.id ? 'Adding…' : 'Add product loan'}</button></div>
               </div>
             )}
@@ -336,7 +333,7 @@ function RequisitionForm({ kind }) {
   const [extras, setExtras] = useState({}); // group loan: additional product per member { memberId: { id, qty } }
   const [chosen, setChosen] = useState([]); // group loan: ids of the members who get the loan
   const [civilScore, setCivilScore] = useState('');
-  const [biz, setBiz] = useState({ loanType: '', businessName: '', gstNumber: '', udgamNumber: '', civilScore: '', shopPhotos: ['', '', ''], bankStatement: '', bankStatementName: '', itr: '', itrName: '', agreement: '', agreementName: '', udyamCertificate: '', udyamCertificateName: '' });
+  const [biz, setBiz] = useState({ loanType: '', businessName: '', gstNumber: '', udgamNumber: '', civilScore: '', shopPhotos: ['', '', ''], shopOwnerPhoto: '', voterCardNumber: '', voterCardPhoto: '', guarantorBusinessHomePhotos: ['', ''], guarantorStandingPhoto: '', guarantorStaffSelfie: '', bankStatement: '', bankStatementName: '', itr: '', itrName: '', agreement: '', agreementName: '', udyamCertificate: '', udyamCertificateName: '' });
   const [otpId, setOtpId] = useState(''); // borrower's registered mobile OTP verified
   const [visitType, setVisitType] = useState(''); // personal / product: customer_business | customer_home
   const [visitPhotos, setVisitPhotos] = useState(['', '', '']); // personal / product: 2 home/business + 1 staff selfie
@@ -478,25 +475,31 @@ function RequisitionForm({ kind }) {
     if (isProduct) setForm((f) => ({ ...f, amount: product && qtyNum > 0 ? String(Math.round(product.unitPrice * qtyNum * 100) / 100) : '' }));
   }, [isProduct, product, qtyNum]);
 
-  // Business / MSME: what can be verified for the chosen borrower; the civil score comes from the civil check.
+  // Business / MSME & Personal: Aadhaar / PAN verification for the chosen borrower.
   useEffect(() => {
-    if (!isBusiness || !picked) {
+    if ((!isBusiness && !isPersonal) || !picked) {
       setVerif(null);
       setOkycVerified(false);
       setOkycData(null);
       return;
     }
-    api.loanRequisitions.verification(picked.id, { verifyPan: 1 }).then((res) => {
+    api.loanRequisitions.verification(picked.id, isBusiness ? { verifyPan: 1 } : {}).then((res) => {
       setVerif(res);
       if (res?.aadhaar?.verified && res?.aadhaar?.details) {
         setOkycVerified(true);
         setOkycData(res.aadhaar.details);
       }
     }).catch(() => setVerif(null));
-  }, [isBusiness, picked]);
+  }, [isBusiness, isPersonal, picked]);
   useEffect(() => {
     const cs = detail?.borrower?.civilCheck?.score;
-    if (isBusiness) setBiz((x) => ({ ...x, civilScore: cs != null ? String(cs) : '' }));
+    if (isBusiness) {
+      setBiz((x) => ({
+        ...x,
+        civilScore: cs != null ? String(cs) : '',
+        voterCardNumber: x.voterCardNumber || detail?.borrower?.voterId || '',
+      }));
+    }
     if (!isBusiness) setCivilScore(cs != null ? String(cs) : '');
   }, [isBusiness, detail]);
 
@@ -549,18 +552,9 @@ function RequisitionForm({ kind }) {
       else if (product && qtyNum > product.stockQty) found.quantity = `Only ${product.stockQty} in stock`;
     }
     if (isBusiness && verif && !verif.pan.present) found.member = 'The borrower has no PAN. Add it first (Borrower Synopsis → Edit details)';
-    if (isGroup) {
-      // every member's loan has its own form
-      effective.forEach((m) => {
-        if (!memberForms[m.id]?.front) found[`memberForms.${m.id}.front`] = `Upload the front photo of the form of ${m.code}`;
-        if (!memberForms[m.id]?.back) found[`memberForms.${m.id}.back`] = `Upload the back photo of the form of ${m.code}`;
-      });
-    } else {
-      if (!form.formFrontPhoto) found.formFrontPhoto = 'Upload the front photo of the form';
-      if (!form.formBackPhoto) found.formBackPhoto = 'Upload the back photo of the form';
-    }
     if (isPersonal || isProduct) {
       if (!otpId) found.otp = "Verify the borrower's registered mobile OTP";
+      if (isPersonal && !okycVerified) found.aadhaarOtp = 'Verify Aadhaar-linked mobile OTP (OKYC)';
       if (!visitType) found.visitType = 'Select Customer Business or Customer Home Visit';
       if (visitPhotos.filter(Boolean).length < 3) found.visitPhotos = 'Upload 2 Home/Business photos and 1 Staff selfie photo';
     }
@@ -579,7 +573,14 @@ function RequisitionForm({ kind }) {
         found['business.civilScore'] = `The actual score (${c}) is below the ${scheme.minCivilScore} this scheme needs`;
       }
       if (biz.shopPhotos.filter(Boolean).length < 3) found['business.shopPhoto'] = 'Upload 3 photos of the shop';
+      if (!biz.shopOwnerPhoto) found['business.shopOwnerPhoto'] = 'Upload Shop + Owner photo';
       if (!biz.bankStatement) found['business.bankStatement'] = 'Upload the bank statement';
+      if (!biz.agreement) found['business.agreement'] = 'Upload 3-year Shop / Business Agreement';
+      if (!biz.voterCardNumber.trim()) found['business.voterCardNumber'] = 'Voter Card number is required';
+      if (!biz.voterCardPhoto) found['business.voterCardPhoto'] = 'Upload Voter Card photo';
+      if (biz.guarantorBusinessHomePhotos.filter(Boolean).length < 2) found['business.guarantorBusinessHomePhotos'] = 'Upload 2 Guarantor Business / Home photos';
+      if (!biz.guarantorStandingPhoto) found['business.guarantorStandingPhoto'] = 'Upload Guarantor standing photo';
+      if (!biz.guarantorStaffSelfie) found['business.guarantorStaffSelfie'] = 'Upload Staff selfie with guarantor';
       if (biz.loanType === 'msme' && !biz.udyamCertificate) found['business.udyamCertificate'] = 'Upload the Udyam certificate';
       if (verif && !verif.aadhaar.present) found['business.aadhaarNumber'] = 'The borrower has no Aadhaar number on record';
       if (!otpId && !okycVerified) found['business.otp'] = "Verify the Aadhaar OTP or borrower's registered mobile OTP";
@@ -618,15 +619,12 @@ function RequisitionForm({ kind }) {
         term: Number(installments),
         rate: form.rate,
         ...(!isBusiness && scheme?.civilRequired ? { civilScore } : {}),
-        ...(isGroup
-          ? { memberForms: effective.map((m) => ({ member: m.id, front: memberForms[m.id]?.front, back: memberForms[m.id]?.back })) }
-          : { formFrontPhoto: form.formFrontPhoto, formBackPhoto: form.formBackPhoto }),
         ...(isProduct ? { stockProduct: prod.id, quantity: qtyNum } : {}),
         ...(isGroup && extraRows.length ? { additional: extraRows.map((r) => ({ member: r.m.id, stockProduct: r.p.id, quantity: r.qty })) } : {}),
         ...(isGroup ? { group: picked.id, memberIds: effective.map((m) => m.id) } : { member: picked.id }),
-        ...((isPersonal || isProduct) ? { otpChallengeId: otpId, visitType, visitPhotos } : {}),
+        ...((isPersonal || isProduct) ? { otpChallengeId: otpId, visitType, visitPhotos, ...(isPersonal ? { aadhaarOkycVerified: okycVerified, aadhaarOkycData: okycData || undefined } : {}) } : {}),
         ...(isBusiness
-          ? { business: { loanType: biz.loanType, businessName: biz.businessName.trim(), gstNumber: biz.gstNumber.trim(), udgamNumber: ['business', 'msme'].includes(biz.loanType) ? biz.udgamNumber.trim() : '', civilScore: Number(biz.civilScore), shopPhotos: biz.shopPhotos, bankStatement: biz.bankStatement, itr: biz.itr, agreement: biz.agreement, udyamCertificate: biz.udyamCertificate, otpChallengeId: otpId || undefined, aadhaarOkycVerified: okycVerified, aadhaarOkycData: okycData || undefined, panDetails: verif?.pan?.details || undefined } }
+          ? { business: { loanType: biz.loanType, businessName: biz.businessName.trim(), gstNumber: biz.gstNumber.trim(), udgamNumber: ['business', 'msme'].includes(biz.loanType) ? biz.udgamNumber.trim() : '', civilScore: Number(biz.civilScore), shopPhotos: biz.shopPhotos, shopOwnerPhoto: biz.shopOwnerPhoto, voterCardNumber: biz.voterCardNumber.trim().toUpperCase(), voterCardPhoto: biz.voterCardPhoto, guarantorBusinessHomePhotos: biz.guarantorBusinessHomePhotos, guarantorStandingPhoto: biz.guarantorStandingPhoto, guarantorStaffSelfie: biz.guarantorStaffSelfie, bankStatement: biz.bankStatement, itr: biz.itr, agreement: biz.agreement, udyamCertificate: biz.udyamCertificate, otpChallengeId: otpId || undefined, aadhaarOkycVerified: okycVerified, aadhaarOkycData: okycData || undefined, panDetails: verif?.pan?.details || undefined } }
           : {}),
       };
       const r = await api.loanRequisitions.create(kind, payload);
@@ -703,14 +701,6 @@ function RequisitionForm({ kind }) {
                   <option value="msme">MSME loan</option>
                 </select>
               </FormField>
-            )}
-            {!isGroup && (
-              <>
-                <PhotoField id="formFrontPhoto" label="Form front photo" required value={form.formFrontPhoto} error={errors.formFrontPhoto}
-                  onChange={(v) => { setForm((f) => ({ ...f, formFrontPhoto: v })); setErrors((er) => ({ ...er, formFrontPhoto: undefined })); }} />
-                <PhotoField id="formBackPhoto" label="Form back photo" required value={form.formBackPhoto} error={errors.formBackPhoto}
-                  onChange={(v) => { setForm((f) => ({ ...f, formBackPhoto: v })); setErrors((er) => ({ ...er, formBackPhoto: undefined })); }} />
-              </>
             )}
             <div className="span-2">
               {isGroup ? (
@@ -869,23 +859,6 @@ function RequisitionForm({ kind }) {
                         </tbody>
                       </table>
                     </div>
-                    {effective.length > 0 && (
-                      <div style={{ marginTop: 14 }}>
-                        <h3 className="section-title">Application form of each member</h3>
-                        <div className="muted small" style={{ marginBottom: 6 }}>The requisition is one, but every member's loan has its own form: upload the front and back photo for each member.</div>
-                        {effective.map((m) => (
-                          <div key={m.id} className="panel" style={{ padding: 12, marginBottom: 10 }}>
-                            <strong>{m.code}</strong> — {m.name}
-                            <div className="form-grid" style={{ marginTop: 6 }}>
-                              <PhotoField id={`mf-${m.id}-front`} label="Form front photo" required value={memberForms[m.id]?.front || ''} error={errors[`memberForms.${m.id}.front`]}
-                                onChange={(v) => { setMemberForms((x) => ({ ...x, [m.id]: { ...x[m.id], front: v } })); setErrors((er) => ({ ...er, [`memberForms.${m.id}.front`]: undefined })); }} />
-                              <PhotoField id={`mf-${m.id}-back`} label="Form back photo" required value={memberForms[m.id]?.back || ''} error={errors[`memberForms.${m.id}.back`]}
-                                onChange={(v) => { setMemberForms((x) => ({ ...x, [m.id]: { ...x[m.id], back: v } })); setErrors((er) => ({ ...er, [`memberForms.${m.id}.back`]: undefined })); }} />
-                            </div>
-                          </div>
-                        ))}
-                      </div>
-                    )}
                   </div>
                 )}
               </>
@@ -905,6 +878,19 @@ function RequisitionForm({ kind }) {
                 <FormField id="visitOtp" label="Borrower Mobile OTP" required error={errors.otp} className="span-2">
                   <BorrowerOtp member={picked.id} verified={Boolean(otpId)} onVerified={(id) => { setOtpId(id); setErrors((er) => ({ ...er, otp: undefined })); }} onReset={() => setOtpId('')} />
                 </FormField>
+                {isPersonal && (
+                  <FormField id="personalAadhaarOtp" label="Aadhaar Link Mobile OTP (CGPey OKYC)" required error={errors.aadhaarOtp} className="span-2">
+                    <InlineAadhaarOkyc
+                      memberId={picked.id}
+                      buttonLabel="Verify Aadhaar OTP"
+                      onVerified={(aData) => {
+                        setOkycVerified(true);
+                        setOkycData(aData);
+                        setErrors((er) => ({ ...er, aadhaarOtp: undefined }));
+                      }}
+                    />
+                  </FormField>
+                )}
                 <FormField id="visitType" label="Visit type" required error={errors.visitType}>
                   <select id="visitType" value={visitType} onChange={(e) => { setVisitType(e.target.value); setErrors((er) => ({ ...er, visitType: undefined })); }}>
                     <option value="">Select visit type</option>
@@ -1009,14 +995,29 @@ function RequisitionForm({ kind }) {
                 <PhotoField key={i} id={`shopPhoto${i + 1}`} label={i === 2 ? 'Staff + shop photo' : `Shop photo ${i + 1}`} cameraOnly required value={biz.shopPhotos[i]} error={i === 0 ? errors['business.shopPhoto'] : undefined}
                   onChange={(v) => { setBiz((x) => ({ ...x, shopPhotos: x.shopPhotos.map((p, j) => (j === i ? v : p)) })); setErrors((er) => ({ ...er, 'business.shopPhoto': undefined })); }} />
               ))}
+              <PhotoField id="shopOwnerPhoto" label="Shop + Owner photo" cameraOnly required value={biz.shopOwnerPhoto} error={errors['business.shopOwnerPhoto']}
+                onChange={(v) => { setBiz((x) => ({ ...x, shopOwnerPhoto: v })); setErrors((er) => ({ ...er, 'business.shopOwnerPhoto': undefined })); }} />
               <DocumentField id="bankStatement" label="Bank statement" required value={biz.bankStatement} name={biz.bankStatementName} error={errors['business.bankStatement']}
                 onChange={(v, n) => { setBiz((x) => ({ ...x, bankStatement: v, bankStatementName: n })); setErrors((er) => ({ ...er, 'business.bankStatement': undefined })); }} />
               <DocumentField id="itr" label="ITR (income tax return)" value={biz.itr} name={biz.itrName} error={errors['business.itr']}
                 onChange={(v, n) => { setBiz((x) => ({ ...x, itr: v, itrName: n })); setErrors((er) => ({ ...er, 'business.itr': undefined })); }} />
-              <DocumentField id="agreement" label="Shop / business agreement" value={biz.agreement} name={biz.agreementName} error={errors['business.agreement']}
+              <DocumentField id="agreement" label="Shop / business agreement (3-year old)" required value={biz.agreement} name={biz.agreementName} error={errors['business.agreement']}
                 onChange={(v, n) => { setBiz((x) => ({ ...x, agreement: v, agreementName: n })); setErrors((er) => ({ ...er, 'business.agreement': undefined })); }} />
               <DocumentField id="udyamCertificate" label="Udyam certificate" required={biz.loanType === 'msme'} value={biz.udyamCertificate} name={biz.udyamCertificateName} error={errors['business.udyamCertificate']}
                 onChange={(v, n) => { setBiz((x) => ({ ...x, udyamCertificate: v, udyamCertificateName: n })); setErrors((er) => ({ ...er, 'business.udyamCertificate': undefined })); }} />
+              <FormField id="voterCardNumber" label="Voter Card number" required error={errors['business.voterCardNumber']}>
+                <input id="voterCardNumber" value={biz.voterCardNumber} onChange={(e) => { setBiz((x) => ({ ...x, voterCardNumber: e.target.value.toUpperCase() })); setErrors((er) => ({ ...er, 'business.voterCardNumber': undefined })); }} maxLength={20} />
+              </FormField>
+              <PhotoField id="voterCardPhoto" label="Voter Card photo" cameraOnly required value={biz.voterCardPhoto} error={errors['business.voterCardPhoto']}
+                onChange={(v) => { setBiz((x) => ({ ...x, voterCardPhoto: v })); setErrors((er) => ({ ...er, 'business.voterCardPhoto': undefined })); }} />
+              {[0, 1].map((i) => (
+                <PhotoField key={`gbh-${i}`} id={`guarantorBizHome${i + 1}`} label={`Guarantor Business / Home photo ${i + 1}`} cameraOnly required value={biz.guarantorBusinessHomePhotos[i]} error={i === 0 ? errors['business.guarantorBusinessHomePhotos'] : undefined}
+                  onChange={(v) => { setBiz((x) => ({ ...x, guarantorBusinessHomePhotos: x.guarantorBusinessHomePhotos.map((p, j) => (j === i ? v : p)) })); setErrors((er) => ({ ...er, 'business.guarantorBusinessHomePhotos': undefined })); }} />
+              ))}
+              <PhotoField id="guarantorStandingPhoto" label="Guarantor standing photo" cameraOnly required value={biz.guarantorStandingPhoto} error={errors['business.guarantorStandingPhoto']}
+                onChange={(v) => { setBiz((x) => ({ ...x, guarantorStandingPhoto: v })); setErrors((er) => ({ ...er, 'business.guarantorStandingPhoto': undefined })); }} />
+              <PhotoField id="guarantorStaffSelfie" label="Staff selfie (with Guarantor)" cameraOnly required value={biz.guarantorStaffSelfie} error={errors['business.guarantorStaffSelfie']}
+                onChange={(v) => { setBiz((x) => ({ ...x, guarantorStaffSelfie: v })); setErrors((er) => ({ ...er, 'business.guarantorStaffSelfie': undefined })); }} />
             </div>
           </div>
         )}

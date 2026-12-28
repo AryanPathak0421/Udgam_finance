@@ -429,8 +429,6 @@ function GroupTopUpSection({ members, stock, onDone }) {
     const found = {};
     if (!e.id) found.additional = 'Select product';
     if (e.id && !e.scheme) found.scheme = 'Select product loan scheme';
-    if (!e.front) found.front = 'Upload front photo of form';
-    if (!e.back) found.back = 'Upload back photo of form';
     const p = stock.find((x) => x.id === e.id);
     const val = p ? p.unitPrice * (Number(e.qty) || 0) : 0;
     if (p && val > m.runningInGroup.topUpLeft) {
@@ -444,7 +442,6 @@ function GroupTopUpSection({ members, stock, onDone }) {
     try {
       await api.loanRequisitions.topUp(m.runningInGroup.requisitionId, {
         additional: [{ member: mid, stockProduct: e.id, quantity: Number(e.qty) || 1, schemeId: e.scheme }],
-        memberForms: [{ member: mid, front: e.front, back: e.back }],
       });
       alert(`Product loan added for ${m.code}`);
       setRow((r) => ({ ...r, [mid]: undefined }));
@@ -520,8 +517,6 @@ function GroupTopUpSection({ members, stock, onDone }) {
                     ))}
                   </select>
                 )}
-                <EmpPhotoField id={`tp-f-${mid}`} label="Form Front Photo" required cameraOnly value={e.front} error={er.front} onChange={(v) => setR(mid, { front: v })} />
-                <EmpPhotoField id={`tp-b-${mid}`} label="Form Back Photo" required cameraOnly value={e.back} error={er.back} onChange={(v) => setR(mid, { back: v })} />
                 <button
                   type="button"
                   className="emp-btn-primary"
@@ -634,6 +629,12 @@ export default function EmployeeLoanRequisition({ initialKind }) {
     udgamNumber: '',
     civilScore: '',
     shopPhotos: ['', '', ''],
+    shopOwnerPhoto: '',
+    voterCardNumber: '',
+    voterCardPhoto: '',
+    guarantorBusinessHomePhotos: ['', ''],
+    guarantorStandingPhoto: '',
+    guarantorStaffSelfie: '',
     bankStatement: '',
     bankStatementName: '',
     itr: '',
@@ -954,7 +955,7 @@ export default function EmployeeLoanRequisition({ initialKind }) {
         // the score is the one of this borrower's Civil Check; a borrower without one has none (the score of the borrower before is not kept)
         const recorded = d.borrower?.civilCheck?.score ? String(d.borrower.civilCheck.score) : '';
         setForm((f) => ({ ...f, civilScore: recorded }));
-        setBiz((z) => ({ ...z, civilScore: recorded }));
+        setBiz((z) => ({ ...z, civilScore: recorded, voterCardNumber: z.voterCardNumber || d.borrower?.voterId || '' }));
       } else {
         const res = await api.employeeApp.memberSynopsis(b.code || b.id).catch(() => null);
         const m = res?.member || b;
@@ -1019,15 +1020,15 @@ export default function EmployeeLoanRequisition({ initialKind }) {
     }
   }, [isProduct, product, productQtyNum]);
 
-  // Business verification check
+  // Business & Personal Aadhaar OKYC verification check
   useEffect(() => {
-    if (!isBusiness || !pickedBorrower) {
+    if ((!isBusiness && !isPersonal) || !pickedBorrower) {
       setVerifStatus(null);
       setOkycVerified(false);
       setOkycData(null);
       return;
     }
-    api.loanRequisitions.verification(pickedBorrower.id || pickedBorrower._id, { verifyPan: 1 })
+    api.loanRequisitions.verification(pickedBorrower.id || pickedBorrower._id, isBusiness ? { verifyPan: 1 } : {})
       .then((res) => {
         setVerifStatus(res);
         if (res?.aadhaar?.verified && res?.aadhaar?.details) {
@@ -1041,7 +1042,7 @@ export default function EmployeeLoanRequisition({ initialKind }) {
           aadhaar: { present: true, masked: 'XXXX XXXX 1234', otpServiceConnected: false },
         });
       });
-  }, [isBusiness, pickedBorrower]);
+  }, [isBusiness, isPersonal, pickedBorrower]);
 
   // GST live verification
   useEffect(() => {
@@ -1215,8 +1216,6 @@ export default function EmployeeLoanRequisition({ initialKind }) {
           const memScheme = schemes.find((x) => x.id === chosenScheme);
           if (!(memAmt > 0)) found[`ma_${mid}`] = `Enter the loan amount for ${mObj?.name || 'member'}`;
           else if (memScheme && (memAmt < memScheme.amountMin || memAmt > memScheme.amountMax)) found[`ma_${mid}`] = `Amount must be between ${inr(memScheme.amountMin)} and ${inr(memScheme.amountMax)} for ${memScheme.name}`;
-          if (!memberForms[mid]?.front) found[`mf_${mid}_front`] = `Upload front photo of form for ${mObj?.name || 'member'}`;
-          if (!memberForms[mid]?.back) found[`mf_${mid}_back`] = `Upload back photo of form for ${mObj?.name || 'member'}`;
 
           // Mobile OTP verification check (Point 9.6)
           if (mObj && mObj.mobileVerified === false) {
@@ -1235,14 +1234,15 @@ export default function EmployeeLoanRequisition({ initialKind }) {
       } else if (pickedBorrower.isBlocked || borrowerDetail?.borrower?.isBlocked) {
         found.borrower = 'This borrower is blocked. Blocked members cannot apply for loans.';
       }
-      if (!formFrontPhoto) found.formFrontPhoto = 'Upload front photo of application form';
-      if (!formBackPhoto) found.formBackPhoto = 'Upload back photo of application form';
 
       // Mobile OTP check for individual borrower (Point 9.6 & 11)
       if ((isPersonal || isProduct) && !otpChallengeId) {
         found.borrowerMobile = 'Verify borrower registered mobile OTP before submitting!';
       } else if (borrowerDetail?.member && borrowerDetail.member.mobileVerified === false && !borrowerOtpVerified) {
         found.borrowerMobile = 'Borrower phone number OTP verification is mandatory before loan requisition!';
+      }
+      if (isPersonal && !okycVerified) {
+        found.aadhaarOtp = 'Verify Aadhaar-linked mobile OTP (CGPey OKYC) before submitting Personal Loan!';
       }
       if (isPersonal || isProduct) {
         if (!visitType) found.visitType = 'Select Customer Business or Customer Home Visit';
@@ -1325,7 +1325,14 @@ export default function EmployeeLoanRequisition({ initialKind }) {
       if (!biz.gstNumber.trim() || biz.gstNumber.trim().length !== 15) found['business.gst'] = 'Enter valid 15-character GST number';
       if (['msme', 'business'].includes(biz.loanType) && !biz.udgamNumber.trim()) found['business.udgam'] = 'Udyam Registration Number is required';
       if (!biz.shopPhotos[0] || !biz.shopPhotos[1] || !biz.shopPhotos[2]) found['business.photos'] = 'All 3 shop photos (including Staff+Shop) are required';
+      if (!biz.shopOwnerPhoto) found['business.shopOwnerPhoto'] = 'Upload Shop + Owner photo';
       if (!biz.bankStatement) found['business.bank'] = 'Upload bank statement';
+      if (!biz.agreement) found['business.agreement'] = 'Upload 3-year Shop / Business Agreement';
+      if (!biz.voterCardNumber.trim()) found['business.voterCardNumber'] = 'Voter Card number is required';
+      if (!biz.voterCardPhoto) found['business.voterCardPhoto'] = 'Upload Voter Card photo';
+      if (!biz.guarantorBusinessHomePhotos[0] || !biz.guarantorBusinessHomePhotos[1]) found['business.guarantorBusinessHomePhotos'] = 'Upload 2 Guarantor Business / Home photos';
+      if (!biz.guarantorStandingPhoto) found['business.guarantorStandingPhoto'] = 'Upload Guarantor standing photo';
+      if (!biz.guarantorStaffSelfie) found['business.guarantorStaffSelfie'] = 'Upload Staff selfie with guarantor';
       if (['msme', 'business'].includes(biz.loanType) && !biz.udyamCertificate) found['business.udyamCert'] = 'Upload Udyam Certificate';
     }
 
@@ -1415,9 +1422,7 @@ export default function EmployeeLoanRequisition({ initialKind }) {
           borrowerCode: pickedBorrower?.code,
           borrowerName: pickedBorrower?.name,
           borrowerMobile: pickedBorrower?.mobile,
-          formFrontPhoto,
-          formBackPhoto,
-          ...((isPersonal || isProduct) ? { otpChallengeId, visitType, visitPhotos } : {}),
+          ...((isPersonal || isProduct) ? { otpChallengeId, visitType, visitPhotos, ...(isPersonal ? { aadhaarOkycVerified: okycVerified, aadhaarOkycData: okycData || undefined } : {}) } : {}),
         }),
         ...(isProduct ? {
           productId: prod.id,
@@ -1436,6 +1441,12 @@ export default function EmployeeLoanRequisition({ initialKind }) {
             udgamNumber: biz.udgamNumber.trim(),
             civilScore: Number(biz.civilScore) || undefined,
             shopPhotos: biz.shopPhotos,
+            shopOwnerPhoto: biz.shopOwnerPhoto,
+            voterCardNumber: biz.voterCardNumber.trim().toUpperCase(),
+            voterCardPhoto: biz.voterCardPhoto,
+            guarantorBusinessHomePhotos: biz.guarantorBusinessHomePhotos,
+            guarantorStandingPhoto: biz.guarantorStandingPhoto,
+            guarantorStaffSelfie: biz.guarantorStaffSelfie,
             bankStatement: biz.bankStatement,
             itr: biz.itr,
             agreement: biz.agreement,
@@ -1456,6 +1467,12 @@ export default function EmployeeLoanRequisition({ initialKind }) {
           shopPhoto1: biz.shopPhotos[0],
           shopPhoto2: biz.shopPhotos[1],
           staffWithShopPhoto: biz.shopPhotos[2],
+          shopOwnerPhoto: biz.shopOwnerPhoto,
+          voterCardNumber: biz.voterCardNumber.trim().toUpperCase(),
+          voterCardPhoto: biz.voterCardPhoto,
+          guarantorBusinessHomePhotos: biz.guarantorBusinessHomePhotos,
+          guarantorStandingPhoto: biz.guarantorStandingPhoto,
+          guarantorStaffSelfie: biz.guarantorStaffSelfie,
           bankStatement: biz.bankStatement,
           itr: biz.itr,
           agreement: biz.agreement,
@@ -2031,33 +2048,6 @@ export default function EmployeeLoanRequisition({ initialKind }) {
                               {errors[`mv_${mid}`] && (
                                 <div style={{ fontSize: '0.7rem', color: '#dc2626', fontWeight: 600, marginBottom: 6 }}>{errors[`mv_${mid}`]}</div>
                               )}
-
-                              {/* Application Form Front & Back per checked member */}
-                              <div style={{ marginTop: 8 }}>
-                                <div style={{ fontSize: '0.72rem', fontWeight: 700, color: 'var(--emp-text)', marginBottom: 4 }}>
-                                  {m.code}'s Application Form Photos *
-                                </div>
-                                <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 6 }}>
-                                  <EmpPhotoField
-                                    id={`mf_${mid}_front`}
-                                    label="Front Photo"
-                                    required
-                                    cameraOnly
-                                    value={memberForms[mid]?.front || ''}
-                                    error={errors[`mf_${mid}_front`]}
-                                    onChange={(v) => setMemberForms((mf) => ({ ...mf, [mid]: { ...mf[mid], front: v } }))}
-                                  />
-                                  <EmpPhotoField
-                                    id={`mf_${mid}_back`}
-                                    label="Back Photo"
-                                    required
-                                    cameraOnly
-                                    value={memberForms[mid]?.back || ''}
-                                    error={errors[`mf_${mid}_back`]}
-                                    onChange={(v) => setMemberForms((mf) => ({ ...mf, [mid]: { ...mf[mid], back: v } }))}
-                                  />
-                                </div>
-                              </div>
                             </div>
                           )}
                         </div>
@@ -2246,34 +2236,7 @@ export default function EmployeeLoanRequisition({ initialKind }) {
                     </div>
                   )}
 
-                  {/* Physical Application Form Photos (Appears ONLY after member is picked - Point 10 & 11) */}
-                  <div style={{ borderTop: '1px solid var(--emp-border)', paddingTop: 10, marginTop: 12 }}>
-                    <div style={{ fontSize: '0.82rem', fontWeight: 700, color: 'var(--emp-text)', marginBottom: 6 }}>
-                      Physical Application Form Photos for {pickedBorrower.name} *
-                    </div>
-                    <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 10 }}>
-                      <EmpPhotoField
-                        id="formFrontPhoto"
-                        label="Form Front Photo"
-                        required
-                        cameraOnly
-                        value={formFrontPhoto}
-                        error={errors.formFrontPhoto}
-                        onChange={setFormFrontPhoto}
-                      />
-                      <EmpPhotoField
-                        id="formBackPhoto"
-                        label="Form Back Photo"
-                        required
-                        cameraOnly
-                        value={formBackPhoto}
-                        error={errors.formBackPhoto}
-                        onChange={setFormBackPhoto}
-                      />
-                    </div>
-                  </div>
-
-                  {/* Personal & Product Loan: Mobile OTP + Visit Type + 2 Home/Business Photos + 1 Staff Selfie (Point 10) */}
+                  {/* Personal & Product Loan: Mobile OTP + Aadhaar Link OTP + Visit Type + 2 Home/Business Photos + 1 Staff Selfie (Point 10) */}
                   {(isPersonal || isProduct) && (
                     <div style={{ borderTop: '1px solid var(--emp-border)', paddingTop: 10, marginTop: 12 }}>
                       <div style={{ fontSize: '0.82rem', fontWeight: 700, color: 'var(--emp-text)', marginBottom: 8 }}>
@@ -2293,6 +2256,25 @@ export default function EmployeeLoanRequisition({ initialKind }) {
                           <div style={{ fontSize: '0.72rem', color: '#dc2626', fontWeight: 600, marginTop: 4 }}>{errors.borrowerMobile}</div>
                         )}
                       </div>
+                      {isPersonal && (
+                        <div style={{ marginBottom: 10, padding: 10, borderRadius: 8, background: '#f8fafc', border: '1px solid var(--emp-border)' }}>
+                          <div style={{ fontSize: '0.78rem', fontWeight: 700, marginBottom: 4 }}>
+                            Aadhaar Link Mobile OTP (CGPey OKYC) <span style={{ color: '#dc2626' }}>*</span>
+                          </div>
+                          <InlineAadhaarOkyc
+                            memberId={pickedBorrower.id || pickedBorrower._id}
+                            buttonLabel="Verify Aadhaar OTP"
+                            onVerified={(aData) => {
+                              setOkycVerified(true);
+                              setOkycData(aData);
+                              setErrors((er) => ({ ...er, aadhaarOtp: undefined }));
+                            }}
+                          />
+                          {errors.aadhaarOtp && (
+                            <div style={{ fontSize: '0.72rem', color: '#dc2626', fontWeight: 600, marginTop: 4 }}>{errors.aadhaarOtp}</div>
+                          )}
+                        </div>
+                      )}
                       <div style={{ marginBottom: 10 }}>
                         <label style={{ fontSize: '0.8rem', fontWeight: 600, color: 'var(--emp-text)', display: 'block', marginBottom: 4 }}>
                           Visit Type <span style={{ color: '#dc2626' }}>*</span>
@@ -2552,11 +2534,20 @@ export default function EmployeeLoanRequisition({ initialKind }) {
                     value={biz.shopPhotos[2]}
                     onChange={(v) => setBiz((z) => ({ ...z, shopPhotos: [z.shopPhotos[0], z.shopPhotos[1], v] }))}
                   />
+                  <EmpPhotoField
+                    id="shopOwnerPhoto"
+                    label="Shop + Owner Photo"
+                    required
+                    cameraOnly
+                    value={biz.shopOwnerPhoto}
+                    error={errors['business.shopOwnerPhoto']}
+                    onChange={(v) => setBiz((z) => ({ ...z, shopOwnerPhoto: v }))}
+                  />
                 </div>
                 {errors['business.photos'] && <div style={{ fontSize: '0.7rem', color: '#dc2626', fontWeight: 600 }}>{errors['business.photos']}</div>}
               </div>
 
-              {/* Uploads: Bank Statement, ITR, Agreement, Udyam */}
+              {/* Uploads: Bank Statement, ITR, Agreement (3-year old), Udyam */}
               <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(150px, 1fr))', gap: 10 }}>
                 <EmpDocumentField
                   id="bankStatement"
@@ -2576,9 +2567,11 @@ export default function EmployeeLoanRequisition({ initialKind }) {
                 />
                 <EmpDocumentField
                   id="agreement"
-                  label="Business Agreement"
+                  label="3-Year Business Agreement"
+                  required
                   value={biz.agreement}
                   name={biz.agreementName}
+                  error={errors['business.agreement']}
                   onChange={(v, n) => setBiz((z) => ({ ...z, agreement: v, agreementName: n }))}
                 />
                 <EmpDocumentField
@@ -2590,6 +2583,71 @@ export default function EmployeeLoanRequisition({ initialKind }) {
                   error={errors['business.udyamCert']}
                   onChange={(v, n) => setBiz((z) => ({ ...z, udyamCertificate: v, udyamCertificateName: n }))}
                 />
+              </div>
+
+              {/* Voter Card & Guarantor Verification Photos (Mandatory for Business / MSME) */}
+              <div style={{ borderTop: '1px solid var(--emp-border)', paddingTop: 10, marginTop: 12 }}>
+                <div style={{ fontSize: '0.82rem', fontWeight: 700, color: 'var(--emp-text)', marginBottom: 8 }}>
+                  Voter Card &amp; Guarantor Verification Photos *
+                </div>
+                <div style={{ marginBottom: 8 }}>
+                  <label style={{ fontSize: '0.78rem', fontWeight: 600, display: 'block', marginBottom: 4 }}>
+                    Voter Card Number <span style={{ color: '#dc2626' }}>*</span>
+                  </label>
+                  <input
+                    className="emp-input"
+                    value={biz.voterCardNumber}
+                    placeholder="Enter Voter Card number"
+                    onChange={(e) => setBiz((z) => ({ ...z, voterCardNumber: e.target.value.toUpperCase() }))}
+                  />
+                  {errors['business.voterCardNumber'] && <div style={{ fontSize: '0.7rem', color: '#dc2626', fontWeight: 600 }}>{errors['business.voterCardNumber']}</div>}
+                </div>
+                <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(150px, 1fr))', gap: 8 }}>
+                  <EmpPhotoField
+                    id="voterCardPhoto"
+                    label="Voter Card Photo"
+                    required
+                    cameraOnly
+                    value={biz.voterCardPhoto}
+                    error={errors['business.voterCardPhoto']}
+                    onChange={(v) => setBiz((z) => ({ ...z, voterCardPhoto: v }))}
+                  />
+                  <EmpPhotoField
+                    id="guarantorBizHome1"
+                    label="Guarantor Biz / Home 1"
+                    required
+                    cameraOnly
+                    value={biz.guarantorBusinessHomePhotos[0]}
+                    error={errors['business.guarantorBusinessHomePhotos']}
+                    onChange={(v) => setBiz((z) => ({ ...z, guarantorBusinessHomePhotos: [v, z.guarantorBusinessHomePhotos[1]] }))}
+                  />
+                  <EmpPhotoField
+                    id="guarantorBizHome2"
+                    label="Guarantor Biz / Home 2"
+                    required
+                    cameraOnly
+                    value={biz.guarantorBusinessHomePhotos[1]}
+                    onChange={(v) => setBiz((z) => ({ ...z, guarantorBusinessHomePhotos: [z.guarantorBusinessHomePhotos[0], v] }))}
+                  />
+                  <EmpPhotoField
+                    id="guarantorStandingPhoto"
+                    label="Guarantor Standing Photo"
+                    required
+                    cameraOnly
+                    value={biz.guarantorStandingPhoto}
+                    error={errors['business.guarantorStandingPhoto']}
+                    onChange={(v) => setBiz((z) => ({ ...z, guarantorStandingPhoto: v }))}
+                  />
+                  <EmpPhotoField
+                    id="guarantorStaffSelfie"
+                    label="Staff Selfie (Guarantor)"
+                    required
+                    cameraOnly
+                    value={biz.guarantorStaffSelfie}
+                    error={errors['business.guarantorStaffSelfie']}
+                    onChange={(v) => setBiz((z) => ({ ...z, guarantorStaffSelfie: v }))}
+                  />
+                </div>
               </div>
             </div>
           )}

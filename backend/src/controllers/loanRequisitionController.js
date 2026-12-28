@@ -886,6 +886,12 @@ const present = (r, user, { detail = false } = {}) => {
             civilScore: r.business.civilScore ?? null,
             shopPhoto: r.business.shopPhoto || null,
             shopPhotos: (r.business.shopPhotos && r.business.shopPhotos.length ? r.business.shopPhotos : r.business.shopPhoto ? [r.business.shopPhoto] : []),
+            shopOwnerPhoto: r.business.shopOwnerPhoto || null,
+            voterCardNumber: r.business.voterCardNumber || '',
+            voterCardPhoto: r.business.voterCardPhoto || null,
+            guarantorBusinessHomePhotos: r.business.guarantorBusinessHomePhotos || [],
+            guarantorStandingPhoto: r.business.guarantorStandingPhoto || null,
+            guarantorStaffSelfie: r.business.guarantorStaffSelfie || null,
             bankStatement: r.business.bankStatement || null,
             itr: r.business.itr || null,
             agreement: r.business.agreement || null,
@@ -896,7 +902,21 @@ const present = (r, user, { detail = false } = {}) => {
         ? { code: r.product.code, name: r.product.name, unitPrice: rupees(r.product.unitPricePaise), quantity: r.product.quantity }
         : null,
       civilCheck: r.civilCheck?.score ? { score: r.civilCheck.score, reportDate: dateOnly(r.civilCheck.reportDate), bureau: r.civilCheck.bureau } : null,
-      verification: r.verification?.panPresent !== undefined && r.verification?.panPresent !== null ? r.verification : null,
+      verification: r.verification && (r.verification.panPresent !== undefined && r.verification.panPresent !== null || r.verification.aadhaarOtp) ? r.verification : null,
+      supervisorVerification: r.supervisorVerification && (r.supervisorVerification.status === 'verified' || r.supervisorVerification.valueAmountPaise)
+        ? {
+            status: r.supervisorVerification.status || 'pending',
+            visitType: r.supervisorVerification.visitType || '',
+            businessHomePhotos: r.supervisorVerification.businessHomePhotos || [],
+            customerPhoto: r.supervisorVerification.customerPhoto || null,
+            selfiePhoto: r.supervisorVerification.selfiePhoto || null,
+            valueAmount: r.supervisorVerification.valueAmountPaise != null ? rupees(r.supervisorVerification.valueAmountPaise) : null,
+            remarks: r.supervisorVerification.remarks || '',
+            verifiedAt: r.supervisorVerification.verifiedAt || null,
+            verifiedByCode: r.supervisorVerification.verifiedByCode || '',
+            verifiedByName: r.supervisorVerification.verifiedByName || '',
+          }
+        : null,
       additionalProducts: (r.additionalProducts || []).map((a) => ({
         memberCode: a.memberCode,
         memberName: a.memberName,
@@ -1016,11 +1036,34 @@ async function readBusiness(b, errors, member, req) {
     else if (v.length > MAX_DOC_CHARS) errors[field] = `${label[0].toUpperCase()}${label.slice(1)} must be 800 KB or smaller`;
     out[field] = v;
   };
+  const reqImg = (val, field, label) => {
+    const v = typeof val === 'string' ? val : '';
+    if (!v) errors[field] = `Upload ${label}`;
+    else if (!IMAGE_RE.test(v)) errors[field] = `${label} must be a PNG or JPEG image`;
+    else if (v.length > MAX_PHOTO_CHARS) errors[field] = `${label} is too large`;
+    return v;
+  };
+  out.shopOwnerPhoto = reqImg(x.shopOwnerPhoto, 'shopOwnerPhoto', 'Shop + Owner photo');
   doc('bankStatement', 'bank statement', true);
-  // Documents of the business: income tax return, shop / business agreement, Udyam certificate (needed for MSME).
+  // Documents of the business: income tax return, 3-year shop / business agreement, Udyam certificate (needed for MSME).
   doc('itr', 'income tax return (ITR)', false);
-  doc('agreement', 'shop / business agreement', false);
+  doc('agreement', '3-year shop / business agreement', true);
   doc('udyamCertificate', 'Udyam certificate', out.loanType === 'msme');
+
+  // Voter Card mandatory for Business / MSME
+  const voterNum = asString(x.voterCardNumber || member?.voterId || '').toUpperCase();
+  if (!voterNum) errors.voterCardNumber = 'Voter Card number is required';
+  out.voterCardNumber = voterNum;
+  out.voterCardPhoto = reqImg(x.voterCardPhoto, 'voterCardPhoto', 'Voter Card photo');
+
+  // Guarantor verification photos: 2 Guarantor Business/Home photos + 1 Guarantor standing photo + 1 Staff selfie
+  const gPhotos = Array.isArray(x.guarantorBusinessHomePhotos) ? x.guarantorBusinessHomePhotos.map((p) => (typeof p === 'string' ? p : '')) : [];
+  out.guarantorBusinessHomePhotos = gPhotos.slice(0, 2);
+  if (out.guarantorBusinessHomePhotos.filter(Boolean).length < 2) errors.guarantorBusinessHomePhotos = 'Upload 2 Guarantor Business / Home photos';
+  else if (out.guarantorBusinessHomePhotos.some((p) => !IMAGE_RE.test(p))) errors.guarantorBusinessHomePhotos = 'Guarantor Business / Home photos must be PNG or JPEG images';
+  else if (out.guarantorBusinessHomePhotos.some((p) => p.length > MAX_PHOTO_CHARS)) errors.guarantorBusinessHomePhotos = 'A Guarantor Business / Home photo is too large';
+  out.guarantorStandingPhoto = reqImg(x.guarantorStandingPhoto, 'guarantorStandingPhoto', 'Guarantor standing photo');
+  out.guarantorStaffSelfie = reqImg(x.guarantorStaffSelfie, 'guarantorStaffSelfie', 'Staff selfie with guarantor');
 
   // The borrower's Aadhaar number is filled in and the borrower confirms with an OTP sent to the mobile registered on the member.
   // The Aadhaar number is the one filled in at registration (fetched from the member record, never typed here).
@@ -1100,20 +1143,18 @@ export function createRequisition(kind) {
       if (reasons.length) throw new HttpError(409, `${m.code} is not ready for a loan: ${reasons.join('; ')}`, { member: reasons[0] });
     }
 
-    // The application form, front and back.
-    const formErrors = {};
-    const formPhoto = (value, field, label) => checkFormPhoto(value, field, label, formErrors);
-    // A group loan has one requisition but each member's loan has its own form: front and back photos per member.
+    // Application form photos are optional (removed from mandatory requisition flow).
     let formFrontPhoto;
     let formBackPhoto;
     let memberForms;
     if (kind === 'group') {
-      memberForms = readMemberForms(b.memberForms, groupMembers, formErrors);
+      memberForms = Array.isArray(b.memberForms)
+        ? b.memberForms.filter((f) => f && f.member && (f.front || f.back)).map((f) => ({ member: f.member, memberCode: f.memberCode || '', front: f.front || '', back: f.back || '' }))
+        : [];
     } else {
-      formFrontPhoto = formPhoto(b.formFrontPhoto, 'formFrontPhoto', 'Form front photo');
-      formBackPhoto = formPhoto(b.formBackPhoto, 'formBackPhoto', 'Form back photo');
+      formFrontPhoto = typeof b.formFrontPhoto === 'string' && b.formFrontPhoto ? b.formFrontPhoto : undefined;
+      formBackPhoto = typeof b.formBackPhoto === 'string' && b.formBackPhoto ? b.formBackPhoto : undefined;
     }
-    if (Object.keys(formErrors).length) throw invalid(formErrors);
 
     // Business / MSME extras
     let business = null;
@@ -1155,6 +1196,16 @@ export function createRequisition(kind) {
       }
       otpCh = m && b.otpChallengeId ? await takeVerified(b.otpChallengeId, req.user, 'member_mobile', m.mobile) : null;
       if (!otpCh) visitErrors.otp = "Verify the borrower's registered mobile OTP";
+      if (kind === 'personal') {
+        const personalAadhaarVerified = Boolean(b.aadhaarOkycVerified || m?.aadhaarVerifiedAt);
+        if (!personalAadhaarVerified) {
+          visitErrors.aadhaarOtp = 'Verify Aadhaar-linked mobile OTP (OKYC) before submitting Personal Loan';
+        }
+        req._personalAadhaar = {
+          aadhaarOkycVerified: personalAadhaarVerified,
+          aadhaarOkycData: (b.aadhaarOkycData && typeof b.aadhaarOkycData === 'object') ? b.aadhaarOkycData : (m?.aadhaarDetails || undefined),
+        };
+      }
       if (Object.keys(visitErrors).length) throw invalid(visitErrors);
       visitVerification = {
         visitType,
@@ -1334,7 +1385,16 @@ export function createRequisition(kind) {
               otpVerifiedAt: otpCh?.verifiedAt || (req._bizVerification?.aadhaarOkycVerified ? new Date() : undefined),
             },
           }
-        : {}),
+        : req._personalAadhaar
+          ? {
+              verification: {
+                aadhaarOtp: req._personalAadhaar.aadhaarOkycVerified ? 'verified' : 'not_available',
+                aadhaarMatched: Boolean(m?.aadhaar),
+                aadhaarOkycData: req._personalAadhaar.aadhaarOkycData,
+                otpVerifiedAt: otpCh?.verifiedAt || new Date(),
+              },
+            }
+          : {}),
       ...(visitVerification ? { visitVerification } : {}),
       ...(kind === 'group' ? { memberForms } : { formFrontPhoto, formBackPhoto }),
       scheme: scheme._id,
@@ -1513,11 +1573,22 @@ export async function gstCheck(req, res) {
 export async function getRequisition(req, res) {
   if (!mongoose.isValidObjectId(req.params.id)) throw new HttpError(404, 'Requisition not found');
   const r = await LoanRequisition.findOne({ _id: req.params.id, isDeleted: false, ...branchFilter(req.user) })
-    .select('+business.shopPhoto +business.shopPhotos +business.bankStatement +business.itr +business.agreement +business.udyamCertificate +formFrontPhoto +formBackPhoto +memberForms.front +memberForms.back +visitVerification.photos')
+    .select('+business.shopPhoto +business.shopPhotos +business.shopOwnerPhoto +business.voterCardPhoto +business.guarantorBusinessHomePhotos +business.guarantorStandingPhoto +business.guarantorStaffSelfie +business.bankStatement +business.itr +business.agreement +business.udyamCertificate +formFrontPhoto +formBackPhoto +memberForms.front +memberForms.back +visitVerification.photos +supervisorVerification.businessHomePhotos +supervisorVerification.customerPhoto +supervisorVerification.selfiePhoto')
     .populate(POPULATE)
     .populate('createdBy', 'employeeCode name username');
   if (!r) throw new HttpError(404, 'Requisition not found');
   const out = present(r, req.user, { detail: true });
+  if (r.member?._id || r.member) {
+    const civilRows = await CivilCheck.find({ member: r.member?._id || r.member, isDeleted: false }).sort({ reportDate: -1, createdAt: -1 }).limit(10).lean();
+    out.civilHistory = civilRows.map((c) => ({
+      id: c._id,
+      score: c.score,
+      bureau: c.bureau || '',
+      reportNumber: c.reportNumber || '',
+      remark: c.remark || '',
+      reportDate: dateOnly(c.reportDate || c.createdAt),
+    }));
+  }
   const code = String(r.employeeCode || r.groupInfo?.employeeCode || r.createdBy?.employeeCode || '').trim();
   const [u, emp] = await Promise.all([
     User.findOne({ $or: [{ employeeCode: code ? code.toUpperCase() : '__' }, { _id: r.createdBy?._id || r.createdBy }] }).select('name username').lean(),
@@ -1989,11 +2060,9 @@ export async function createGroupRequisition(req, res) {
     if (reasons.length) { errors[key('member')] = `${m.code} is not ready for a loan: ${reasons.join('; ')}`; continue; }
     if (inGroup.some((l) => l.members.some((id) => String(id) === mid))) { errors[key('member')] = `${m.code} already has a running loan in this group. A member can take only one loan in a group; use the product loan (up to ${ADDITIONAL_PRODUCT_PERCENT}%) for more.`; continue; }
 
-    // the application form of this member's loan
-    const fe = {};
-    const front = checkFormPhoto(e.front, 'front', `Form front photo of ${m.code}`, fe);
-    const back = checkFormPhoto(e.back, 'back', `Form back photo of ${m.code}`, fe);
-    Object.entries(fe).forEach(([k, v]) => { errors[key(k)] = v; });
+    // Application form photos are optional
+    const front = typeof e.front === 'string' ? e.front : '';
+    const back = typeof e.back === 'string' ? e.back : '';
 
     // the loan: scheme, amount, mode, installments, rate
     if (!mongoose.isValidObjectId(String(e.schemeId || ''))) { errors[key('schemeId')] = `Select the loan scheme of ${m.code}`; continue; }

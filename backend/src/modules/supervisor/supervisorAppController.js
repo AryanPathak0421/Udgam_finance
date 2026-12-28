@@ -13,6 +13,8 @@ import { User } from '../../models/User.js';
 import { Branch } from '../../models/Branch.js';
 import { Member } from '../../models/Member.js';
 import { LoanPayment } from '../../models/LoanPayment.js';
+import { LoanRequisition } from '../../models/LoanRequisition.js';
+import { CivilCheck } from '../../models/CivilCheck.js';
 import { EmiPayment } from '../../models/EmiPayment.js';
 import { AppEmiCollection } from '../../models/AppEmiCollection.js';
 import { LoanSettlement } from '../../models/LoanSettlement.js';
@@ -3003,6 +3005,240 @@ export async function listSupervisorDeathRequests(req, res) {
       requestDateStr: d.requestDate ? new Date(d.requestDate).toISOString().slice(0, 10) : '',
       deathDateStr: d.deathDate ? new Date(d.deathDate).toISOString().slice(0, 10) : '',
     })),
+  });
+}
+
+// =============================================================================
+// SUPERVISOR LOAN VERIFICATION MODULES (Personal Loan & Business / MSME Loan)
+// =============================================================================
+export async function listSupervisorLoanVerifications(req, res) {
+  const code = req.user?.employeeCode;
+  const emp = await Employee.findOne({
+    $or: [{ employeeCode: new RegExp(`^${code}$`, 'i') }, { user: req.user?._id }],
+    isDeleted: false,
+  });
+  if (!emp) throw new HttpError(404, 'Supervisor not found');
+
+  const branchIds = await getSupervisorBranchIds(emp, req.user);
+  const rawKind = String(req.query.kind || 'personal').toLowerCase();
+  const kindFilter = rawKind === 'business' ? { kind: 'business' } : { kind: 'personal' };
+  const statusFilter = req.query.status && ['pending', 'approved', 'rejected'].includes(String(req.query.status))
+    ? { status: String(req.query.status) }
+    : {};
+
+  const query = {
+    isDeleted: false,
+    ...kindFilter,
+    ...statusFilter,
+    ...(branchIds.length ? { branch: { $in: branchIds } } : {}),
+  };
+
+  if (req.query.search) {
+    const q = new RegExp(String(req.query.search).trim().replace(/[.*+?^${}()|[\]\\]/g, '\\$&'), 'i');
+    query.$or = [
+      { formId: q },
+      { 'borrower.name': q },
+      { 'borrower.code': q },
+      { 'borrower.mobile': q },
+      { employeeCode: q },
+    ];
+  }
+
+  const rows = await LoanRequisition.find(query)
+    .populate('branch', 'code name')
+    .populate('scheme', 'name code loanType')
+    .sort({ createdAt: -1 })
+    .limit(200)
+    .lean();
+
+  res.json({
+    items: rows.map((r) => ({
+      id: r._id,
+      formId: r.formId,
+      kind: r.kind,
+      loanType: r.business?.loanType || r.kind,
+      branchName: r.branch?.name || '',
+      branchCode: r.branch?.code || '',
+      borrowerName: r.borrower?.name || '',
+      borrowerCode: r.borrower?.code || '',
+      borrowerMobile: r.borrower?.mobile || '',
+      businessName: r.business?.businessName || '',
+      schemeName: r.schemeName || r.scheme?.name || '',
+      requisitionAmount: (r.requestedAmountPaise || r.amountPaise || 0) / 100,
+      approvedAmount: (r.amountPaise || 0) / 100,
+      mode: r.mode,
+      term: r.term,
+      employeeCode: r.employeeCode || '',
+      status: r.status,
+      loanDate: r.loanDate ? new Date(r.loanDate).toISOString().slice(0, 10) : '',
+      civilScore: r.civilCheck?.score ?? r.business?.civilScore ?? null,
+      supervisorVerification: {
+        status: r.supervisorVerification?.status || 'pending',
+        valueAmount: r.supervisorVerification?.valueAmountPaise != null ? r.supervisorVerification.valueAmountPaise / 100 : null,
+        verifiedAt: r.supervisorVerification?.verifiedAt || null,
+        verifiedByCode: r.supervisorVerification?.verifiedByCode || '',
+        verifiedByName: r.supervisorVerification?.verifiedByName || '',
+      },
+    })),
+  });
+}
+
+export async function getSupervisorLoanVerificationDetail(req, res) {
+  if (!mongoose.isValidObjectId(req.params.id)) throw new HttpError(404, 'Requisition not found');
+  const code = req.user?.employeeCode;
+  const emp = await Employee.findOne({
+    $or: [{ employeeCode: new RegExp(`^${code}$`, 'i') }, { user: req.user?._id }],
+    isDeleted: false,
+  });
+  if (!emp) throw new HttpError(404, 'Supervisor not found');
+  const branchIds = await getSupervisorBranchIds(emp, req.user);
+
+  const r = await LoanRequisition.findOne({
+    _id: req.params.id,
+    isDeleted: false,
+    ...(branchIds.length ? { branch: { $in: branchIds } } : {}),
+  })
+    .select('+business.shopPhoto +business.shopPhotos +business.shopOwnerPhoto +business.voterCardPhoto +business.guarantorBusinessHomePhotos +business.guarantorStandingPhoto +business.guarantorStaffSelfie +business.bankStatement +business.itr +business.agreement +business.udyamCertificate +visitVerification.photos +supervisorVerification.businessHomePhotos +supervisorVerification.customerPhoto +supervisorVerification.selfiePhoto')
+    .populate('branch', 'code name')
+    .populate('scheme', 'name code loanType')
+    .lean();
+  if (!r) throw new HttpError(404, 'Requisition not found');
+
+  const civilHistory = r.member
+    ? await CivilCheck.find({ member: r.member, isDeleted: false }).sort({ reportDate: -1, createdAt: -1 }).limit(10).lean()
+    : [];
+
+  res.json({
+    requisition: {
+      id: r._id,
+      formId: r.formId,
+      kind: r.kind,
+      status: r.status,
+      loanDate: r.loanDate ? new Date(r.loanDate).toISOString().slice(0, 10) : '',
+      branch: r.branch ? { code: r.branch.code, name: r.branch.name } : null,
+      borrower: r.borrower || {},
+      guarantor: r.guarantor || {},
+      schemeName: r.schemeName || r.scheme?.name || '',
+      requisitionAmount: (r.requestedAmountPaise || r.amountPaise || 0) / 100,
+      amount: (r.amountPaise || 0) / 100,
+      emi: (r.installmentPaise || 0) / 100,
+      mode: r.mode,
+      term: r.term,
+      rate: (r.annualRateBp || 0) / 100,
+      employeeCode: r.employeeCode || '',
+      civilCheck: r.civilCheck || null,
+      civilHistory: civilHistory.map((c) => ({
+        id: c._id,
+        score: c.score,
+        bureau: c.bureau || '',
+        reportNumber: c.reportNumber || '',
+        remark: c.remark || '',
+        reportDate: c.reportDate ? new Date(c.reportDate).toISOString().slice(0, 10) : '',
+      })),
+      verification: r.verification || null,
+      visitVerification: r.visitVerification?.visitType ? {
+        visitType: r.visitVerification.visitType,
+        photos: r.visitVerification.photos || [],
+        otpVerifiedAt: r.visitVerification.otpVerifiedAt || null,
+      } : null,
+      business: r.business ? {
+        loanType: r.business.loanType,
+        businessName: r.business.businessName || '',
+        gstNumber: r.business.gstNumber || '',
+        gstVerified: Boolean(r.business.gstVerifiedAt),
+        udgamNumber: r.business.udgamNumber || '',
+        civilScore: r.business.civilScore ?? null,
+        voterCardNumber: r.business.voterCardNumber || '',
+        voterCardPhoto: r.business.voterCardPhoto || null,
+        shopPhotos: (r.business.shopPhotos && r.business.shopPhotos.length ? r.business.shopPhotos : r.business.shopPhoto ? [r.business.shopPhoto] : []),
+        shopOwnerPhoto: r.business.shopOwnerPhoto || null,
+        guarantorBusinessHomePhotos: r.business.guarantorBusinessHomePhotos || [],
+        guarantorStandingPhoto: r.business.guarantorStandingPhoto || null,
+        guarantorStaffSelfie: r.business.guarantorStaffSelfie || null,
+        agreement: r.business.agreement || null,
+        bankStatement: r.business.bankStatement || null,
+        itr: r.business.itr || null,
+        udyamCertificate: r.business.udyamCertificate || null,
+      } : null,
+      supervisorVerification: r.supervisorVerification ? {
+        status: r.supervisorVerification.status || 'pending',
+        visitType: r.supervisorVerification.visitType || '',
+        businessHomePhotos: r.supervisorVerification.businessHomePhotos || [],
+        customerPhoto: r.supervisorVerification.customerPhoto || null,
+        selfiePhoto: r.supervisorVerification.selfiePhoto || null,
+        valueAmount: r.supervisorVerification.valueAmountPaise != null ? r.supervisorVerification.valueAmountPaise / 100 : null,
+        remarks: r.supervisorVerification.remarks || '',
+        verifiedAt: r.supervisorVerification.verifiedAt || null,
+        verifiedByCode: r.supervisorVerification.verifiedByCode || '',
+        verifiedByName: r.supervisorVerification.verifiedByName || '',
+      } : null,
+    },
+  });
+}
+
+export async function submitSupervisorLoanVerification(req, res) {
+  if (!mongoose.isValidObjectId(req.params.id)) throw new HttpError(404, 'Requisition not found');
+  const code = req.user?.employeeCode;
+  const emp = await Employee.findOne({
+    $or: [{ employeeCode: new RegExp(`^${code}$`, 'i') }, { user: req.user?._id }],
+    isDeleted: false,
+  });
+  if (!emp) throw new HttpError(404, 'Supervisor not found');
+  const branchIds = await getSupervisorBranchIds(emp, req.user);
+
+  const r = await LoanRequisition.findOne({
+    _id: req.params.id,
+    isDeleted: false,
+    ...(branchIds.length ? { branch: { $in: branchIds } } : {}),
+  });
+  if (!r) throw new HttpError(404, 'Requisition not found');
+
+  const b = req.body || {};
+  const businessHomePhotos = Array.isArray(b.businessHomePhotos) ? b.businessHomePhotos.filter((p) => typeof p === 'string' && p) : [];
+  if (businessHomePhotos.length < 2) throw new HttpError(400, 'Upload 2 Shop / Home photos.');
+  const customerPhoto = typeof b.customerPhoto === 'string' ? b.customerPhoto : '';
+  if (!customerPhoto) throw new HttpError(400, 'Upload Customer + Business / Home photo.');
+  const selfiePhoto = typeof b.selfiePhoto === 'string' ? b.selfiePhoto : '';
+  if (!selfiePhoto) throw new HttpError(400, 'Upload Supervisor selfie photo.');
+
+  const valueAmount = Number(b.valueAmount);
+  if (!Number.isFinite(valueAmount) || valueAmount <= 0) {
+    throw new HttpError(400, 'Enter a valid Value Amount (₹).');
+  }
+
+  r.supervisorVerification = {
+    status: 'verified',
+    visitType: ['customer_business', 'customer_home'].includes(b.visitType) ? b.visitType : (r.kind === 'business' ? 'customer_business' : 'customer_home'),
+    businessHomePhotos: businessHomePhotos.slice(0, 2),
+    customerPhoto,
+    selfiePhoto,
+    valueAmountPaise: Math.round(valueAmount * 100),
+    remarks: cleanStr(b.remarks).slice(0, 500),
+    verifiedAt: new Date(),
+    verifiedBy: req.user._id,
+    verifiedByCode: emp.employeeCode || code || '',
+    verifiedByName: emp.name || req.user.name || 'Supervisor',
+  };
+  r.updatedBy = req.user._id;
+  await r.save();
+
+  await audit(req, {
+    action: 'loanRequisition.supervisorVerify',
+    entity: 'LoanRequisition',
+    entityId: r._id,
+    after: { formId: r.formId, valueAmount, verifiedByCode: emp.employeeCode || code },
+  }).catch(() => {});
+
+  res.json({
+    success: true,
+    message: `Verification & Value Amount ₹${valueAmount.toLocaleString('en-IN')} saved for ${r.formId}.`,
+    supervisorVerification: {
+      status: 'verified',
+      valueAmount,
+      verifiedAt: r.supervisorVerification.verifiedAt,
+      verifiedByCode: r.supervisorVerification.verifiedByCode,
+      verifiedByName: r.supervisorVerification.verifiedByName,
+    },
   });
 }
 

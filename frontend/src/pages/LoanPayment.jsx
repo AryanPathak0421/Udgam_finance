@@ -317,6 +317,22 @@ function PayDialog({ id, onClose, onPaid }) {
           <p className="muted small" style={{ marginTop: 0 }}>
             {r.subject} · {r.schemeName} · {r.term} {r.modeLabel} installments of {inr(r.emi)} · {r.rate}% p.a. · loan date {dmy(r.loanDate)}
           </p>
+          {(r.supervisorVerification || r.civilCheck) && (
+            <div className="notice" style={{ marginBottom: 10 }}>
+              {r.supervisorVerification && (
+                <div>
+                  <strong>Supervisor Value Amount:</strong> {inr(r.supervisorVerification.valueAmount)}
+                  {r.supervisorVerification.verifiedByName && <> · Verified by {r.supervisorVerification.verifiedByName} ({r.supervisorVerification.verifiedByCode})</>}
+                  {r.supervisorVerification.remarks && <> · {r.supervisorVerification.remarks}</>}
+                </div>
+              )}
+              {r.civilCheck && (
+                <div>
+                  <strong>Civil Score:</strong> {r.civilCheck.score} ({r.civilCheck.bureau || 'Bureau'}{r.civilCheck.reportDate ? `, ${dmy(r.civilCheck.reportDate)}` : ''})
+                </div>
+              )}
+            </div>
+          )}
           <div className="form-grid">
             <FormField id="ppaidOn" label="Payment date" required error={errors.paidOn}>
               <input id="ppaidOn" type="date" min={prep.dates.minPaidOn} max={todayIso()} value={paidOn} onChange={(e) => setPaidOn(e.target.value)} />

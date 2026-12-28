@@ -504,6 +504,20 @@ export default function SupervisorHome() {
           </div>
           <span style={{ fontSize: '0.76rem', fontWeight: 600 }}>Branch &amp; Visits</span>
         </Link>
+
+        <Link to="/supervisor/personal-loans" className="sup-action-card">
+          <div className="sup-action-icon" style={{ background: '#ecfeff', color: '#0284c7' }}>
+            <Icon name="user" size={20} />
+          </div>
+          <span style={{ fontSize: '0.76rem', fontWeight: 700 }}>Personal Loan</span>
+        </Link>
+
+        <Link to="/supervisor/business-loans" className="sup-action-card">
+          <div className="sup-action-icon" style={{ background: '#f0fdf4', color: '#15803d' }}>
+            <Icon name="briefcase" size={20} />
+          </div>
+          <span style={{ fontSize: '0.76rem', fontWeight: 700 }}>Business / MSME Loan</span>
+        </Link>
       </div>
 
       {/* SECTION 2: HR & STAFF SUPERVISION */}

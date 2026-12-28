@@ -488,7 +488,7 @@ export default function BorrowerSynopsis() {
             </div>
           ))}
           {photoLoan.visitVerification && (
-            <div>
+            <div style={{ marginBottom: 16 }}>
               <h4 className="section-title">
                 Visit Verification — {photoLoan.visitVerification.visitType === 'customer_business' ? 'Customer Business' : 'Customer Home Visit'}
                 {photoLoan.visitVerification.otpVerifiedAt && <span className="badge green" style={{ marginLeft: 8 }}>Mobile OTP Verified</span>}
@@ -501,6 +501,58 @@ export default function BorrowerSynopsis() {
                     <a className="btn sm" href={src} download={`${photoLoan.formId}-visit-${idx + 1}.jpg`}>Download</a>
                   </div>
                 ))}
+              </div>
+            </div>
+          )}
+          {photoLoan.business && (
+            <div style={{ marginBottom: 16 }}>
+              <h4 className="section-title">Business / MSME Documents &amp; Photos</h4>
+              <div className="muted small" style={{ marginBottom: 8 }}>
+                {photoLoan.business.businessName && <>Business: <strong>{photoLoan.business.businessName}</strong> · </>}
+                {photoLoan.business.voterCardNumber && <>Voter Card: <strong>{photoLoan.business.voterCardNumber}</strong></>}
+              </div>
+              <div className="stamp-view sign-row">
+                {(photoLoan.business.shopPhotos || []).map((src, idx) => src ? (
+                  <div key={`sp-${idx}`}>
+                    <div className="detail-label">{idx === 2 ? 'Staff + Shop' : `Shop photo ${idx + 1}`}</div>
+                    <img src={src} alt={`Shop ${idx + 1}`} className="stamp-img" style={{ maxHeight: 200, display: 'block', marginBottom: 6 }} />
+                  </div>
+                ) : null)}
+                {photoLoan.business.shopOwnerPhoto && <div><div className="detail-label">Shop + Owner</div><img src={photoLoan.business.shopOwnerPhoto} alt="Shop + Owner" className="stamp-img" style={{ maxHeight: 200 }} /></div>}
+                {photoLoan.business.voterCardPhoto && <div><div className="detail-label">Voter Card</div><img src={photoLoan.business.voterCardPhoto} alt="Voter Card" className="stamp-img" style={{ maxHeight: 200 }} /></div>}
+                {(photoLoan.business.guarantorBusinessHomePhotos || []).map((src, idx) => src ? (
+                  <div key={`gb-${idx}`}><div className="detail-label">Guarantor Biz/Home {idx + 1}</div><img src={src} alt={`Guarantor Biz/Home ${idx + 1}`} className="stamp-img" style={{ maxHeight: 200 }} /></div>
+                ) : null)}
+                {photoLoan.business.guarantorStandingPhoto && <div><div className="detail-label">Guarantor Standing</div><img src={photoLoan.business.guarantorStandingPhoto} alt="Guarantor Standing" className="stamp-img" style={{ maxHeight: 200 }} /></div>}
+                {photoLoan.business.guarantorStaffSelfie && <div><div className="detail-label">Staff Selfie (Guarantor)</div><img src={photoLoan.business.guarantorStaffSelfie} alt="Staff Selfie" className="stamp-img" style={{ maxHeight: 200 }} /></div>}
+                {[['Bank Statement', 'bankStatement'], ['ITR', 'itr'], ['3-Year Agreement', 'agreement'], ['Udyam Cert', 'udyamCertificate']].map(([lbl, k]) => photoLoan.business[k] ? (
+                  <div key={k}><div className="detail-label">{lbl}</div><a className="btn sm" href={photoLoan.business[k]} download={`${photoLoan.formId}-${k}`} target="_blank" rel="noreferrer">Open / Download</a></div>
+                ) : null)}
+              </div>
+            </div>
+          )}
+          {photoLoan.supervisorVerification && (
+            <div>
+              <h4 className="section-title">
+                Supervisor Verification &amp; Value Amount ({photoLoan.supervisorVerification.valueAmount != null ? inr(photoLoan.supervisorVerification.valueAmount) : '—'})
+              </h4>
+              <div className="muted small" style={{ marginBottom: 8 }}>
+                Verified by: <strong>{photoLoan.supervisorVerification.verifiedByName || photoLoan.supervisorVerification.verifiedByCode || '—'}</strong>
+                {photoLoan.supervisorVerification.remarks && <> · Remarks: {photoLoan.supervisorVerification.remarks}</>}
+              </div>
+              <div className="stamp-view sign-row">
+                {(photoLoan.supervisorVerification.businessHomePhotos || []).map((src, idx) => (
+                  <div key={`sv-${idx}`}>
+                    <div className="detail-label">Supervisor Shop/Home {idx + 1}</div>
+                    <img src={src} alt={`Supervisor Shop/Home ${idx + 1}`} className="stamp-img" style={{ maxHeight: 200, display: 'block', marginBottom: 6 }} />
+                  </div>
+                ))}
+                {photoLoan.supervisorVerification.customerPhoto && (
+                  <div><div className="detail-label">Customer + Shop/Home</div><img src={photoLoan.supervisorVerification.customerPhoto} alt="Customer + Shop/Home" className="stamp-img" style={{ maxHeight: 200 }} /></div>
+                )}
+                {photoLoan.supervisorVerification.selfiePhoto && (
+                  <div><div className="detail-label">Supervisor Selfie</div><img src={photoLoan.supervisorVerification.selfiePhoto} alt="Supervisor Selfie" className="stamp-img" style={{ maxHeight: 200 }} /></div>
+                )}
               </div>
             </div>
           )}
@@ -669,7 +721,7 @@ export default function BorrowerSynopsis() {
               <thead><tr><th>Loan ID</th><th>Date</th><th>Type</th><th>Scheme</th><th className="num">Amount</th><th className="num">Cash in hand</th><th className="num">EMI</th><th>Term</th><th>Status</th><th>Details</th><th>Forms &amp; Visit</th></tr></thead>
               <tbody>
                 {loans.map((l) => {
-                  const hasForms = Boolean(l.formFrontPhoto || l.formBackPhoto || l.memberForms?.length || l.visitVerification?.photos?.length);
+                  const hasForms = Boolean(l.formFrontPhoto || l.formBackPhoto || l.memberForms?.length || l.visitVerification?.photos?.length || l.supervisorVerification || l.business);
                   return (
                   <tr key={l.id}>
                     <td data-label="Loan ID">{l.loanId ? <strong>{l.loanId}</strong> : <span className="muted">Not paid out yet</span>}<div className="muted small">Form {l.formId}</div></td>
@@ -685,6 +737,14 @@ export default function BorrowerSynopsis() {
                       {l.group && <div>Group {l.group}</div>}
                       {l.product && <div>Product {l.product}</div>}
                       {l.productLoans.map((p, i) => <div key={i}>Product loan: {p.product} = {inr(p.value)} (EMI {inr(p.emi)})</div>)}
+                      {l.supervisorVerification?.valueAmount != null && (
+                        <div className="small" style={{ color: '#0f766e', fontWeight: 700 }}>
+                          Supervisor Value: {inr(l.supervisorVerification.valueAmount)}
+                        </div>
+                      )}
+                      {l.civilCheck?.score && (
+                        <div className="small muted">CIBIL: {l.civilCheck.score}</div>
+                      )}
                       <div className="muted small">Employee {l.employeeCode}</div>
                     </td>
                     <td data-label="Forms & Visit">

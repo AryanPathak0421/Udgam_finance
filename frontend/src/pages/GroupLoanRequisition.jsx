@@ -141,8 +141,6 @@ function MemberLoan({ index, m, e, schemes, productSchemes, stock, errors, onCha
             </FormField>
           </>
         )}
-        <PhotoField id={`front-${m.id}`} label="Form front photo" required value={e.front} error={err('front')} onChange={(v) => onChange({ front: v })} />
-        <PhotoField id={`back-${m.id}`} label="Form back photo" required value={e.back} error={err('back')} onChange={(v) => onChange({ back: v })} />
       </div>
       {previewError && <div className="field-error" role="alert">{previewError}</div>}
       {sum && (
@@ -289,8 +287,6 @@ export default function GroupLoanRequisition() {
           found[k('civilScore')] = `The actual score (${m.civilScore}) is below the ${sch.minCivilScore} this scheme needs`;
         }
       }
-      if (!x.front) found[k('front')] = `Upload the front photo of the form of ${m.code}`;
-      if (!x.back) found[k('back')] = `Upload the back photo of the form of ${m.code}`;
       if (x.extraId) {
         const p = stock.find((s) => s.id === x.extraId);
         const maxAllowed = Math.floor((Number(x.amount) || 0) * EXTRA_PERCENT) / 100;
@@ -335,7 +331,7 @@ export default function GroupLoanRequisition() {
   const isSunday = new Date().getDay() === 0;
   return (
     <>
-      <PageHeader title="Group Loan Requisition" description="Choose the branch, the group and the employee, then fill in each member's loan: scheme, amount and the two photos of her application form." />
+      <PageHeader title="Group Loan Requisition" description="Choose the branch, the group and the employee, then fill in each member's loan: scheme and amount." />
       {isSunday && (
         <div className="notice danger" style={{ marginBottom: 14 }}>
           <strong>Sunday Weekly Off:</strong> Loan Requisitions and EMI collections are strictly blocked on Sundays &amp; Company Holidays.
