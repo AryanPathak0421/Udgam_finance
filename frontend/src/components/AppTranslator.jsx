@@ -59,7 +59,7 @@ const saveCache = (lang, map) => {
 
 export default function AppTranslator() {
   const { pathname } = useLocation();
-  const translated = /^\/(employee|supervisor|member)/.test(pathname);
+  const translated = true;
 
   useEffect(() => {
     if (!translated) return undefined;

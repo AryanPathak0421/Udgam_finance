@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState } from 'react';
 import Icon from './Icon.jsx';
+import LanguageSwitcher from './LanguageSwitcher.jsx';
 import { useAuth } from '../context/AuthContext.jsx';
 import { api } from '../api/client.js';
 import { loadWorkDates } from '../utils/workDate.js';
@@ -71,6 +72,8 @@ export default function Header({ title, parent, onMenu }) {
         <Icon name="search" size={16} />
         <input type="search" placeholder="Search customer, loan, mobile…" aria-label="Search" />
       </div>
+
+      <LanguageSwitcher />
 
       <div className="user-menu" ref={bellRef} style={{ position: 'relative' }}>
         <button className="icon-btn" aria-label="Notifications" aria-expanded={bell} onClick={() => setBell((o) => !o)} style={{ position: 'relative' }}>
