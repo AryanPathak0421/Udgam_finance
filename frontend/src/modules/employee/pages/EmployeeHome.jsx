@@ -27,7 +27,7 @@ export default function EmployeeHome() {
 
   const graph = data?.performanceGraph || [];
   const isBmText = (s) => Boolean(s) && !/assistant|\babm\b/i.test(s) && /(branch\s*manager|\bbm\b|\bsbm\b)/i.test(s);
-  const isBmOrSbm = Boolean(data ? data.isBmOrSbm : empUser?.isBmOrSbm) || isBmText(empUser?.designation) || isBmText(empUser?.rankName);
+  const isBmOrSbm = data ? Boolean(data.isBmOrSbm) : (Boolean(empUser?.isBmOrSbm) || isBmText(empUser?.designation) || isBmText(empUser?.rankName));
 
   return (
     <div className="emp-page-container">
