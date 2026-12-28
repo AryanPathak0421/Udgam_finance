@@ -3109,7 +3109,7 @@ export async function getSupervisorLoanVerificationDetail(req, res) {
     isDeleted: false,
     ...(branchIds.length ? { branch: { $in: branchIds } } : {}),
   })
-    .select('+business.shopPhoto +business.shopPhotos +business.shopOwnerPhoto +business.voterCardPhoto +business.guarantorBusinessHomePhotos +business.guarantorStandingPhoto +business.guarantorStaffSelfie +business.bankStatement +business.itr +business.agreement +business.udyamCertificate +visitVerification.photos +supervisorVerification.businessHomePhotos +supervisorVerification.customerPhoto +supervisorVerification.selfiePhoto +supervisorVerification.guarantorBusinessHomePhotos +supervisorVerification.guarantorPhoto +supervisorVerification.guarantorSelfiePhoto')
+    .select('+cancelPhoto +business.shopPhoto +business.shopPhotos +business.shopOwnerPhoto +business.voterCardPhoto +business.guarantorBusinessHomePhotos +business.guarantorStandingPhoto +business.guarantorStaffSelfie +business.bankStatement +business.itr +business.agreement +business.udyamCertificate +visitVerification.photos +supervisorVerification.businessHomePhotos +supervisorVerification.customerPhoto +supervisorVerification.selfiePhoto +supervisorVerification.guarantorBusinessHomePhotos +supervisorVerification.guarantorPhoto +supervisorVerification.guarantorSelfiePhoto')
     .populate('branch', 'code name')
     .populate('scheme', 'name code loanType')
     .lean();
@@ -3138,6 +3138,8 @@ export async function getSupervisorLoanVerificationDetail(req, res) {
       formId: r.formId,
       kind: r.kind,
       status: r.status,
+      rejectReason: r.rejectReason || '',
+      cancelPhoto: r.cancelPhoto || null,
       loanDate: r.loanDate ? new Date(r.loanDate).toISOString().slice(0, 10) : '',
       branch: r.branch ? { code: r.branch.code, name: r.branch.name } : null,
       borrower: r.borrower || {},
@@ -3351,9 +3353,14 @@ export async function cancelSupervisorLoanVerification(req, res) {
     throw new HttpError(409, r.disbursedAt ? 'Disbursed loan cannot be cancelled.' : 'Requisition is already cancelled.');
   }
 
-  const reason = cleanStr(req.body?.reason).slice(0, 300) || 'Cancelled during verification';
+  const reason = cleanStr(req.body?.reason).slice(0, 300);
+  if (!reason) throw new HttpError(400, 'Enter a cancellation reason.');
+  const cancelPhoto = typeof req.body?.cancelPhoto === 'string' ? req.body.cancelPhoto : '';
+  if (!cancelPhoto) throw new HttpError(400, 'Upload 1 proof photo for cancellation.');
+
   r.status = 'cancelled';
   r.rejectReason = reason;
+  r.cancelPhoto = cancelPhoto;
   r.decidedAt = new Date();
   r.decidedBy = req.user._id;
   r.decidedByCode = emp.employeeCode || code || '';

@@ -103,8 +103,15 @@ export function Detail({ id, onClose, onChanged }) {
               [r.group ? 'Cash per member' : 'Cash in hand', inr(r.cash)],
               ...(r.group ? [['Total cash', inr(r.totalCash)]] : []),
               ['Staff name', r.employeeName ? `${r.employeeName} (${r.employeeCode})` : r.employeeCode || '—'],
+              ...(r.rejectReason ? [['Cancel / Reject reason', r.rejectReason]] : []),
             ]}
           />
+          {r.cancelPhoto && (
+            <div style={{ marginTop: 10 }}>
+              <div className="detail-label">Cancellation Proof Photo</div>
+              <img src={r.cancelPhoto} alt="Cancellation proof" className="stamp-img" style={{ maxHeight: 220 }} />
+            </div>
+          )}
           {r.business?.gstDetails && <GstDetailsCard details={r.business.gstDetails} />}
           {r.verification?.panDetails && <PanDetailsCard details={r.verification.panDetails} />}
           {r.verification?.aadhaarOkycData && <AadhaarOkycCard data={r.verification.aadhaarOkycData} />}
