@@ -9,6 +9,7 @@ import {
   payBatch,
   listPayments,
   getPayment,
+  getPaymentReceiptData,
   cancelPayment,
   changeLoanPaymentDate,
   searchWeeklyLoanForPin,
@@ -39,6 +40,7 @@ router.get('/loan-payments/day-change-requests', requireAuth, requireRole(...DAY
 router.post('/loan-payments/day-change-requests/:requestId/decide', requireAuth, requireRole('super_admin', 'admin'), h(decideDayChangeRequest));
 router.get('/loan-payments', requireAuth, requireRole(...READ), h(listPayments));
 router.get('/loan-payments/:id', requireAuth, requireRole(...READ), h(getPayment));
+router.get('/loan-payments/:id/receipt-data', requireAuth, requireRole(...READ), h(getPaymentReceiptData));
 router.post('/loan-payments/:id/cancel', requireAuth, requireRole('super_admin', 'admin'), h(cancelPayment));
 router.post('/loan-payments/:id/change-date', requireAuth, requireRole('super_admin', 'admin'), h(changeLoanPaymentDate));
 router.post('/loan-payments/:id/collection-day', requireAuth, requireRole(...DAY_CHANGE_STAFF), h(changeWeeklyCollectionDay));

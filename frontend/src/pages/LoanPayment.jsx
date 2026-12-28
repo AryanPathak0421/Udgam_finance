@@ -29,42 +29,242 @@ const esc = (s) => String(s ?? '').replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<
 // `only` prints just the member with that code.
 function printReceipt(p, only) {
   const lines = p.lines.filter((l) => !only || l.code === only);
+  const rm = p.requisitionMeta || {};
+  const comp = p.company || {};
+  const branchText = p.branch ? `${p.branch.code} — ${p.branch.name}` : '—';
+  const chk = (ok) => (ok ? '&#9745;' : '&#9744;');
+  const val = (v) => (v !== null && v !== undefined && v !== '' ? esc(v) : '—');
+  const numRs = (n) => (n !== null && n !== undefined && !Number.isNaN(n) ? `₹${Number(n).toLocaleString('en-IN', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}` : '—');
+
   const pages = lines.map((l) => {
     const receiptNo = l.receiptNo || p.receiptNo;
     const loanId = l.loanId || p.loanId;
     const scheme = p.merged ? l : p;
+    const m = l.memberInfo || {};
+    const g = m.guarantor || {};
+    const nom = m.nominee || {};
+    const sv = rm.supervisorVerification || {};
+    const vv = rm.visitVerification || {};
+    const biz = rm.business || null;
+    const ver = rm.verification || {};
+    const verifierLabel = rm.kind === 'personal' ? 'BM' : 'Supervisor';
+    const verStatus = sv.status || (vv.visitType ? 'verified' : 'pending');
+    const visitType = sv.visitType || vv.visitType || '';
+    const prodNames = l.products?.length ? l.products.map((x) => `${x.name} × ${x.quantity}`).join(', ') : '';
+    const payModeLower = String(p.payMode || '').toLowerCase();
+
     return `
   <section class="page">
-    <div class="head"><div><h1>Udgam Microfinance</h1><div class="muted">Loan payment receipt</div></div><div style="text-align:right"><b>${esc(receiptNo)}</b><br>${dmy(p.paidOn)}</div></div>
-    <table class="meta">
-      <tr><td>Loan ID</td><td><b>${esc(loanId)}</b></td><td>Form ID</td><td>${esc(l.formId || p.formId)}</td></tr>
-      <tr><td>Member</td><td><b>${esc(l.code)}</b> — ${esc(l.name)}</td><td>Branch</td><td>${esc(p.branch ? `${p.branch.code} — ${p.branch.name}` : '')}</td></tr>
-      ${p.group ? `<tr><td>Group</td><td colspan="3">${esc(p.group)}</td></tr>` : ''}
-      <tr><td>Scheme</td><td>${esc(scheme.schemeName)}</td><td>Interest</td><td>${l.rate ?? p.rate}% p.a.</td></tr>
-      <tr><td>Installments</td><td>${scheme.installments} (${esc(scheme.modeLabel)}) of ${inr(p.merged ? l.emi : (l.emi ?? p.emi))}</td><td>Paid by</td><td>${esc(MODE_LABEL[p.payMode] || p.payMode)}${p.reference ? ` · ${esc(p.reference)}` : ''}</td></tr>
-      <tr><td>First installment</td><td>${dmy(scheme.emiStartDate)}</td><td>Last installment</td><td>${dmy(scheme.emiEndDate)}</td></tr>
+    <div class="top-hdr">
+      <div class="top-left">
+        <h1>${esc(comp.name || 'UDGAM URBAN AND GRAMIN MICROFINANCE')}</h1>
+        <div class="sub">MEMBER LOAN APPLICATION &amp; DISBURSEMENT FORM</div>
+        <div class="top-meta">
+          <div><b>CIN:</b> ${val(comp.cin)}</div>
+          <div><b>Branch:</b> ${esc(branchText)}</div>
+          <div><b>Receipt No:</b> ${esc(receiptNo)}</div>
+          <div><b>Staff:</b> ${esc(p.employeeName || '—')} (${esc(p.employeeCode || '—')})</div>
+          ${p.group ? `<div><b>Group:</b> ${esc(p.group)}</div>` : ''}
+        </div>
+        ${p.status === 'cancelled' ? `<div style="margin-top:4px;padding:3px 6px;background:#fee2e2;color:#b91c1c;font-weight:bold;border:1px solid #f87171;">CANCELLED: ${esc(p.cancelReason || 'Payment Cancelled')}</div>` : ''}
+      </div>
+      <div class="photo-box">
+        <div class="photo-lbl">MEMBER + GUARANTOR PHOTO</div>
+        ${m.jointPhoto ? `<img src="${m.jointPhoto}" alt="Member + Guarantor" />` : '<div class="photo-empty">Photo</div>'}
+      </div>
+    </div>
+
+    <div class="sec-hdr">1. MEMBER DETAILS</div>
+    <table class="grid">
+      <tr>
+        <td><b>Joining Date:</b> ${dmy(m.joiningDate)}</td>
+        <td><b>Member Code:</b> ${val(m.code || l.code)}</td>
+        <td><b>Form ID / Loan ID:</b> ${esc(l.formId || p.formId)} / <b>${esc(loanId || '—')}</b></td>
+      </tr>
+      <tr>
+        <td><b>Member Name:</b> ${val(m.name || l.name)}</td>
+        <td><b>Date of Birth:</b> ${dmy(m.dob)}</td>
+        <td><b>Husband / Father Name:</b> ${val(m.husbandName)}</td>
+      </tr>
+      <tr>
+        <td><b>Gender:</b> ${chk(String(m.gender).toLowerCase() === 'male')} Male ${chk(String(m.gender).toLowerCase() === 'female')} Female ${chk(m.gender && !['male', 'female'].includes(String(m.gender).toLowerCase()))} Other</td>
+        <td><b>Occupation:</b> ${val(m.occupation)}</td>
+        <td><b>Education:</b> ${val(m.education)}</td>
+      </tr>
+      <tr>
+        <td><b>Mobile:</b> ${val(m.mobile)}</td>
+        <td><b>Email ID:</b> ${val(m.email)}</td>
+        <td><b>Marital / Income:</b> ${val(m.maritalStatus)} / ${m.monthlyIncome != null ? numRs(m.monthlyIncome) : '—'}</td>
+      </tr>
     </table>
-    <table class="amt">
-      <tr><td>Loan amount</td><td class="n">${inr(l.amount)}</td></tr>
-      <tr><td>Processing fee</td><td class="n">− ${inr(l.processingFee)}</td></tr>
-      <tr><td>File charge</td><td class="n">− ${inr(l.fileCharge || 0)}</td></tr>
-      <tr><td>Insurance fee</td><td class="n">− ${inr(l.insuranceFee)}</td></tr>
-      <tr><td>Security</td><td class="n">− ${inr(l.security)}</td></tr>
-      <tr><td>Product${l.products.length ? ` (${l.products.map((x) => `${esc(x.name)} × ${x.quantity}`).join(', ')})` : ''}</td><td class="n">− ${inr(l.product)}</td></tr>
-      <tr class="tot"><td>${l.cash < 0 ? 'To be paid by the borrower' : 'Balance cash paid'}</td><td class="n">${inr(Math.abs(l.cash))}</td></tr>
+
+    <div class="sec-hdr">2. CONTACT, KYC &amp; BANK DETAILS</div>
+    <table class="grid">
+      <tr>
+        <td><b>Address:</b> ${val(m.address)}</td>
+        <td><b>Area / Post Office:</b> ${val(m.area)}</td>
+        <td><b>District / State / PIN:</b> ${esc([m.district, m.state, m.pincode].filter(Boolean).join(', ') || '—')}</td>
+      </tr>
+      <tr>
+        <td><b>Aadhaar:</b> ${val(m.aadhaar)}</td>
+        <td><b>PAN Number:</b> ${val(m.pan)}</td>
+        <td><b>Voter ID:</b> ${val(m.voterId || biz?.voterCardNumber)}</td>
+      </tr>
+      <tr>
+        <td><b>Bank Name:</b> ${val(m.bankName)}</td>
+        <td><b>Account Holder:</b> ${val(m.accountHolderName)}</td>
+        <td><b>IFSC / Account No.:</b> ${esc([m.ifsc, m.accountNumber].filter(Boolean).join(' / ') || '—')}</td>
+      </tr>
+      <tr>
+        <td><b>Passbook Verified:</b> ${chk(m.passbookVerified)} Yes ${chk(!m.passbookVerified)} No</td>
+        <td><b>CIBIL / Civil Score:</b> ${m.civilScore != null ? esc(m.civilScore) : '—'}</td>
+        <td><b>Civil Check Status:</b> ${val(m.civilStatus)}</td>
+      </tr>
     </table>
-    <div class="sign"><div>Member's signature</div><div>Authorised signatory</div></div>
+
+    <div class="sec-hdr">3. GUARANTOR &amp; NOMINEE DETAILS</div>
+    <table class="grid">
+      <tr>
+        <td><b>Guarantor Name:</b> ${val(g.name)}</td>
+        <td><b>Phone:</b> ${val(g.mobile)}</td>
+        <td><b>Relationship:</b> ${val(g.relation)}</td>
+      </tr>
+      <tr>
+        <td><b>Occupation:</b> ${val(g.occupation)}</td>
+        <td><b>Address:</b> ${val(g.address)}</td>
+        <td><b>KYC ID:</b> ${val(g.idText)}</td>
+      </tr>
+      <tr>
+        <td><b>Nominee Name:</b> ${val(nom.name)}</td>
+        <td><b>Phone / Age:</b> ${esc([nom.mobile, nom.age ? `${nom.age} yrs` : ''].filter(Boolean).join(' / ') || '—')}</td>
+        <td><b>Relation / Same as Guarantor:</b> ${val(nom.relation)} (${chk(nom.sameAsGuarantor)} Yes ${chk(!nom.sameAsGuarantor)} No)</td>
+      </tr>
+    </table>
+
+    <div class="sec-hdr">4. LOAN, PRODUCT &amp; REPAYMENT DETAILS</div>
+    <table class="grid">
+      <tr>
+        <td><b>Scheme / Type:</b> ${esc(scheme.schemeName)} (${esc(rm.kind || p.kind || '—')})</td>
+        <td><b>Loan Amount:</b> <b>${numRs(l.amount)}</b></td>
+        <td><b>Previous Loan Amt:</b> ${numRs(rm.previousLoanAmount || 0)}</td>
+      </tr>
+      <tr>
+        <td><b>Processing / File Charge:</b> ${numRs(l.processingFee)} / ${numRs(l.fileCharge || 0)}</td>
+        <td><b>Insurance / Security:</b> ${numRs(l.insuranceFee)} / ${numRs(l.security)}</td>
+        <td><b>Net Cash Disbursed:</b> <b>${numRs(Math.abs(l.cash))}</b>${l.cash < 0 ? ' (Borrower Pays)' : ''}</td>
+      </tr>
+      <tr>
+        <td><b>Product (if any):</b> ${val(prodNames)}</td>
+        <td><b>Product Amount:</b> ${numRs(l.product)}</td>
+        <td><b>Installments / Rate:</b> ${esc(scheme.installments)} (${esc(scheme.modeLabel)}) @ ${esc(l.rate ?? p.rate)}% p.a.</td>
+      </tr>
+      <tr>
+        <td><b>EMI Amount:</b> <b>${numRs(p.merged ? l.emi : (l.emi ?? p.emi))}</b></td>
+        <td><b>First / Last EMI Date:</b> ${dmy(scheme.emiStartDate)} to ${dmy(scheme.emiEndDate)}</td>
+        <td><b>Interest / Total Payable:</b> ${numRs(Math.max(0, ((p.merged ? l.emi : (l.emi ?? p.emi)) * (scheme.installments || 0)) - (l.amount || 0)))} / ${numRs((p.merged ? l.emi : (l.emi ?? p.emi)) * (scheme.installments || 0))}</td>
+      </tr>
+    </table>
+
+    <div class="sec-hdr">5. VERIFICATION DETAILS (${esc(verifierLabel.toUpperCase())})</div>
+    <table class="grid">
+      <tr>
+        <td><b>Status:</b> ${chk(verStatus === 'verified')} Verified ${chk(verStatus !== 'verified')} Pending</td>
+        <td><b>Visit Type:</b> ${chk(visitType === 'customer_home')} Home ${chk(visitType === 'customer_business')} Business</td>
+        <td><b>Value Amount:</b> ${sv.valueAmount != null ? numRs(sv.valueAmount) : '—'}</td>
+      </tr>
+      <tr>
+        <td><b>Verifier Name / ID:</b> ${esc(sv.verifiedByName ? `${sv.verifiedByName} (${sv.verifiedByCode})` : (sv.verifiedByCode || '—'))}</td>
+        <td><b>Verified On:</b> ${sv.verifiedAt ? new Date(sv.verifiedAt).toLocaleString('en-IN') : '—'}</td>
+        <td><b>Remarks:</b> ${val(sv.remarks)}</td>
+      </tr>
+    </table>
+
+    ${biz ? `
+    <div class="sec-hdr">6. BUSINESS &amp; MSME DETAILS</div>
+    <table class="grid">
+      <tr>
+        <td><b>Business Name:</b> ${val(biz.businessName)}</td>
+        <td><b>Type:</b> ${esc(String(biz.loanType || '').toUpperCase())}</td>
+        <td><b>Udyam / GST No.:</b> ${esc([biz.udgamNumber, biz.gstNumber].filter(Boolean).join(' / ') || '—')}</td>
+      </tr>
+      <tr>
+        <td><b>GST / PAN Status:</b> ${chk(biz.gstVerified)} GST Verified · ${chk(ver.panVerified)} PAN Verified</td>
+        <td><b>Aadhaar OTP:</b> ${chk(ver.aadhaarOtp === 'verified')} Verified</td>
+        <td><b>Voter Card No.:</b> ${val(biz.voterCardNumber)}</td>
+      </tr>
+    </table>` : ''}
+
+    <div class="sec-hdr">${biz ? '7' : '6'}. REVENUE TICKET</div>
+    <table class="grid">
+      <tr>
+        <td style="width:65%;vertical-align:middle;padding:8px;">
+          <b>REVENUE TICKET — PASTE / AFFIX HERE</b><br/>
+          <span class="muted">Customer signature / thumb impression will be across the revenue ticket.</span>
+        </td>
+        <td style="width:35%;height:58px;text-align:center;vertical-align:middle;border:1.5px dashed #9b1c2c;color:#9b1c2c;font-size:9px;font-weight:bold;">
+          AFFIX REVENUE STAMP<br/>&amp; SIGN ACROSS
+        </td>
+      </tr>
+    </table>
+
+    <div class="sec-hdr">${biz ? '8' : '7'}. LOAN DISBURSEMENT &amp; RECEIPT DECLARATION</div>
+    <div class="decl">
+      I confirm that I have received the loan amount disbursed by the Company. I have understood and agreed to the applicable loan terms, conditions, interest rate and repayment schedule. I undertake to repay all installments and other dues within the prescribed time. The information provided by me is true and correct.
+    </div>
+
+    <div class="sec-hdr">${biz ? '9' : '8'}. APPROVAL &amp; DISBURSEMENT SIGNATURES</div>
+    <table class="grid">
+      <tr>
+        <td><b>Group Leader:</b> ${val(rm.groupLeaderName)}</td>
+        <td><b>Approved Amount:</b> ${rm.approvedAmount != null ? numRs(rm.approvedAmount) : numRs(l.amount)}</td>
+        <td><b>Approval Date / By:</b> ${dmy(rm.approvalDate)} (${val(rm.decidedByName || rm.decidedByCode)})</td>
+      </tr>
+      <tr>
+        <td><b>Payment Mode:</b> ${chk(payModeLower === 'cash')} Cash ${chk(payModeLower !== 'cash')} ${esc(MODE_LABEL[p.payMode] || p.payMode)}</td>
+        <td><b>Reference / UTR:</b> ${val(p.reference)}</td>
+        <td><b>Disbursement Date:</b> ${dmy(p.paidOn)}</td>
+      </tr>
+      <tr>
+        <td><b>Member OTP:</b> ${chk(Boolean(vv.otpVerifiedAt || ver.otpVerifiedAt))} Verified</td>
+        <td><b>Customer Sign / Thumb:</b> ___________________</td>
+        <td><b>Guarantor Sign / Thumb:</b> ___________________</td>
+      </tr>
+    </table>
+
+    <div class="sign-row">
+      <div>BM SIGNATURE &amp; COMPANY SEAL / STAMP</div>
+      <div>STAFF SIGNATURE</div>
+      <div>MEMBER / GROUP LEADER SIGNATURE</div>
+    </div>
   </section>`;
   }).join('');
-  const html = `<!doctype html><html><head><meta charset="utf-8"><title>Receipt ${esc(only || p.receiptNo)}</title>
-  <style>body{font-family:Arial,sans-serif;max-width:720px;margin:24px auto;color:#111;font-size:14px}h1{margin:0;font-size:20px}.muted{color:#555}
-  .head{display:flex;justify-content:space-between;border-bottom:2px solid #111;padding-bottom:8px;margin-bottom:12px}table{width:100%;border-collapse:collapse;margin-bottom:10px}
-  td{padding:4px 6px;border-bottom:1px solid #ddd}.n{text-align:right}.tot td{font-weight:bold;border-top:2px solid #111}
-  .meta td{border:0;padding:2px 6px}.sign{display:flex;justify-content:space-between;margin-top:48px}.sign div{border-top:1px solid #111;padding-top:4px;width:40%;text-align:center}
-  .page{page-break-after:always}.page:last-child{page-break-after:auto}</style></head><body>
+
+  const html = `<!doctype html><html><head><meta charset="utf-8"><title>Disbursement Form ${esc(only || p.receiptNo)}</title>
+  <style>
+    @page { size: A4; margin: 8mm; }
+    body { font-family: Arial, sans-serif; max-width: 780px; margin: 0 auto; color: #111; font-size: 10px; line-height: 1.3; }
+    .page { page-break-after: always; padding: 4px 0; }
+    .page:last-child { page-break-after: auto; }
+    .top-hdr { display: flex; justify-content: space-between; align-items: stretch; gap: 10px; margin-bottom: 6px; border-bottom: 2px solid #9b1c2c; padding-bottom: 6px; }
+    .top-left { flex: 1; }
+    .top-left h1 { margin: 0; font-size: 15px; color: #111; letter-spacing: 0.3px; }
+    .top-left .sub { color: #9b1c2c; font-weight: bold; font-size: 10.5px; margin-top: 2px; }
+    .top-meta { display: grid; grid-template-columns: 1fr 1fr; gap: 3px 12px; margin-top: 6px; font-size: 9.5px; }
+    .photo-box { width: 120px; border: 1px solid #94a3b8; text-align: center; display: flex; flex-direction: column; justify-content: space-between; background: #f8fafc; }
+    .photo-lbl { background: #e2e8f0; font-size: 7.5px; font-weight: bold; padding: 2px; border-bottom: 1px solid #94a3b8; }
+    .photo-box img { width: 100%; height: 74px; object-fit: cover; display: block; }
+    .photo-empty { height: 74px; display: flex; align-items: center; justify-content: center; color: #94a3b8; font-size: 9px; }
+    .sec-hdr { background: #9b1c2c; color: #fff; font-weight: bold; font-size: 9.5px; padding: 3px 6px; margin-top: 5px; letter-spacing: 0.3px; }
+    table.grid { width: 100%; border-collapse: collapse; margin-bottom: 2px; }
+    table.grid td { border: 1px solid #cbd5e1; padding: 3px 5px; font-size: 9.2px; width: 33.33%; }
+    .decl { border: 1px solid #cbd5e1; padding: 4px 6px; font-size: 8.5px; color: #334155; background: #fafafa; }
+    .muted { color: #555; font-size: 8.5px; }
+    .sign-row { display: flex; justify-content: space-between; margin-top: 28px; gap: 16px; }
+    .sign-row div { flex: 1; border-top: 1px solid #111; padding-top: 3px; text-align: center; font-size: 8.5px; font-weight: bold; }
+  </style></head><body>
   ${pages}
   <script>window.onload=function(){window.print()}</script></body></html>`;
-  const w = window.open('', '_blank', 'width=820,height=900');
+  const w = window.open('', '_blank', 'width=880,height=950');
   if (!w) return false;
   w.document.write(html);
   w.document.close();
@@ -72,10 +272,25 @@ function printReceipt(p, only) {
 }
 
 function ReceiptDialog({ payment, onClose, onPrintFailed }) {
-  const p = payment;
+  const [fullPayment, setFullPayment] = useState(payment);
+  const [loadingFull, setLoadingFull] = useState(false);
+  const p = fullPayment || payment;
+
+  useEffect(() => {
+    setFullPayment(payment);
+    if (!payment?.id) return;
+    let active = true;
+    setLoadingFull(true);
+    api.loanPayments.receiptData(payment.id)
+      .then((res) => { if (active && res?.payment) setFullPayment(res.payment); })
+      .catch(() => { })
+      .finally(() => { if (active) setLoadingFull(false); });
+    return () => { active = false; };
+  }, [payment]);
+
   return (
     <Modal open title={`Receipt ${p.receiptNo}`} onClose={onClose} size="lg"
-      footer={<><button className="btn" onClick={onClose}>Close</button><button className="btn primary" onClick={() => { if (!printReceipt(p)) onPrintFailed(); }}>{p.lines.length > 1 ? 'Print all (one receipt per member)' : 'Print receipt'}</button></>}>
+      footer={<><button className="btn" onClick={onClose}>Close</button><button className="btn primary" disabled={loadingFull} onClick={() => { if (!printReceipt(p)) onPrintFailed(); }}>{loadingFull ? 'Loading form…' : p.lines.length > 1 ? 'Print all (one form per member)' : 'Print Disbursement Form'}</button></>}>
       <p className="muted small" style={{ marginTop: 0 }}>
         {p.loanId ? `Loan ID ${p.loanId} · ` : ''}{p.formId} · {p.branch?.name} · Paid {dmy(p.paidOn)} by {MODE_LABEL[p.payMode]}{p.reference ? ` (${p.reference})` : ''}{p.merged ? ` · ${p.lines.length} member loans` : ` · First installment ${dmy(p.emiStartDate)} · Last installment ${dmy(p.emiEndDate)}`}
         {p.failed > 0 && <span className="badge danger" style={{ marginLeft: 8 }}>{p.failed} could not be paid</span>}
@@ -96,7 +311,7 @@ function ReceiptDialog({ payment, onClose, onPrintFailed }) {
                 <td data-label="Security" className="num">{inr(l.security)}</td>
                 <td data-label="Product" className="num">{inr(l.product)}{l.products.map((x, i) => <div key={i} className="muted small">{x.name} × {x.quantity}</div>)}</td>
                 <td data-label="Cash" className="num"><strong>{inr(l.cash)}</strong></td>
-                <td data-label="Print">{p.lines.length > 1 && <button className="btn sm" onClick={() => { if (!printReceipt(p, l.code)) onPrintFailed(); }}>Print</button>}</td>
+                <td data-label="Print">{p.lines.length > 1 && <button className="btn sm" disabled={loadingFull} onClick={() => { if (!printReceipt(p, l.code)) onPrintFailed(); }}>Print</button>}</td>
               </tr>
             ))}
             {p.lines.length > 1 && <tr><td colSpan={8}><strong>Total cash</strong></td><td className="num"><strong>{inr(p.totalCash)}</strong></td><td /></tr>}
@@ -127,7 +342,7 @@ function BatchPayDialog({ batch, onClose, onPaid }) {
   useEffect(() => {
     const bId = batch.branch?.id || batch.branch;
     if (bId) {
-      workDateOf(bId).then((d) => { if (d) setPaidOn(d); }).catch(() => {});
+      workDateOf(bId).then((d) => { if (d) setPaidOn(d); }).catch(() => { });
     }
   }, [batch]);
 
@@ -473,7 +688,7 @@ function useFilters() {
   const [branches, setBranches] = useState([]);
   const [groups, setGroups] = useState([]);
   useEffect(() => {
-    api.groups.branchOptions().then((r) => setBranches(r.items)).catch(() => {});
+    api.groups.branchOptions().then((r) => setBranches(r.items)).catch(() => { });
   }, []);
   const branchForGroups = f.branch || (branches.length === 1 ? branches[0].id : '');
   useEffect(() => {

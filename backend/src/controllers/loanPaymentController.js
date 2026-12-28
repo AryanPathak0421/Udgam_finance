@@ -25,6 +25,8 @@ import { reserveStock, releaseStock } from './loanRequisitionController.js';
 import { sendSms, isDevSms } from '../services/sms.js';
 import { issueOtp, takeVerified, consumeChallenge } from '../services/otpChallenges.js';
 import { Member } from '../models/Member.js';
+import { Company } from '../models/Company.js';
+import { CivilCheck } from '../models/CivilCheck.js';
 import { syncGroupByCode } from '../services/groupLeaderPayout.js';
 
 const invalid = (errors) => new HttpError(422, 'Please correct the highlighted fields', errors);
@@ -486,6 +488,152 @@ export async function getPayment(req, res) {
   row.employeeCode = code || e?.employeeCode || u?.employeeCode || '';
   row.employeeName = e?.name || u?.name || u?.username || '';
   res.json({ payment: row });
+}
+
+export async function getPaymentReceiptData(req, res) {
+  if (!mongoose.isValidObjectId(req.params.id)) throw new HttpError(404, 'Payment not found');
+  const p = await LoanPayment.findOne({ _id: req.params.id, ...branchFilter(req.user) })
+    .populate('branch', 'code name')
+    .populate('createdBy', 'employeeCode name username')
+    .lean();
+  if (!p) throw new HttpError(404, 'Payment not found');
+
+  const [company, reqDoc] = await Promise.all([
+    Company.findOne().select('name cin').lean(),
+    p.requisition
+      ? LoanRequisition.findById(p.requisition)
+          .populate('decidedBy', 'name employeeCode')
+          .lean()
+      : null,
+  ]);
+
+  const memberIds = [...new Set((p.lines || []).map((l) => l.member).filter(Boolean).map(String))];
+  const [members, civilRows] = await Promise.all([
+    memberIds.length
+      ? Member.find({ _id: { $in: memberIds } })
+          .select('joiningDate code name dob husbandName gender occupation education mobile email maritalStatus monthlyIncome address area district state pincode aadhaar pan voterId bankName accountHolderName ifsc accountNumber kycDocs +memberPhoto +passbookPhoto guarantor +guarantor.jointPhoto +guarantor.photo nominee')
+          .lean()
+      : [],
+    memberIds.length
+      ? CivilCheck.find({ member: { $in: memberIds }, isDeleted: false }).sort({ reportDate: -1, createdAt: -1 }).lean()
+      : [],
+  ]);
+
+  const memberMap = new Map(members.map((m) => [String(m._id), m]));
+  const civilMap = new Map();
+  for (const c of civilRows) {
+    if (!civilMap.has(String(c.member))) civilMap.set(String(c.member), c);
+  }
+
+  const empCode = String(p.employeeCode || reqDoc?.employeeCode || p.createdByCode || p.createdBy?.employeeCode || '').trim();
+  const [empUser, empRec, deciderEmp] = await Promise.all([
+    empCode ? User.findOne({ employeeCode: empCode.toUpperCase() }).select('name username').lean() : null,
+    empCode ? Employee.findOne({ employeeCode: empCode.toUpperCase() }).select('name').lean() : null,
+    reqDoc?.decidedByCode ? Employee.findOne({ employeeCode: reqDoc.decidedByCode.toUpperCase() }).select('name').lean() : null,
+  ]);
+
+  const base = present(p);
+  base.employeeCode = empCode;
+  base.employeeName = empRec?.name || empUser?.name || empUser?.username || '';
+  base.company = {
+    name: company?.name || 'UDGAM URBAN AND GRAMIN MICROFINANCE',
+    cin: company?.cin || '',
+  };
+  base.requisitionMeta = reqDoc ? {
+    formId: reqDoc.formId,
+    kind: reqDoc.kind,
+    loanDate: iso(reqDoc.loanDate),
+    approvedAmount: money(reqDoc.amountPaise),
+    requestedAmount: money(reqDoc.requestedAmountPaise ?? reqDoc.amountPaise),
+    approvalDate: iso(reqDoc.approvalDate || reqDoc.decidedAt),
+    decidedByCode: reqDoc.decidedByCode || reqDoc.decidedBy?.employeeCode || '',
+    decidedByName: deciderEmp?.name || reqDoc.decidedBy?.name || '',
+    previousLoanAmount: money(reqDoc.previousLoanPaise || 0),
+    groupLeaderName: reqDoc.groupInfo?.leaderName || '',
+    visitVerification: reqDoc.visitVerification ? {
+      visitType: reqDoc.visitVerification.visitType || '',
+      otpVerifiedAt: reqDoc.visitVerification.otpVerifiedAt || null,
+    } : null,
+    supervisorVerification: reqDoc.supervisorVerification ? {
+      status: reqDoc.supervisorVerification.status || 'pending',
+      visitType: reqDoc.supervisorVerification.visitType || '',
+      valueAmount: reqDoc.supervisorVerification.valueAmountPaise != null ? money(reqDoc.supervisorVerification.valueAmountPaise) : null,
+      verifiedAt: reqDoc.supervisorVerification.verifiedAt || null,
+      verifiedByCode: reqDoc.supervisorVerification.verifiedByCode || '',
+      verifiedByName: reqDoc.supervisorVerification.verifiedByName || '',
+      remarks: reqDoc.supervisorVerification.remarks || '',
+    } : null,
+    business: reqDoc.business ? {
+      loanType: reqDoc.business.loanType,
+      businessName: reqDoc.business.businessName || '',
+      gstNumber: reqDoc.business.gstNumber || '',
+      gstVerified: Boolean(reqDoc.business.gstVerifiedAt),
+      udgamNumber: reqDoc.business.udgamNumber || '',
+      voterCardNumber: reqDoc.business.voterCardNumber || '',
+    } : null,
+    verification: reqDoc.verification ? {
+      panVerified: Boolean(reqDoc.verification.panVerified),
+      aadhaarOtp: reqDoc.verification.aadhaarOtp || '',
+      otpVerifiedAt: reqDoc.verification.otpVerifiedAt || null,
+    } : null,
+  } : null;
+
+  base.lines = (base.lines || []).map((l, idx) => {
+    const rawLine = p.lines[idx];
+    const m = rawLine?.member ? memberMap.get(String(rawLine.member)) : null;
+    const cv = rawLine?.member ? civilMap.get(String(rawLine.member)) : null;
+    return {
+      ...l,
+      memberInfo: m ? {
+        joiningDate: iso(m.joiningDate),
+        code: m.code || '',
+        name: m.name || '',
+        dob: iso(m.dob),
+        husbandName: m.husbandName || '',
+        gender: m.gender || '',
+        occupation: m.occupation || '',
+        education: m.education || '',
+        mobile: m.mobile || '',
+        email: m.email || '',
+        maritalStatus: m.maritalStatus || '',
+        monthlyIncome: m.monthlyIncome ?? null,
+        address: m.address || '',
+        area: m.area || '',
+        district: m.district || '',
+        state: m.state || '',
+        pincode: m.pincode || '',
+        aadhaar: m.aadhaar ? `XXXX-XXXX-${String(m.aadhaar).slice(-4)}` : '',
+        pan: m.pan || '',
+        voterId: m.voterId || '',
+        bankName: m.bankName || '',
+        accountHolderName: m.accountHolderName || m.name || '',
+        ifsc: m.ifsc || '',
+        accountNumber: m.accountNumber || '',
+        passbookVerified: Boolean(m.passbookPhoto || m.kycDocs?.passbookPhoto?.status === 'approved'),
+        civilScore: cv?.score ?? reqDoc?.civilCheck?.score ?? null,
+        civilStatus: cv ? (cv.score >= 700 ? 'Good' : cv.score >= 650 ? 'Fair' : 'Low') : (reqDoc?.civilCheck?.score ? 'Checked' : 'N/A'),
+        jointPhoto: m.guarantor?.jointPhoto || m.memberPhoto || m.guarantor?.photo || null,
+        guarantor: {
+          name: m.guarantor?.name || reqDoc?.guarantor?.name || '',
+          mobile: m.guarantor?.mobile || reqDoc?.guarantor?.mobile || '',
+          relation: m.guarantor?.relation || reqDoc?.guarantor?.relation || '',
+          occupation: m.guarantor?.occupation || '',
+          address: m.guarantor?.address || '',
+          idText: [m.guarantor?.aadhaar ? `Aadhaar: XXXX-${String(m.guarantor.aadhaar).slice(-4)}` : '', m.guarantor?.pan ? `PAN: ${m.guarantor.pan}` : '', m.guarantor?.voterId ? `Voter: ${m.guarantor.voterId}` : ''].filter(Boolean).join(' | '),
+        },
+        nominee: {
+          name: m.nominee?.sameAsGuarantor ? (m.guarantor?.name || '') : (m.nominee?.name || ''),
+          mobile: m.nominee?.sameAsGuarantor ? (m.guarantor?.mobile || '') : (m.nominee?.mobile || ''),
+          age: m.nominee?.sameAsGuarantor ? (m.guarantor?.age || '') : (m.nominee?.age || ''),
+          relation: m.nominee?.sameAsGuarantor ? (m.guarantor?.relation || '') : (m.nominee?.relation || ''),
+          idText: m.nominee?.sameAsGuarantor ? 'Same as Guarantor' : [m.nominee?.aadhaar ? `Aadhaar: XXXX-${String(m.nominee.aadhaar).slice(-4)}` : '', m.nominee?.pan ? `PAN: ${m.nominee.pan}` : ''].filter(Boolean).join(' | '),
+          sameAsGuarantor: Boolean(m.nominee?.sameAsGuarantor),
+        },
+      } : null,
+    };
+  });
+
+  res.json({ payment: base });
 }
 
 /** Admin cancels a payment made by mistake: the loan goes back to Pending Payment and the products return to stock. */

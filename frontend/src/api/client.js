@@ -417,6 +417,7 @@ export const api = {
     payBatch: (data) => request('/loan-payments/batch', { method: 'POST', body: data }),
     list: (params) => request(`/loan-payments${qs(params)}`),
     get: (id) => request(`/loan-payments/${id}`),
+    receiptData: (id) => request(`/loan-payments/${encodeURIComponent(id)}/receipt-data`),
     changeDate: (id, data) => request(`/loan-payments/${id}/change-date`, { method: 'POST', body: data }),
     weeklySearch: (q, branch) => request(`/loan-payments/weekly-search${qs({ q, branch })}`),
     pinned: (branch) => request(`/loan-payments/pinned${qs({ branch })}`),
