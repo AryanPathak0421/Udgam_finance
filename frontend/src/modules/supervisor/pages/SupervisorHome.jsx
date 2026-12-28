@@ -59,7 +59,7 @@ export default function SupervisorHome() {
   const pendingTasks = data?.pendingTasks || [];
   const rankLevel = data?.rankLevel ?? supUser?.rankLevel ?? null;
   const isAdmin = ['super_admin', 'admin'].includes(supUser?.role);
-  const isBmOrSbm = rankLevel === 4 || rankLevel === 5;
+  const isBmOrSbm = Boolean(data?.isBmOrSbm) || rankLevel === 4 || rankLevel === 5 || /\b(bm|sbm|branch manager|senior branch manager)\b/i.test(supUser?.designation || '');
   const showPersonalLoan = true;
   const showBusinessLoan = !isBmOrSbm || isAdmin;
 

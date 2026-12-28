@@ -45,7 +45,11 @@ export function isEmployeeSupervisor(emp, user = null) {
   if (emp.isSupervisor === true) return true;
   if (Array.isArray(emp.supervisedBranches) && emp.supervisedBranches.length > 0) return true;
   const desigName = (emp.designation?.name || '').toLowerCase();
-  if (/supervisor|manager|branch manager|area manager|coordinator|regional|director|admin|head/i.test(desigName)) {
+  if (/supervisor|manager|branch manager|area manager|coordinator|regional|director|admin|head|\b(bm|sbm)\b/i.test(desigName)) {
+    return true;
+  }
+  const rankLevel = user?.rank?.level;
+  if (rankLevel === 4 || rankLevel === 5) {
     return true;
   }
   const role = (user?.role || '').toLowerCase();
@@ -176,7 +180,7 @@ export async function lookupSupervisor(req, res) {
       ...(emp.user ? [{ _id: emp.user }] : []),
       ...(emp.email ? [{ email: emp.email.toLowerCase() }] : []),
     ],
-  }).lean();
+  }).populate('rank', 'name level').lean();
 
   if (!isEmployeeSupervisor(emp, user)) {
     throw new HttpError(403, 'Access denied: You are registered as field staff, not a Supervisor. Please use the Employee App.');
@@ -216,7 +220,7 @@ export async function createMpin(req, res) {
       ...(emp.user ? [{ _id: emp.user }] : []),
       ...(emp.email ? [{ email: emp.email.toLowerCase() }] : []),
     ],
-  });
+  }).populate('rank', 'name level');
 
   if (!isEmployeeSupervisor(emp, user)) {
     throw new HttpError(403, 'Access denied: Only designated Supervisors and Branch Managers can create an mPIN for the Supervisor App.');
@@ -265,7 +269,7 @@ export async function loginWithMpin(req, res) {
       ...(emp.user ? [{ _id: emp.user }] : []),
       ...(emp.email ? [{ email: emp.email.toLowerCase() }] : []),
     ],
-  });
+  }).populate('rank', 'name level');
 
   if (!isEmployeeSupervisor(emp, user)) {
     throw new HttpError(403, 'Access denied: This portal is strictly for Supervisors. Please use the Employee App.');
@@ -329,7 +333,7 @@ export async function forgotMpinSendOtp(req, res) {
       ...(emp.user ? [{ _id: emp.user }] : []),
       ...(emp.email ? [{ email: emp.email.toLowerCase() }] : []),
     ],
-  }).lean();
+  }).populate('rank', 'name level').lean();
 
   if (!isEmployeeSupervisor(emp, user)) {
     throw new HttpError(403, 'Access denied: You are registered as field staff, not a Supervisor.');
@@ -735,9 +739,13 @@ export async function getSupervisorDashboard(req, res) {
     .limit(10)
     .lean();
 
+  const dashRankLevel = req.user?.rank?.level ?? null;
+  const dashDesig = emp?.designation?.name || '';
+  const dashIsBmOrSbm = dashRankLevel === 4 || dashRankLevel === 5 || /\b(bm|sbm|branch manager|senior branch manager)\b/i.test(dashDesig);
   res.json({
-    rankLevel: req.user?.rank?.level ?? null,
+    rankLevel: dashRankLevel,
     rankName: req.user?.rank?.name || '',
+    isBmOrSbm: dashIsBmOrSbm,
     metrics: {
       totalDueToday: Math.round(totalDueToday),
       totalDueCount,
