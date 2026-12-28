@@ -266,8 +266,7 @@ export default function EmployeeHome() {
             <Icon name="arrowright" size={14} style={{ opacity: 0.6 }} />
           </div>
 
-          {/* 2. Business / MSME Loan (hidden for BM Rank 4 & SBM Rank 5) */}
-          {!isBmOrSbm && (
+          {/* 2. Business / MSME Loan */}
           <div
             onClick={() => navigate('/employee/requisition?kind=business')}
             style={{
@@ -291,7 +290,6 @@ export default function EmployeeHome() {
             </div>
             <Icon name="arrowright" size={14} style={{ opacity: 0.6 }} />
           </div>
-          )}
 
           {/* 3. Product Loan Requisition */}
           <div
@@ -389,14 +387,12 @@ export default function EmployeeHome() {
           <div className="tile-title">Personal Loan</div>
         </div>
 
-        {!isBmOrSbm && (
-          <div className="emp-action-tile" onClick={() => navigate('/employee/requisition?kind=business')}>
-            <div className="tile-icon" style={{ color: 'var(--emp-primary)' }}>
-              <Icon name="bank" size={22} />
-            </div>
-            <div className="tile-title">Business / MSME</div>
+        <div className="emp-action-tile" onClick={() => navigate('/employee/requisition?kind=business')}>
+          <div className="tile-icon" style={{ color: 'var(--emp-primary)' }}>
+            <Icon name="bank" size={22} />
           </div>
-        )}
+          <div className="tile-title">Business / MSME</div>
+        </div>
 
         {isBmOrSbm && (
           <div className="emp-action-tile" onClick={() => navigate('/employee/bm-personal-loans')}>
