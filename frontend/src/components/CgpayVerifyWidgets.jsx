@@ -617,7 +617,7 @@ export function VehicleRcCard({ data, title = 'Vehicle RC Verified Details' }) {
 }
 
 /** Reusable Aadhaar OKYC inline OTP modal/widget for Aadhaar verification (used by Business Loan, HR, Forms) */
-export function InlineAadhaarOkyc({ aadhaarNumber = '', memberId = '', mobile = '', checkDuplicate = false, onVerified, buttonLabel = 'Verify Aadhaar OTP' }) {
+export function InlineAadhaarOkyc({ aadhaarNumber = '', memberId = '', mobile = '', checkDuplicate = false, onVerified, buttonLabel = 'Verify Aadhaar OTP', alwaysShow = false }) {
   const cgpayEnabled = useCgpayStatus();
   const [sessionId, setSessionId] = useState('');
   const [mobileMasked, setMobileMasked] = useState('');
@@ -674,7 +674,7 @@ export function InlineAadhaarOkyc({ aadhaarNumber = '', memberId = '', mobile = 
     }
   };
 
-  if (cgpayEnabled !== true) return null;
+  if (!alwaysShow && cgpayEnabled !== true) return null;
 
   return (
     <div style={{ marginTop: 6 }}>

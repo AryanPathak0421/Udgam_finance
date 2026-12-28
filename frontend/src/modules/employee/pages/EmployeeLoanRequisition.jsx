@@ -2265,7 +2265,8 @@ export default function EmployeeLoanRequisition({ initialKind }) {
                           </div>
                           <InlineAadhaarOkyc
                             memberId={pickedBorrower.id || pickedBorrower._id}
-                            buttonLabel="Verify Aadhaar OTP"
+                            alwaysShow
+                            buttonLabel="Send Aadhaar OTP"
                             onVerified={(aData) => {
                               setOkycVerified(true);
                               setOkycData(aData);

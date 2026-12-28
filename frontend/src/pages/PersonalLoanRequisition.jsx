@@ -882,7 +882,8 @@ function RequisitionForm({ kind }) {
                   <FormField id="personalAadhaarOtp" label="Aadhaar Link Mobile OTP (CGPey OKYC)" required error={errors.aadhaarOtp} className="span-2">
                     <InlineAadhaarOkyc
                       memberId={picked.id}
-                      buttonLabel="Verify Aadhaar OTP"
+                      alwaysShow
+                      buttonLabel="Send Aadhaar OTP"
                       onVerified={(aData) => {
                         setOkycVerified(true);
                         setOkycData(aData);
