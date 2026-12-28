@@ -1585,7 +1585,7 @@ export async function getRequisition(req, res) {
     const [civilRows, memberDoc] = await Promise.all([
       CivilCheck.find({ member: r.member?._id || r.member, isDeleted: false }).sort({ reportDate: -1, createdAt: -1 }).limit(10).lean(),
       Member.findById(r.member?._id || r.member)
-        .select('code name husbandName dob age gender mobile aadhaar pan voterId address pincode district state +memberPhoto +signaturePhoto +aadhaarPhoto +aadhaarBackPhoto +panPhoto +voterPhoto +passbookPhoto guarantor +guarantor.photo +guarantor.signature +guarantor.aadhaarPhoto +guarantor.aadhaarBackPhoto +guarantor.panPhoto +guarantor.voterPhoto +guarantor.jointPhoto')
+        .select('code name husbandName dob age gender mobile aadhaar pan voterId address pincode district state +memberPhoto +signaturePhoto +aadhaarPhoto +aadhaarBackPhoto +panPhoto +voterPhoto +passbookPhoto guarantor.name guarantor.relation guarantor.mobile guarantor.aadhaar guarantor.pan guarantor.voterId +guarantor.photo +guarantor.signature +guarantor.aadhaarPhoto +guarantor.aadhaarBackPhoto +guarantor.panPhoto +guarantor.voterPhoto +guarantor.jointPhoto')
         .lean(),
     ]);
     out.civilHistory = civilRows.map((c) => ({

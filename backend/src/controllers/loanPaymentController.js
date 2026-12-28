@@ -511,7 +511,7 @@ export async function getPaymentReceiptData(req, res) {
   const [members, civilRows] = await Promise.all([
     memberIds.length
       ? Member.find({ _id: { $in: memberIds } })
-          .select('joiningDate code name dob husbandName gender occupation education mobile email maritalStatus monthlyIncome address area district state pincode aadhaar pan voterId bankName accountHolderName ifsc accountNumber kycDocs +memberPhoto +passbookPhoto guarantor +guarantor.jointPhoto +guarantor.photo nominee')
+          .select('joiningDate code name dob husbandName gender occupation education mobile email maritalStatus monthlyIncome address area district state pincode aadhaar pan voterId bankName accountHolderName ifsc accountNumber kycDocs +memberPhoto +passbookPhoto guarantor.name guarantor.mobile guarantor.relation guarantor.occupation guarantor.address guarantor.aadhaar guarantor.pan guarantor.voterId +guarantor.jointPhoto +guarantor.photo nominee')
           .lean()
       : [],
     memberIds.length

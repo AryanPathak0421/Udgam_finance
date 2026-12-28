@@ -385,8 +385,19 @@ export default function SupervisorLoanVerification({ kind = 'personal' }) {
               </button>
             </div>
 
-            {detailLoading || !detail ? (
+            {detailLoading ? (
               <div style={{ padding: 24, textAlign: 'center', color: '#64748b' }}>Loading details...</div>
+            ) : !detail ? (
+              <div style={{ padding: 24, textAlign: 'center' }}>
+                <div style={{ color: '#dc2626', fontWeight: 700, marginBottom: 10 }}>{msg || 'Unable to load requisition details.'}</div>
+                <button
+                  type="button"
+                  onClick={() => openView(viewId)}
+                  style={{ padding: '7px 14px', borderRadius: 8, border: 'none', background: '#0f766e', color: '#fff', fontWeight: 700, cursor: 'pointer' }}
+                >
+                  Retry
+                </button>
+              </div>
             ) : (
               <div style={{ display: 'flex', flexDirection: 'column', gap: 12 }}>
                 {/* Borrower & Requisition Summary */}
