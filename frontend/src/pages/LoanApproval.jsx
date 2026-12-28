@@ -286,7 +286,16 @@ function ReviewDialog({ id, onClose, onDone }) {
                     <div><div className="detail-label">Customer + Shop/Home</div><Img src={r.supervisorVerification.customerPhoto} alt="Customer + Shop/Home" /></div>
                   )}
                   {r.supervisorVerification.selfiePhoto && (
-                    <div><div className="detail-label">Supervisor Selfie</div><Img src={r.supervisorVerification.selfiePhoto} alt="Supervisor Selfie" /></div>
+                    <div><div className="detail-label">Verifier Selfie</div><Img src={r.supervisorVerification.selfiePhoto} alt="Verifier Selfie" /></div>
+                  )}
+                  {(r.supervisorVerification.guarantorBusinessHomePhotos || []).map((p, i) => (
+                    <div key={`sup-gbh-${i}`}><div className="detail-label">Guarantor Shop/Home {i + 1}</div><Img src={p} alt={`Guarantor Shop/Home ${i + 1}`} /></div>
+                  ))}
+                  {r.supervisorVerification.guarantorPhoto && (
+                    <div><div className="detail-label">Guarantor + Shop/Home</div><Img src={r.supervisorVerification.guarantorPhoto} alt="Guarantor + Shop/Home" /></div>
+                  )}
+                  {r.supervisorVerification.guarantorSelfiePhoto && (
+                    <div><div className="detail-label">Verifier Selfie (Guarantor)</div><Img src={r.supervisorVerification.guarantorSelfiePhoto} alt="Verifier Selfie (Guarantor)" /></div>
                   )}
                 </div>
               </div>

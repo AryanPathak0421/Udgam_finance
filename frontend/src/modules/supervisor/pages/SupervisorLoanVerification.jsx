@@ -125,6 +125,10 @@ export default function SupervisorLoanVerification({ kind = 'personal' }) {
   const [businessHomePhotos, setBusinessHomePhotos] = useState(['', '']);
   const [customerPhoto, setCustomerPhoto] = useState('');
   const [selfiePhoto, setSelfiePhoto] = useState('');
+  const [guarantorVisitType, setGuarantorVisitType] = useState(isBusiness ? 'guarantor_business' : 'guarantor_home');
+  const [guarantorBusinessHomePhotos, setGuarantorBusinessHomePhotos] = useState(['', '']);
+  const [guarantorPhoto, setGuarantorPhoto] = useState('');
+  const [guarantorSelfiePhoto, setGuarantorSelfiePhoto] = useState('');
   const [valueAmount, setValueAmount] = useState('');
   const [remarks, setRemarks] = useState('');
   const [saving, setSaving] = useState(false);
@@ -170,6 +174,10 @@ export default function SupervisorLoanVerification({ kind = 'personal' }) {
       setBusinessHomePhotos([sv?.businessHomePhotos?.[0] || '', sv?.businessHomePhotos?.[1] || '']);
       setCustomerPhoto(sv?.customerPhoto || '');
       setSelfiePhoto(sv?.selfiePhoto || '');
+      setGuarantorVisitType(sv?.guarantorVisitType || (isBusiness ? 'guarantor_business' : 'guarantor_home'));
+      setGuarantorBusinessHomePhotos([sv?.guarantorBusinessHomePhotos?.[0] || '', sv?.guarantorBusinessHomePhotos?.[1] || '']);
+      setGuarantorPhoto(sv?.guarantorPhoto || '');
+      setGuarantorSelfiePhoto(sv?.guarantorSelfiePhoto || '');
       setValueAmount(sv?.valueAmount != null ? String(sv.valueAmount) : String(r?.requisitionAmount || ''));
       setRemarks(sv?.remarks || '');
     } catch (err) {
@@ -191,7 +199,19 @@ export default function SupervisorLoanVerification({ kind = 'personal' }) {
       return;
     }
     if (!selfiePhoto) {
-      setMsg('Please upload Supervisor selfie photo.');
+      setMsg(`Please upload ${roleLabel} selfie photo.`);
+      return;
+    }
+    if (!guarantorBusinessHomePhotos[0] || !guarantorBusinessHomePhotos[1]) {
+      setMsg('Please upload 2 Guarantor Shop / Home photos.');
+      return;
+    }
+    if (!guarantorPhoto) {
+      setMsg('Please upload Guarantor + Shop / Home photo.');
+      return;
+    }
+    if (!guarantorSelfiePhoto) {
+      setMsg(`Please upload ${roleLabel} selfie with Guarantor.`);
       return;
     }
     const val = Number(valueAmount);
@@ -207,6 +227,10 @@ export default function SupervisorLoanVerification({ kind = 'personal' }) {
         businessHomePhotos,
         customerPhoto,
         selfiePhoto,
+        guarantorVisitType,
+        guarantorBusinessHomePhotos,
+        guarantorPhoto,
+        guarantorSelfiePhoto,
         valueAmount: val,
         remarks,
       });
@@ -597,6 +621,47 @@ export default function SupervisorLoanVerification({ kind = 'personal' }) {
                     />
                   </div>
 
+                  <div style={{ borderTop: '1px solid #e2e8f0', paddingTop: 10, marginTop: 4 }}>
+                    <label style={{ fontSize: '0.76rem', fontWeight: 700, display: 'block', marginBottom: 4 }}>
+                      Guarantor Visit Type
+                    </label>
+                    <select
+                      value={guarantorVisitType}
+                      onChange={(e) => setGuarantorVisitType(e.target.value)}
+                      style={{ width: '100%', padding: '8px 10px', borderRadius: 8, border: '1px solid #cbd5e1', fontSize: '0.84rem', marginBottom: 8 }}
+                    >
+                      <option value="guarantor_business">Guarantor Business / Shop Visit</option>
+                      <option value="guarantor_home">Guarantor Home Visit</option>
+                    </select>
+                    <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 8 }}>
+                      <SupPhotoCapture
+                        id="gSupPhoto1"
+                        label="Guarantor Shop / Home 1"
+                        value={guarantorBusinessHomePhotos[0]}
+                        onChange={(v) => setGuarantorBusinessHomePhotos((prev) => [v, prev[1]])}
+                      />
+                      <SupPhotoCapture
+                        id="gSupPhoto2"
+                        label="Guarantor Shop / Home 2"
+                        value={guarantorBusinessHomePhotos[1]}
+                        onChange={(v) => setGuarantorBusinessHomePhotos((prev) => [prev[0], v])}
+                      />
+                      <SupPhotoCapture
+                        id="gSupPhoto"
+                        label="Guarantor + Shop / Home"
+                        value={guarantorPhoto}
+                        onChange={setGuarantorPhoto}
+                      />
+                      <SupPhotoCapture
+                        id="gSupSelfie"
+                        label={`${roleLabel} Selfie (Guarantor)`}
+                        frontCamera
+                        value={guarantorSelfiePhoto}
+                        onChange={setGuarantorSelfiePhoto}
+                      />
+                    </div>
+                  </div>
+
                   <div>
                     <label style={{ fontSize: '0.78rem', fontWeight: 700, display: 'block', marginBottom: 4 }}>
                       Decided Value Amount (₹) <span style={{ color: '#dc2626' }}>*</span>
@@ -648,7 +713,7 @@ export default function SupervisorLoanVerification({ kind = 'personal' }) {
                     {saving ? 'Saving Verification...' : 'Submit Verification & Value Amount'}
                   </button>
 
-                  {detail.status === 'pending' && (
+                  {detail.status !== 'cancelled' && (
                     <div style={{ marginTop: 4 }}>
                       {!cancelOpen ? (
                         <button

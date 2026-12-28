@@ -1539,7 +1539,7 @@ export async function synopsis(req, res) {
   const base = present(m, req.user, { detail: true });
   // Every loan requisition of the member (own loans, product loans, and the group loans the member is part of).
   const reqs = await LoanRequisition.find({ isDeleted: false, $or: [{ member: m._id }, { members: m._id }] })
-    .select('+business.shopPhoto +business.shopPhotos +business.shopOwnerPhoto +business.voterCardPhoto +business.guarantorBusinessHomePhotos +business.guarantorStandingPhoto +business.guarantorStaffSelfie +business.agreement +business.bankStatement +business.itr +business.udyamCertificate +formFrontPhoto +formBackPhoto +memberForms.front +memberForms.back +visitVerification.photos +supervisorVerification.businessHomePhotos +supervisorVerification.customerPhoto +supervisorVerification.selfiePhoto')
+    .select('+business.shopPhoto +business.shopPhotos +business.shopOwnerPhoto +business.voterCardPhoto +business.guarantorBusinessHomePhotos +business.guarantorStandingPhoto +business.guarantorStaffSelfie +business.agreement +business.bankStatement +business.itr +business.udyamCertificate +formFrontPhoto +formBackPhoto +memberForms.front +memberForms.back +visitVerification.photos +supervisorVerification.businessHomePhotos +supervisorVerification.customerPhoto +supervisorVerification.selfiePhoto +supervisorVerification.guarantorBusinessHomePhotos +supervisorVerification.guarantorPhoto +supervisorVerification.guarantorSelfiePhoto')
     .sort({ createdAt: -1 });
   // the Loan ID is given when the loan is paid out; until then the loan has only its form ID
   const paidLoanIds = new Map((await LoanPayment.find({ requisition: { $in: reqs.map((r) => r._id) }, status: 'paid' }).select('requisition loanId').lean()).map((p) => [String(p.requisition), p.loanId || '']));
@@ -1602,6 +1602,10 @@ export async function synopsis(req, res) {
         businessHomePhotos: r.supervisorVerification.businessHomePhotos || [],
         customerPhoto: r.supervisorVerification.customerPhoto || null,
         selfiePhoto: r.supervisorVerification.selfiePhoto || null,
+        guarantorVisitType: r.supervisorVerification.guarantorVisitType || '',
+        guarantorBusinessHomePhotos: r.supervisorVerification.guarantorBusinessHomePhotos || [],
+        guarantorPhoto: r.supervisorVerification.guarantorPhoto || null,
+        guarantorSelfiePhoto: r.supervisorVerification.guarantorSelfiePhoto || null,
         valueAmount: r.supervisorVerification.valueAmountPaise != null ? r.supervisorVerification.valueAmountPaise / 100 : null,
         remarks: r.supervisorVerification.remarks || '',
         verifiedAt: r.supervisorVerification.verifiedAt || null,

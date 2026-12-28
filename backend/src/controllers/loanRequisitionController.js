@@ -911,6 +911,10 @@ const present = (r, user, { detail = false } = {}) => {
             businessHomePhotos: r.supervisorVerification.businessHomePhotos || [],
             customerPhoto: r.supervisorVerification.customerPhoto || null,
             selfiePhoto: r.supervisorVerification.selfiePhoto || null,
+            guarantorVisitType: r.supervisorVerification.guarantorVisitType || '',
+            guarantorBusinessHomePhotos: r.supervisorVerification.guarantorBusinessHomePhotos || [],
+            guarantorPhoto: r.supervisorVerification.guarantorPhoto || null,
+            guarantorSelfiePhoto: r.supervisorVerification.guarantorSelfiePhoto || null,
             valueAmount: r.supervisorVerification.valueAmountPaise != null ? rupees(r.supervisorVerification.valueAmountPaise) : null,
             remarks: r.supervisorVerification.remarks || '',
             verifiedAt: r.supervisorVerification.verifiedAt || null,
@@ -1576,7 +1580,7 @@ export async function gstCheck(req, res) {
 export async function getRequisition(req, res) {
   if (!mongoose.isValidObjectId(req.params.id)) throw new HttpError(404, 'Requisition not found');
   const r = await LoanRequisition.findOne({ _id: req.params.id, isDeleted: false, ...branchFilter(req.user) })
-    .select('+business.shopPhoto +business.shopPhotos +business.shopOwnerPhoto +business.voterCardPhoto +business.guarantorBusinessHomePhotos +business.guarantorStandingPhoto +business.guarantorStaffSelfie +business.bankStatement +business.itr +business.agreement +business.udyamCertificate +formFrontPhoto +formBackPhoto +memberForms.front +memberForms.back +visitVerification.photos +supervisorVerification.businessHomePhotos +supervisorVerification.customerPhoto +supervisorVerification.selfiePhoto')
+    .select('+business.shopPhoto +business.shopPhotos +business.shopOwnerPhoto +business.voterCardPhoto +business.guarantorBusinessHomePhotos +business.guarantorStandingPhoto +business.guarantorStaffSelfie +business.bankStatement +business.itr +business.agreement +business.udyamCertificate +formFrontPhoto +formBackPhoto +memberForms.front +memberForms.back +visitVerification.photos +supervisorVerification.businessHomePhotos +supervisorVerification.customerPhoto +supervisorVerification.selfiePhoto +supervisorVerification.guarantorBusinessHomePhotos +supervisorVerification.guarantorPhoto +supervisorVerification.guarantorSelfiePhoto')
     .populate(POPULATE)
     .populate('createdBy', 'employeeCode name username');
   if (!r) throw new HttpError(404, 'Requisition not found');

@@ -3109,7 +3109,7 @@ export async function getSupervisorLoanVerificationDetail(req, res) {
     isDeleted: false,
     ...(branchIds.length ? { branch: { $in: branchIds } } : {}),
   })
-    .select('+business.shopPhoto +business.shopPhotos +business.shopOwnerPhoto +business.voterCardPhoto +business.guarantorBusinessHomePhotos +business.guarantorStandingPhoto +business.guarantorStaffSelfie +business.bankStatement +business.itr +business.agreement +business.udyamCertificate +visitVerification.photos +supervisorVerification.businessHomePhotos +supervisorVerification.customerPhoto +supervisorVerification.selfiePhoto')
+    .select('+business.shopPhoto +business.shopPhotos +business.shopOwnerPhoto +business.voterCardPhoto +business.guarantorBusinessHomePhotos +business.guarantorStandingPhoto +business.guarantorStaffSelfie +business.bankStatement +business.itr +business.agreement +business.udyamCertificate +visitVerification.photos +supervisorVerification.businessHomePhotos +supervisorVerification.customerPhoto +supervisorVerification.selfiePhoto +supervisorVerification.guarantorBusinessHomePhotos +supervisorVerification.guarantorPhoto +supervisorVerification.guarantorSelfiePhoto')
     .populate('branch', 'code name')
     .populate('scheme', 'name code loanType')
     .lean();
@@ -3228,6 +3228,10 @@ export async function getSupervisorLoanVerificationDetail(req, res) {
         businessHomePhotos: r.supervisorVerification.businessHomePhotos || [],
         customerPhoto: r.supervisorVerification.customerPhoto || null,
         selfiePhoto: r.supervisorVerification.selfiePhoto || null,
+        guarantorVisitType: r.supervisorVerification.guarantorVisitType || '',
+        guarantorBusinessHomePhotos: r.supervisorVerification.guarantorBusinessHomePhotos || [],
+        guarantorPhoto: r.supervisorVerification.guarantorPhoto || null,
+        guarantorSelfiePhoto: r.supervisorVerification.guarantorSelfiePhoto || null,
         valueAmount: r.supervisorVerification.valueAmountPaise != null ? r.supervisorVerification.valueAmountPaise / 100 : null,
         remarks: r.supervisorVerification.remarks || '',
         verifiedAt: r.supervisorVerification.verifiedAt || null,
@@ -3267,7 +3271,14 @@ export async function submitSupervisorLoanVerification(req, res) {
   const customerPhoto = typeof b.customerPhoto === 'string' ? b.customerPhoto : '';
   if (!customerPhoto) throw new HttpError(400, 'Upload Customer + Business / Home photo.');
   const selfiePhoto = typeof b.selfiePhoto === 'string' ? b.selfiePhoto : '';
-  if (!selfiePhoto) throw new HttpError(400, 'Upload Supervisor selfie photo.');
+  if (!selfiePhoto) throw new HttpError(400, 'Upload verifier selfie photo.');
+
+  const guarantorBusinessHomePhotos = Array.isArray(b.guarantorBusinessHomePhotos) ? b.guarantorBusinessHomePhotos.filter((p) => typeof p === 'string' && p) : [];
+  if (guarantorBusinessHomePhotos.length < 2) throw new HttpError(400, 'Upload 2 Guarantor Shop / Home photos.');
+  const guarantorPhoto = typeof b.guarantorPhoto === 'string' ? b.guarantorPhoto : '';
+  if (!guarantorPhoto) throw new HttpError(400, 'Upload Guarantor + Shop / Home photo.');
+  const guarantorSelfiePhoto = typeof b.guarantorSelfiePhoto === 'string' ? b.guarantorSelfiePhoto : '';
+  if (!guarantorSelfiePhoto) throw new HttpError(400, 'Upload verifier selfie with Guarantor.');
 
   const valueAmount = Number(b.valueAmount);
   if (!Number.isFinite(valueAmount) || valueAmount <= 0) {
@@ -3280,6 +3291,10 @@ export async function submitSupervisorLoanVerification(req, res) {
     businessHomePhotos: businessHomePhotos.slice(0, 2),
     customerPhoto,
     selfiePhoto,
+    guarantorVisitType: ['guarantor_business', 'guarantor_home'].includes(b.guarantorVisitType) ? b.guarantorVisitType : (r.kind === 'business' ? 'guarantor_business' : 'guarantor_home'),
+    guarantorBusinessHomePhotos: guarantorBusinessHomePhotos.slice(0, 2),
+    guarantorPhoto,
+    guarantorSelfiePhoto,
     valueAmountPaise: Math.round(valueAmount * 100),
     remarks: cleanStr(b.remarks).slice(0, 500),
     verifiedAt: new Date(),
@@ -3332,8 +3347,8 @@ export async function cancelSupervisorLoanVerification(req, res) {
   if (!isAdmin && isBmOrSbm && r.kind === 'business') {
     throw new HttpError(403, 'Business / MSME Loan is hidden for BM / SBM (Rank 4 & 5).');
   }
-  if (r.status !== 'pending') {
-    throw new HttpError(409, `Only pending requisitions can be cancelled (current status: ${r.status}).`);
+  if (r.status === 'cancelled' || r.disbursedAt) {
+    throw new HttpError(409, r.disbursedAt ? 'Disbursed loan cannot be cancelled.' : 'Requisition is already cancelled.');
   }
 
   const reason = cleanStr(req.body?.reason).slice(0, 300) || 'Cancelled during verification';

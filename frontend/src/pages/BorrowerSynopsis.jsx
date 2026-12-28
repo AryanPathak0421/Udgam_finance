@@ -551,7 +551,19 @@ export default function BorrowerSynopsis() {
                   <div><div className="detail-label">Customer + Shop/Home</div><img src={photoLoan.supervisorVerification.customerPhoto} alt="Customer + Shop/Home" className="stamp-img" style={{ maxHeight: 200 }} /></div>
                 )}
                 {photoLoan.supervisorVerification.selfiePhoto && (
-                  <div><div className="detail-label">Supervisor Selfie</div><img src={photoLoan.supervisorVerification.selfiePhoto} alt="Supervisor Selfie" className="stamp-img" style={{ maxHeight: 200 }} /></div>
+                  <div><div className="detail-label">Verifier Selfie</div><img src={photoLoan.supervisorVerification.selfiePhoto} alt="Verifier Selfie" className="stamp-img" style={{ maxHeight: 200 }} /></div>
+                )}
+                {(photoLoan.supervisorVerification.guarantorBusinessHomePhotos || []).map((src, idx) => (
+                  <div key={`sv-g-${idx}`}>
+                    <div className="detail-label">Guarantor Shop/Home {idx + 1}</div>
+                    <img src={src} alt={`Guarantor Shop/Home ${idx + 1}`} className="stamp-img" style={{ maxHeight: 200, display: 'block', marginBottom: 6 }} />
+                  </div>
+                ))}
+                {photoLoan.supervisorVerification.guarantorPhoto && (
+                  <div><div className="detail-label">Guarantor + Shop/Home</div><img src={photoLoan.supervisorVerification.guarantorPhoto} alt="Guarantor + Shop/Home" className="stamp-img" style={{ maxHeight: 200 }} /></div>
+                )}
+                {photoLoan.supervisorVerification.guarantorSelfiePhoto && (
+                  <div><div className="detail-label">Verifier Selfie (Guarantor)</div><img src={photoLoan.supervisorVerification.guarantorSelfiePhoto} alt="Verifier Selfie (Guarantor)" className="stamp-img" style={{ maxHeight: 200 }} /></div>
                 )}
               </div>
             </div>
