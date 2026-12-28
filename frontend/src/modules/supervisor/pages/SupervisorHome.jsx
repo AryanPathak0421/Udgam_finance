@@ -515,7 +515,7 @@ export default function SupervisorHome() {
             <div className="sup-action-icon" style={{ background: '#ecfeff', color: '#0284c7' }}>
               <Icon name="user" size={20} />
             </div>
-            <span style={{ fontSize: '0.76rem', fontWeight: 700 }}>Personal Loan</span>
+            <span style={{ fontSize: '0.76rem', fontWeight: 700 }}>{isBmOrSbm ? 'Personal Loan (BM)' : 'Personal Loan'}</span>
           </Link>
         )}
 

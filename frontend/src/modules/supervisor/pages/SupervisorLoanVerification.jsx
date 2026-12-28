@@ -108,7 +108,8 @@ function SupPhotoCapture({ id, label, value, onChange, frontCamera = false }) {
 
 export default function SupervisorLoanVerification({ kind = 'personal' }) {
   const isBusiness = kind === 'business';
-  const title = isBusiness ? 'Business / MSME Loan Verification' : 'Personal Loan Verification';
+  const roleLabel = isBusiness ? 'Supervisor' : 'BM';
+  const title = isBusiness ? 'Business / MSME Loan Verification (Supervisor)' : 'Personal Loan Verification (BM)';
 
   const [items, setItems] = useState([]);
   const [loading, setLoading] = useState(true);
@@ -437,32 +438,36 @@ export default function SupervisorLoanVerification({ kind = 'personal' }) {
                 )}
 
                 {/* Full Guarantor Details & Photos (Point 6) */}
-                {(detail.guarantorDetail?.name || detail.guarantor?.name) && (
-                  <div style={{ background: '#f8fafc', border: '1px solid #e2e8f0', borderRadius: 10, padding: 12, fontSize: '0.78rem' }}>
-                    <div style={{ fontWeight: 800, color: '#0f172a', marginBottom: 6 }}>Guarantor Details &amp; Photos</div>
-                    <div><strong>Name:</strong> {detail.guarantorDetail?.name || detail.guarantor?.name} • <strong>Relation:</strong> {detail.guarantorDetail?.relation || detail.guarantor?.relation || '—'}</div>
-                    <div><strong>Mobile:</strong> {detail.guarantorDetail?.mobile || detail.guarantor?.mobile || '—'} • <strong>Aadhaar:</strong> {detail.guarantorDetail?.aadhaar || detail.guarantor?.aadhaar || '—'}</div>
-                    {(detail.guarantorDetail?.pan || detail.guarantorDetail?.voterId) && (
-                      <div><strong>PAN:</strong> {detail.guarantorDetail.pan || '—'} • <strong>Voter ID:</strong> {detail.guarantorDetail.voterId || '—'}</div>
-                    )}
-                    <div style={{ display: 'grid', gridTemplateColumns: 'repeat(3, 1fr)', gap: 6, marginTop: 8 }}>
-                      {[
-                        ['Guarantor Photo', detail.guarantorDetail?.photo],
-                        ['Joint Photo', detail.guarantorDetail?.jointPhoto],
-                        ['Signature', detail.guarantorDetail?.signature],
-                        ['Aadhaar Front', detail.guarantorDetail?.aadhaarPhoto],
-                        ['Aadhaar Back', detail.guarantorDetail?.aadhaarBackPhoto],
-                        ['PAN Photo', detail.guarantorDetail?.panPhoto],
-                        ['Voter Photo', detail.guarantorDetail?.voterPhoto],
-                      ].filter(([, src]) => src).map(([lbl, src]) => (
-                        <div key={lbl}>
-                          <div style={{ fontSize: '0.68rem', fontWeight: 700, color: '#475569' }}>{lbl}</div>
-                          <img src={src} alt={lbl} style={{ width: '100%', height: 68, objectFit: 'cover', borderRadius: 6 }} />
-                        </div>
-                      ))}
-                    </div>
-                  </div>
-                )}
+                <div style={{ background: '#f8fafc', border: '1px solid #e2e8f0', borderRadius: 10, padding: 12, fontSize: '0.78rem' }}>
+                  <div style={{ fontWeight: 800, color: '#0f172a', marginBottom: 6 }}>Guarantor Details &amp; Photos</div>
+                  {(detail.guarantorDetail?.name || detail.guarantor?.name || detail.guarantorDetail?.mobile || detail.guarantor?.mobile) ? (
+                    <>
+                      <div><strong>Name:</strong> {detail.guarantorDetail?.name || detail.guarantor?.name || '—'} • <strong>Relation:</strong> {detail.guarantorDetail?.relation || detail.guarantor?.relation || '—'}</div>
+                      <div><strong>Mobile:</strong> {detail.guarantorDetail?.mobile || detail.guarantor?.mobile || '—'} • <strong>Aadhaar:</strong> {detail.guarantorDetail?.aadhaar || detail.guarantor?.aadhaar || '—'}</div>
+                      {(detail.guarantorDetail?.pan || detail.guarantorDetail?.voterId) && (
+                        <div><strong>PAN:</strong> {detail.guarantorDetail.pan || '—'} • <strong>Voter ID:</strong> {detail.guarantorDetail.voterId || '—'}</div>
+                      )}
+                      <div style={{ display: 'grid', gridTemplateColumns: 'repeat(3, 1fr)', gap: 6, marginTop: 8 }}>
+                        {[
+                          ['Guarantor Photo', detail.guarantorDetail?.photo],
+                          ['Joint Photo', detail.guarantorDetail?.jointPhoto],
+                          ['Signature', detail.guarantorDetail?.signature],
+                          ['Aadhaar Front', detail.guarantorDetail?.aadhaarPhoto],
+                          ['Aadhaar Back', detail.guarantorDetail?.aadhaarBackPhoto],
+                          ['PAN Photo', detail.guarantorDetail?.panPhoto],
+                          ['Voter Photo', detail.guarantorDetail?.voterPhoto],
+                        ].filter(([, src]) => src).map(([lbl, src]) => (
+                          <div key={lbl}>
+                            <div style={{ fontSize: '0.68rem', fontWeight: 700, color: '#475569' }}>{lbl}</div>
+                            <img src={src} alt={lbl} style={{ width: '100%', height: 68, objectFit: 'cover', borderRadius: 6 }} />
+                          </div>
+                        ))}
+                      </div>
+                    </>
+                  ) : (
+                    <div style={{ color: '#64748b' }}>No guarantor details recorded on this member/requisition.</div>
+                  )}
+                </div>
 
                 {/* Civil Score & Report */}
                 <div style={{ background: '#eff6ff', border: '1px solid #bfdbfe', borderRadius: 10, padding: 12, fontSize: '0.8rem' }}>
@@ -547,7 +552,7 @@ export default function SupervisorLoanVerification({ kind = 'personal' }) {
                 {/* Supervisor Verification & Value Amount Form */}
                 <form onSubmit={handleSubmit} style={{ borderTop: '2px solid #e2e8f0', paddingTop: 12, display: 'flex', flexDirection: 'column', gap: 10 }}>
                   <div style={{ fontSize: '0.9rem', fontWeight: 800, color: '#0f766e' }}>
-                    Supervisor Verification &amp; Value Amount
+                    {roleLabel} Verification &amp; Value Amount
                   </div>
 
                   <div>
@@ -585,7 +590,7 @@ export default function SupervisorLoanVerification({ kind = 'personal' }) {
                     />
                     <SupPhotoCapture
                       id="supSelfiePhoto"
-                      label="Supervisor Selfie"
+                      label={`${roleLabel} Selfie`}
                       frontCamera
                       value={selfiePhoto}
                       onChange={setSelfiePhoto}
@@ -608,7 +613,7 @@ export default function SupervisorLoanVerification({ kind = 'personal' }) {
 
                   <div>
                     <label style={{ fontSize: '0.76rem', fontWeight: 700, display: 'block', marginBottom: 4 }}>
-                      Supervisor Remarks
+                      {roleLabel} Remarks
                     </label>
                     <textarea
                       rows={2}
