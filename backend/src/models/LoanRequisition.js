@@ -184,6 +184,7 @@ const loanRequisitionSchema = new mongoose.Schema(
     totalInterestPaise: Number,
     totalPayablePaise: Number,
     processingFeePaise: Number,
+    fileChargePaise: Number,
     legalFeePaise: Number, // legal charges (loans of the old system)
     insuranceFeePaise: Number, // the scheme's "cost" (insurance / other)
     securityAmountPaise: Number,

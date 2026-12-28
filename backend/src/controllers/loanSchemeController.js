@@ -36,6 +36,9 @@ export const presentScheme = (s) => ({
     ? { type: 'fixed', value: rs(s.securityDeposit.value) }
     : { type: 'percentage', value: pct(s.securityDeposit?.value ?? s.securityBp ?? 0) },
   processingFee: { type: s.processingFee.type, value: s.processingFee.type === 'percentage' ? pct(s.processingFee.value) : rs(s.processingFee.value) },
+  fileCharge: s.fileCharge
+    ? { type: s.fileCharge.type, value: s.fileCharge.type === 'percentage' ? pct(s.fileCharge.value) : rs(s.fileCharge.value) }
+    : { type: 'fixed', value: 0 },
   cost: { type: s.cost.type, value: s.cost.type === 'percentage' ? pct(s.cost.value) : rs(s.cost.value) },
   installmentRounding: s.installmentRounding ?? 1,
   gracePeriodDays: s.gracePeriodDays ?? 0,
@@ -145,6 +148,7 @@ function readScheme(b, { editing = false } = {}) {
   out.securityBp = depType === 'percentage' ? depValue ?? 0 : 0;
 
   out.processingFee = readCharge(b.processingFee, 'processingFee', 'processing fee', v);
+  out.fileCharge = b.fileCharge ? readCharge(b.fileCharge, 'fileCharge', 'file charge', v) : { type: 'fixed', value: 0 };
   out.cost = readCharge(b.cost, 'cost', 'cost', v);
 
   // Installment rounding

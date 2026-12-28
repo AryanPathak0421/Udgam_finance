@@ -375,7 +375,7 @@ function MemberCalc({ state }) {
   const p = state.data;
   if (!p?.summary) return state.loading ? <div style={{ marginTop: 6, fontSize: '0.72rem', color: '#64748b' }}>Calculating…</div> : null;
   const c = p.charges || {};
-  const deductions = (c.processingFee || 0) + (c.cost || 0) + (c.securityAmount || 0);
+  const deductions = (c.processingFee || 0) + (c.fileCharge || 0) + (c.cost || 0) + (c.securityAmount || 0);
   const row = (label, value, style) => (
     <tr style={{ borderBottom: '1px solid var(--emp-border)', ...style }}>
       <td style={{ padding: '4px 8px', color: style?.color || '#64748b' }}>{label}</td>
@@ -395,6 +395,7 @@ function MemberCalc({ state }) {
           {row('Total Principal', inr(p.summary.totalPayable - p.summary.totalInterest))}
           {row('Total Interest', inr(p.summary.totalInterest))}
           {row('Processing Fee', inr(c.processingFee))}
+          {row('File Charge', inr(c.fileCharge || 0))}
           {row('Insurance Fee', inr(c.cost))}
           {row('Security Deposit', inr(c.securityAmount))}
           {row('Total Deductions', `−${inr(deductions)}`, { color: '#dc2626' })}
@@ -1182,7 +1183,7 @@ export default function EmployeeLoanRequisition({ initialKind }) {
     const d = memberPreviews[mid]?.data;
     if (!d?.charges) return t;
     t.members += 1;
-    t.deductions += (d.charges.processingFee || 0) + (d.charges.cost || 0) + (d.charges.securityAmount || 0);
+    t.deductions += (d.charges.processingFee || 0) + (d.charges.fileCharge || 0) + (d.charges.cost || 0) + (d.charges.securityAmount || 0);
     t.cash += d.cash || 0;
     return t;
   }, { members: 0, deductions: 0, cash: 0 });
@@ -1320,6 +1321,7 @@ export default function EmployeeLoanRequisition({ initialKind }) {
     }
 
     if (isBusiness) {
+      if (verifStatus && !verifStatus.pan?.present) found['business.pan'] = 'Member PAN number is mandatory for Business / MSME loan. Add PAN in Member KYC first.';
       if (!otpChallengeId && !okycVerified) found['business.otp'] = 'Aadhaar Link OTP or Registered Mobile OTP verification is mandatory for Business / MSME loan';
       if (!biz.businessName.trim()) found['business.name'] = 'Enter business name';
       if (!biz.gstNumber.trim() || biz.gstNumber.trim().length !== 15) found['business.gst'] = 'Enter valid 15-character GST number';
@@ -2967,6 +2969,10 @@ export default function EmployeeLoanRequisition({ initialKind }) {
                         <td style={{ padding: '6px 10px', textAlign: 'right', fontWeight: 600 }}>{inr(preview.charges.processingFee)}</td>
                       </tr>
                       <tr style={{ borderBottom: '1px solid var(--emp-border)' }}>
+                        <td style={{ padding: '6px 10px', color: '#64748b' }}>File Charge</td>
+                        <td style={{ padding: '6px 10px', textAlign: 'right', fontWeight: 600 }}>{inr(preview.charges.fileCharge || 0)}</td>
+                      </tr>
+                      <tr style={{ borderBottom: '1px solid var(--emp-border)' }}>
                         <td style={{ padding: '6px 10px', color: '#64748b' }}>Insurance Fee</td>
                         <td style={{ padding: '6px 10px', textAlign: 'right', fontWeight: 600 }}>{inr(preview.charges.cost)}</td>
                       </tr>
@@ -2977,7 +2983,7 @@ export default function EmployeeLoanRequisition({ initialKind }) {
                       <tr style={{ borderBottom: '1px solid var(--emp-border)', color: '#dc2626' }}>
                         <td style={{ padding: '6px 10px', fontWeight: 600 }}>Total Deductions</td>
                         <td style={{ padding: '6px 10px', textAlign: 'right', fontWeight: 700 }}>
-                          −{inr(preview.charges.processingFee + preview.charges.cost + preview.charges.securityAmount)}
+                          −{inr(preview.charges.processingFee + (preview.charges.fileCharge || 0) + preview.charges.cost + preview.charges.securityAmount)}
                         </td>
                       </tr>
                       <tr style={{ background: '#ecfdf5', color: '#065f46', fontSize: '0.85rem' }}>
@@ -3076,7 +3082,7 @@ export default function EmployeeLoanRequisition({ initialKind }) {
               <div style={{ display: 'flex', justifyContent: 'space-between' }}>
                 <span style={{ color: '#64748b' }}>Total Deductions:</span>
                 <span style={{ color: '#dc2626' }}>
-                  −{inr(isGroup ? groupCalc.deductions : ((preview?.charges?.processingFee || 0) + (preview?.charges?.cost || 0) + (preview?.charges?.securityAmount || 0)))}
+                  −{inr(isGroup ? groupCalc.deductions : ((preview?.charges?.processingFee || 0) + (preview?.charges?.fileCharge || 0) + (preview?.charges?.cost || 0) + (preview?.charges?.securityAmount || 0)))}
                 </span>
               </div>
               <div style={{ display: 'flex', justifyContent: 'space-between', background: '#ecfdf5', padding: '6px 8px', borderRadius: 6, fontWeight: 800, color: '#065f46', fontSize: '0.85rem' }}>

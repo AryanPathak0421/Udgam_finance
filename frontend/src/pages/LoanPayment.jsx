@@ -47,6 +47,7 @@ function printReceipt(p, only) {
     <table class="amt">
       <tr><td>Loan amount</td><td class="n">${inr(l.amount)}</td></tr>
       <tr><td>Processing fee</td><td class="n">− ${inr(l.processingFee)}</td></tr>
+      <tr><td>File charge</td><td class="n">− ${inr(l.fileCharge || 0)}</td></tr>
       <tr><td>Insurance fee</td><td class="n">− ${inr(l.insuranceFee)}</td></tr>
       <tr><td>Security</td><td class="n">− ${inr(l.security)}</td></tr>
       <tr><td>Product${l.products.length ? ` (${l.products.map((x) => `${esc(x.name)} × ${x.quantity}`).join(', ')})` : ''}</td><td class="n">− ${inr(l.product)}</td></tr>
@@ -82,7 +83,7 @@ function ReceiptDialog({ payment, onClose, onPrintFailed }) {
       </p>
       <div className="table-wrap">
         <table className="data-table">
-          <thead><tr><th>Borrower</th><th>Loan ID</th><th className="num">Loan amount</th><th className="num">Processing</th><th className="num">Insurance</th><th className="num">Security</th><th className="num">Product</th><th className="num">Cash paid</th><th /></tr></thead>
+          <thead><tr><th>Borrower</th><th>Loan ID</th><th className="num">Loan amount</th><th className="num">Processing</th><th className="num">File charge</th><th className="num">Insurance</th><th className="num">Security</th><th className="num">Product</th><th className="num">Cash paid</th><th /></tr></thead>
           <tbody>
             {p.lines.map((l) => (
               <tr key={l.code}>
@@ -90,6 +91,7 @@ function ReceiptDialog({ payment, onClose, onPrintFailed }) {
                 <td data-label="Loan ID"><strong>{l.loanId || p.loanId || '—'}</strong>{(l.receiptNo || p.receiptNo) && <div className="muted small">{l.receiptNo || p.receiptNo}</div>}</td>
                 <td data-label="Amount" className="num">{inr(l.amount)}</td>
                 <td data-label="Processing" className="num">{inr(l.processingFee)}</td>
+                <td data-label="File charge" className="num">{inr(l.fileCharge || 0)}</td>
                 <td data-label="Insurance" className="num">{inr(l.insuranceFee)}</td>
                 <td data-label="Security" className="num">{inr(l.security)}</td>
                 <td data-label="Product" className="num">{inr(l.product)}{l.products.map((x, i) => <div key={i} className="muted small">{x.name} × {x.quantity}</div>)}</td>
@@ -97,7 +99,7 @@ function ReceiptDialog({ payment, onClose, onPrintFailed }) {
                 <td data-label="Print">{p.lines.length > 1 && <button className="btn sm" onClick={() => { if (!printReceipt(p, l.code)) onPrintFailed(); }}>Print</button>}</td>
               </tr>
             ))}
-            {p.lines.length > 1 && <tr><td colSpan={7}><strong>Total cash</strong></td><td className="num"><strong>{inr(p.totalCash)}</strong></td><td /></tr>}
+            {p.lines.length > 1 && <tr><td colSpan={8}><strong>Total cash</strong></td><td className="num"><strong>{inr(p.totalCash)}</strong></td><td /></tr>}
           </tbody>
         </table>
       </div>
@@ -203,7 +205,7 @@ function BatchPayDialog({ batch, onClose, onPaid }) {
                     <td data-label="Member"><strong>{l.code}</strong> {l.name}<div className="muted small">{p.requisition.formId}</div></td>
                     <td data-label="Scheme">{p.requisition.schemeName}<div className="muted small">{p.requisition.term} {p.requisition.modeLabel} installments · EMI {inr(p.requisition.emi)}<br />First installment {dmy(p.dates.emiStartDate)}{p.dates.collectionDay ? ` (${p.dates.collectionDay})` : ""} · last {dmy(p.dates.emiEndDate)}</div></td>
                     <td data-label="Loan amount" className="num">{inr(l.amount)}</td>
-                    <td data-label="Charges" className="num">− {inr(l.processingFee + l.insuranceFee + l.security)}</td>
+                    <td data-label="Charges" className="num">− {inr(l.processingFee + (l.fileCharge || 0) + l.insuranceFee + l.security)}</td>
                     <td data-label="Product">
                       {p.requisition.kind === 'product' ? <span className="muted">—</span> : (
                         <div style={{ display: 'flex', gap: 6 }}>
@@ -391,20 +393,21 @@ function PayDialog({ id, onClose, onPaid }) {
           <h3 className="section-title" style={{ marginTop: 14 }}>Payment</h3>
           <div className="table-wrap">
             <table className="data-table">
-              <thead><tr><th>Borrower</th><th className="num">Loan amount</th><th className="num">Processing</th><th className="num">Insurance</th><th className="num">Security</th><th className="num">Product</th><th className="num">Balance cash</th></tr></thead>
+              <thead><tr><th>Borrower</th><th className="num">Loan amount</th><th className="num">Processing</th><th className="num">File charge</th><th className="num">Insurance</th><th className="num">Security</th><th className="num">Product</th><th className="num">Balance cash</th></tr></thead>
               <tbody>
                 {lines.map((l) => (
                   <tr key={l.member}>
                     <td data-label="Borrower"><strong>{l.code}</strong> {l.name}</td>
                     <td data-label="Amount" className="num">{inr(l.amount)}</td>
                     <td data-label="Processing" className="num">− {inr(l.processingFee)}</td>
+                    <td data-label="File charge" className="num">− {inr(l.fileCharge || 0)}</td>
                     <td data-label="Insurance" className="num">− {inr(l.insuranceFee)}</td>
                     <td data-label="Security" className="num">− {inr(l.security)}</td>
                     <td data-label="Product" className="num">− {inr(l.product + l.addedProduct)}</td>
                     <td data-label="Cash" className="num"><strong>{inr(l.cash)}</strong></td>
                   </tr>
                 ))}
-                {lines.length > 1 && <tr><td colSpan={6}><strong>Total cash to pay</strong></td><td className="num"><strong>{inr(totalCash)}</strong></td></tr>}
+                {lines.length > 1 && <tr><td colSpan={7}><strong>Total cash to pay</strong></td><td className="num"><strong>{inr(totalCash)}</strong></td></tr>}
               </tbody>
             </table>
           </div>

@@ -146,7 +146,7 @@ function MemberLoan({ index, m, e, schemes, productSchemes, stock, errors, onCha
       {sum && (
         <div className="notice ok" style={{ marginTop: 10 }}>
           <strong>EMI {inr(sum.installmentAmount)}</strong> × {sum.installments} = <strong>{inr(sum.totalPayable)}</strong>
-          {preview.charges && <> · Cash in hand <strong>{inr(preview.cash)}</strong> (amount − security {inr(preview.charges.securityAmount)} − processing {inr(preview.charges.processingFee)} − insurance {inr(preview.charges.cost)})</>}
+          {preview.charges && <> · Cash in hand <strong>{inr(preview.cash)}</strong> (amount − security {inr(preview.charges.securityAmount)} − processing {inr(preview.charges.processingFee)} − file charge {inr(preview.charges.fileCharge || 0)} − insurance {inr(preview.charges.cost)})</>}
         </div>
       )}
       {scheme && (

@@ -162,7 +162,7 @@ export async function preparePayment(req, res) {
   const { start, end, defaultStart, allowed, rule } = emiDates(r, paidOn, req.query.emiStartDate, await collectionRule(r), r.mode === 'daily' ? await offDaysFor(r.branch) : null);
   const kind = r.kind || 'personal';
   const stock = kind === 'product' ? [] : await StockProduct.find({ isDeleted: false, isActive: true, stockQty: { $gt: 0 }, branch: r.branch }).sort({ name: 1 });
-  const charges = (r.processingFeePaise || 0) + (r.insuranceFeePaise || 0) + (r.securityAmountPaise || 0);
+  const charges = (r.processingFeePaise || 0) + (r.fileChargePaise || 0) + (r.insuranceFeePaise || 0) + (r.securityAmountPaise || 0);
   const goods = kind === 'product' ? (r.product?.unitPricePaise || 0) * (r.product?.quantity || 0) : 0;
   res.json({
     requisition: {
@@ -183,7 +183,7 @@ export async function preparePayment(req, res) {
       allowedEmiStartDates: allowed, collectionDay: rule ? rule.label : '',
     },
     lines: borrowersOf(r).map((b) => ({
-      member: b.id, code: b.code, name: b.name, amount: money(r.amountPaise), processingFee: money(r.processingFeePaise || 0), insuranceFee: money(r.insuranceFeePaise || 0),
+      member: b.id, code: b.code, name: b.name, amount: money(r.amountPaise), processingFee: money(r.processingFeePaise || 0), fileCharge: money(r.fileChargePaise || 0), insuranceFee: money(r.insuranceFeePaise || 0),
       security: money(r.securityAmountPaise || 0), product: money(goods), cash: money(r.amountPaise - charges - goods),
     })),
     productLoan: kind === 'product' ? { name: r.product?.name, quantity: r.product?.quantity, value: money(goods) } : null,
@@ -259,7 +259,7 @@ const present = (p) => {
     createdAt: p.createdAt,
     lines: p.lines.map((l) => ({
       loanId: p.loanId || '', formId: p.formId, rate: (p.annualRateBp || 0) / 100, schemeName: p.schemeName, installments: p.installments, modeLabel: p.modeLabel, emi: money(p.installmentPaise + (l.extraEmiPaise || 0)), emiStartDate: iso(p.emiStartDate), emiEndDate: iso(p.emiEndDate), receiptNo: p.receiptNo,
-      code: l.code, name: l.name, amount: money(l.amountPaise), processingFee: money(l.processingFeePaise), insuranceFee: money(l.insuranceFeePaise), security: money(l.securityPaise),
+      code: l.code, name: l.name, amount: money(l.amountPaise), processingFee: money(l.processingFeePaise), fileCharge: money(l.fileChargePaise || 0), insuranceFee: money(l.insuranceFeePaise), security: money(l.securityPaise),
       product: money(l.productPaise), products: (l.products || []).map((x) => ({ name: x.name, quantity: x.quantity, unitPrice: money(x.unitPricePaise) })), cash: money(l.cashPaise),
     })),
   };
@@ -278,11 +278,11 @@ async function pay(req, r, b) {
   const borrowers = borrowersOf(r);
   const items = Array.isArray(b.items) ? b.items : [];
   if (kind === 'product' && items.length) throw invalid({ items: 'The goods of a product loan are already part of the loan' });
-  const charges = (r.processingFeePaise || 0) + (r.insuranceFeePaise || 0) + (r.securityAmountPaise || 0);
+  const charges = (r.processingFeePaise || 0) + (r.fileChargePaise || 0) + (r.insuranceFeePaise || 0) + (r.securityAmountPaise || 0);
   const goods = kind === 'product' ? (r.product?.unitPricePaise || 0) * (r.product?.quantity || 0) : 0;
 
   const lines = borrowers.map((x) => ({
-    member: x.id, code: x.code, name: x.name, amountPaise: r.amountPaise, processingFeePaise: r.processingFeePaise || 0, insuranceFeePaise: r.insuranceFeePaise || 0,
+    member: x.id, code: x.code, name: x.name, amountPaise: r.amountPaise, processingFeePaise: r.processingFeePaise || 0, fileChargePaise: r.fileChargePaise || 0, insuranceFeePaise: r.insuranceFeePaise || 0,
     securityPaise: r.securityAmountPaise || 0, productPaise: goods, products: kind === 'product' && r.product?.code ? [{ code: r.product.code, name: r.product.name, unitPricePaise: r.product.unitPricePaise, quantity: r.product.quantity }] : [],
     cashPaise: r.amountPaise - charges - goods,
     // a product taken on top of a group loan is repaid with the installments of that member

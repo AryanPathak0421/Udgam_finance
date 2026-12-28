@@ -74,6 +74,7 @@ const presentScheme = (s) => ({
     ? { type: 'fixed', value: s.securityDeposit.value / 100 }
     : { type: 'percentage', value: (s.securityDeposit?.value ?? s.securityBp ?? 0) / 100 },
   processingFee: { type: s.processingFee.type, value: s.processingFee.value / 100 },
+  fileCharge: s.fileCharge ? { type: s.fileCharge.type, value: s.fileCharge.value / 100 } : { type: 'fixed', value: 0 },
   gracePeriodDays: s.gracePeriodDays || 0,
   civilRequired: Boolean(s.civilRequired),
   minCivilScore: s.minCivilScore ?? null,
@@ -728,10 +729,10 @@ export async function productLoanPreview(req, res) {
   res.json({ schemeName: e.scheme.name, rate: e.rateBp / 100, installments: e.installments, installmentAmount: e.installmentPaise / 100, totalInterest: e.totalInterestPaise / 100, totalPayable: e.totalPayablePaise / 100 });
 }
 
-// Cash in hand = loan amount - security - processing fee - insurance fee.
+// Cash in hand = loan amount - security - processing fee - file charge - insurance fee.
 const cashAfterCharges = (amountPaise, charges) =>
   amountPaise
-  - (charges ? Math.round(charges.processingFee * 100) + Math.round(charges.cost * 100) + Math.round(charges.securityAmount * 100) : 0);
+  - (charges ? Math.round(charges.processingFee * 100) + Math.round((charges.fileCharge || 0) * 100) + Math.round(charges.cost * 100) + Math.round(charges.securityAmount * 100) : 0);
 
 /**
  * Validates product(s) a member of a group loan takes on top of the loan. `capFor(memberId)` is how much (paise)
@@ -955,6 +956,7 @@ const present = (r, user, { detail = false } = {}) => {
       totalInterest: rupees(r.totalInterestPaise),
       totalPayable: rupees(r.totalPayablePaise),
       processingFee: rupees(r.processingFeePaise),
+      fileCharge: rupees(r.fileChargePaise ?? 0),
       insuranceFee: rupees(r.insuranceFeePaise ?? 0),
       securityAmount: rupees(r.securityAmountPaise ?? 0),
       securityType: r.securityType || 'none',
@@ -1410,6 +1412,7 @@ export function createRequisition(kind) {
       totalInterestPaise: Math.round(r.summary.totalInterest * 100),
       totalPayablePaise: Math.round(r.summary.totalPayable * 100),
       processingFeePaise: r.charges ? Math.round(r.charges.processingFee * 100) : 0,
+      fileChargePaise: r.charges ? Math.round((r.charges.fileCharge || 0) * 100) : 0,
       insuranceFeePaise: r.charges ? Math.round(r.charges.cost * 100) : 0,
       securityAmountPaise: r.charges ? Math.round(r.charges.securityAmount * 100) : 0,
       cashPaise,
@@ -1579,7 +1582,12 @@ export async function getRequisition(req, res) {
   if (!r) throw new HttpError(404, 'Requisition not found');
   const out = present(r, req.user, { detail: true });
   if (r.member?._id || r.member) {
-    const civilRows = await CivilCheck.find({ member: r.member?._id || r.member, isDeleted: false }).sort({ reportDate: -1, createdAt: -1 }).limit(10).lean();
+    const [civilRows, memberDoc] = await Promise.all([
+      CivilCheck.find({ member: r.member?._id || r.member, isDeleted: false }).sort({ reportDate: -1, createdAt: -1 }).limit(10).lean(),
+      Member.findById(r.member?._id || r.member)
+        .select('code name husbandName dob age gender mobile aadhaar pan voterId address pincode district state memberPhoto signaturePhoto aadhaarPhoto aadhaarBackPhoto panPhoto voterPhoto guarantor')
+        .lean(),
+    ]);
     out.civilHistory = civilRows.map((c) => ({
       id: c._id,
       score: c.score,
@@ -1588,6 +1596,43 @@ export async function getRequisition(req, res) {
       remark: c.remark || '',
       reportDate: dateOnly(c.reportDate || c.createdAt),
     }));
+    if (memberDoc) {
+      out.memberDetail = {
+        code: memberDoc.code || '',
+        name: memberDoc.name || '',
+        husbandName: memberDoc.husbandName || '',
+        dob: dateOnly(memberDoc.dob),
+        age: memberDoc.age || null,
+        gender: memberDoc.gender || '',
+        mobile: memberDoc.mobile || '',
+        aadhaar: memberDoc.aadhaar ? `XXXX-XXXX-${String(memberDoc.aadhaar).slice(-4)}` : '',
+        pan: memberDoc.pan || '',
+        voterId: memberDoc.voterId || '',
+        address: memberDoc.address || '',
+        pincode: memberDoc.pincode || '',
+        district: memberDoc.district || '',
+        state: memberDoc.state || '',
+        memberPhoto: memberDoc.memberPhoto || null,
+        signaturePhoto: memberDoc.signaturePhoto || null,
+        aadhaarPhoto: memberDoc.aadhaarPhoto || null,
+        aadhaarBackPhoto: memberDoc.aadhaarBackPhoto || null,
+        panPhoto: memberDoc.panPhoto || null,
+        voterPhoto: memberDoc.voterPhoto || null,
+      };
+      out.guarantorDetail = {
+        name: r.guarantor?.name || memberDoc.guarantor?.name || '',
+        relation: r.guarantor?.relation || memberDoc.guarantor?.relation || '',
+        mobile: r.guarantor?.mobile || memberDoc.guarantor?.mobile || '',
+        aadhaar: r.guarantor?.aadhaar || memberDoc.guarantor?.aadhaar || '',
+        pan: memberDoc.guarantor?.pan || '',
+        voterId: memberDoc.guarantor?.voterId || '',
+        photo: r.guarantor?.photo || memberDoc.guarantor?.photo || null,
+        signature: memberDoc.guarantor?.signature || null,
+        aadhaarPhoto: memberDoc.guarantor?.aadhaarPhoto || null,
+        aadhaarBackPhoto: memberDoc.guarantor?.aadhaarBackPhoto || null,
+        jointPhoto: r.guarantor?.jointPhoto || memberDoc.guarantor?.jointPhoto || null,
+      };
+    }
   }
   const code = String(r.employeeCode || r.groupInfo?.employeeCode || r.createdBy?.employeeCode || '').trim();
   const [u, emp] = await Promise.all([
@@ -1852,6 +1897,7 @@ async function applyApproval(req, r, b) {
     r.totalInterestPaise = Math.round(ev.summary.totalInterest * 100);
     r.totalPayablePaise = Math.round(ev.summary.totalPayable * 100);
     r.processingFeePaise = ev.charges ? Math.round(ev.charges.processingFee * 100) : 0;
+    r.fileChargePaise = ev.charges ? Math.round((ev.charges.fileCharge || 0) * 100) : 0;
     r.insuranceFeePaise = ev.charges ? Math.round(ev.charges.cost * 100) : 0;
     r.securityAmountPaise = ev.charges ? Math.round(ev.charges.securityAmount * 100) : 0;
     r.securityType = ev.charges?.securityType || 'none';
@@ -2143,7 +2189,7 @@ export async function createGroupRequisition(req, res) {
         scheme: p.scheme._id, schemeCode: p.scheme.code, schemeName: p.scheme.name, amountPaise: p.amountPaise, mode: ev.input.mode, term: ev.input.term,
         annualRateBp: Math.round(ev.input.rate * 100), calculationType: ev.input.calculationType, emiType: ev.input.emiType,
         installmentPaise: Math.round(ev.summary.installmentAmount * 100), totalInterestPaise: Math.round(ev.summary.totalInterest * 100), totalPayablePaise: Math.round(ev.summary.totalPayable * 100),
-        processingFeePaise: ev.charges ? Math.round(ev.charges.processingFee * 100) : 0, insuranceFeePaise: ev.charges ? Math.round(ev.charges.cost * 100) : 0,
+        processingFeePaise: ev.charges ? Math.round(ev.charges.processingFee * 100) : 0, fileChargePaise: ev.charges ? Math.round((ev.charges.fileCharge || 0) * 100) : 0, insuranceFeePaise: ev.charges ? Math.round(ev.charges.cost * 100) : 0,
         securityAmountPaise: ev.charges ? Math.round(ev.charges.securityAmount * 100) : 0, cashPaise: p.cashPaise, securityType: ev.charges?.securityType || 'none',
         employeeCode, createdBy: req.user._id, updatedBy: req.user._id,
       });

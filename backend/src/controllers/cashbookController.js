@@ -48,6 +48,7 @@ const RECEIVE = [
   { key: 'msme_weekly_collection', label: 'MSME loan weekly collection' },
   { key: 'msme_collection', label: 'MSME loan collection', optional: true },
   { key: 'processing_fee', label: 'Processing fee' },
+  { key: 'file_charge', label: 'File charge' },
   { key: 'legal_fee', label: 'Legal charges', optional: true },
   { key: 'insurance_fee', label: 'Insurance fee' },
   { key: 'security_amount', label: 'Security amount' },
@@ -436,6 +437,7 @@ export async function cashbookData(req, query) {
       const amount = l.totalAmountPaise || sum('amountPaise');
       add('payment', disbursementKey(l), { ...base, particulars: `Loan paid — ${who}`, amount });
       if (sum('processingFeePaise') > 0) add('receive', 'processing_fee', { ...base, particulars: `Processing fee — ${who}`, amount: sum('processingFeePaise') });
+      if (sum('fileChargePaise') > 0) add('receive', 'file_charge', { ...base, particulars: `File charge — ${who}`, amount: sum('fileChargePaise') });
       if (sum('legalFeePaise') > 0) add('receive', 'legal_fee', { ...base, particulars: `Legal charges — ${who}`, amount: sum('legalFeePaise') });
       if (sum('insuranceFeePaise') > 0) add('receive', 'insurance_fee', { ...base, particulars: `Insurance fee — ${who}`, amount: sum('insuranceFeePaise') });
       if (secSum > 0) add('receive', 'security_amount', { ...base, particulars: `Security amount — ${who}`, amount: secSum });

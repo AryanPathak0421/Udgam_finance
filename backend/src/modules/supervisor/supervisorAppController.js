@@ -3104,9 +3104,16 @@ export async function getSupervisorLoanVerificationDetail(req, res) {
     .lean();
   if (!r) throw new HttpError(404, 'Requisition not found');
 
-  const civilHistory = r.member
-    ? await CivilCheck.find({ member: r.member, isDeleted: false }).sort({ reportDate: -1, createdAt: -1 }).limit(10).lean()
-    : [];
+  const [civilHistory, memberDoc] = await Promise.all([
+    r.member
+      ? CivilCheck.find({ member: r.member, isDeleted: false }).sort({ reportDate: -1, createdAt: -1 }).limit(10).lean()
+      : [],
+    r.member
+      ? Member.findById(r.member)
+          .select('code name husbandName dob age gender mobile aadhaar pan voterId address pincode district state memberPhoto signaturePhoto aadhaarPhoto aadhaarBackPhoto panPhoto voterPhoto guarantor')
+          .lean()
+      : null,
+  ]);
 
   res.json({
     requisition: {
@@ -3117,7 +3124,42 @@ export async function getSupervisorLoanVerificationDetail(req, res) {
       loanDate: r.loanDate ? new Date(r.loanDate).toISOString().slice(0, 10) : '',
       branch: r.branch ? { code: r.branch.code, name: r.branch.name } : null,
       borrower: r.borrower || {},
+      memberDetail: memberDoc ? {
+        code: memberDoc.code || '',
+        name: memberDoc.name || '',
+        husbandName: memberDoc.husbandName || '',
+        dob: memberDoc.dob ? new Date(memberDoc.dob).toISOString().slice(0, 10) : '',
+        age: memberDoc.age || null,
+        gender: memberDoc.gender || '',
+        mobile: memberDoc.mobile || '',
+        aadhaar: memberDoc.aadhaar ? `XXXX-XXXX-${String(memberDoc.aadhaar).slice(-4)}` : '',
+        pan: memberDoc.pan || '',
+        voterId: memberDoc.voterId || '',
+        address: memberDoc.address || '',
+        pincode: memberDoc.pincode || '',
+        district: memberDoc.district || '',
+        state: memberDoc.state || '',
+        memberPhoto: memberDoc.memberPhoto || null,
+        signaturePhoto: memberDoc.signaturePhoto || null,
+        aadhaarPhoto: memberDoc.aadhaarPhoto || null,
+        aadhaarBackPhoto: memberDoc.aadhaarBackPhoto || null,
+        panPhoto: memberDoc.panPhoto || null,
+        voterPhoto: memberDoc.voterPhoto || null,
+      } : null,
       guarantor: r.guarantor || {},
+      guarantorDetail: {
+        name: r.guarantor?.name || memberDoc?.guarantor?.name || '',
+        relation: r.guarantor?.relation || memberDoc?.guarantor?.relation || '',
+        mobile: r.guarantor?.mobile || memberDoc?.guarantor?.mobile || '',
+        aadhaar: r.guarantor?.aadhaar || memberDoc?.guarantor?.aadhaar || '',
+        pan: memberDoc?.guarantor?.pan || '',
+        voterId: memberDoc?.guarantor?.voterId || '',
+        photo: r.guarantor?.photo || memberDoc?.guarantor?.photo || null,
+        signature: memberDoc?.guarantor?.signature || null,
+        aadhaarPhoto: memberDoc?.guarantor?.aadhaarPhoto || null,
+        aadhaarBackPhoto: memberDoc?.guarantor?.aadhaarBackPhoto || null,
+        jointPhoto: r.guarantor?.jointPhoto || memberDoc?.guarantor?.jointPhoto || null,
+      },
       schemeName: r.schemeName || r.scheme?.name || '',
       requisitionAmount: (r.requestedAmountPaise || r.amountPaise || 0) / 100,
       amount: (r.amountPaise || 0) / 100,

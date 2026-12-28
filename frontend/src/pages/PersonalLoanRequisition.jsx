@@ -1164,6 +1164,7 @@ function RequisitionForm({ kind }) {
                       <thead><tr><th>Charges{isGroup ? ' (per member)' : ''}</th><th className="num">Amount</th></tr></thead>
                       <tbody>
                         <tr><td>Processing fee</td><td className="num">{inr(preview.charges.processingFee)}</td></tr>
+                        <tr><td>File charge</td><td className="num">{inr(preview.charges.fileCharge || 0)}</td></tr>
                         <tr><td>Insurance fee</td><td className="num">{inr(preview.charges.cost)}</td></tr>
                         <tr>
                           <td>Security amount{preview.charges.securityType && preview.charges.securityType !== 'none' ? ` (${preview.charges.securityType.replace('_', ' ')})` : ''}</td>
@@ -1171,7 +1172,7 @@ function RequisitionForm({ kind }) {
                         </tr>
                         <tr>
                           <td><strong>Total charges</strong></td>
-                          <td className="num"><strong>{inr(preview.charges.processingFee + preview.charges.cost + preview.charges.securityAmount)}</strong></td>
+                          <td className="num"><strong>{inr(preview.charges.processingFee + (preview.charges.fileCharge || 0) + preview.charges.cost + preview.charges.securityAmount)}</strong></td>
                         </tr>
                         <tr>
                           <td>{isGroup ? 'Loan amount (per member)' : 'Loan requisition amount'}</td>
@@ -1226,7 +1227,7 @@ function RequisitionForm({ kind }) {
               ['Loan term', `${form.term} ${scheme.termUnit}`],
               ['Mode & installments', `${normalizeModes(scheme?.modes).find((m) => m.value === form.mode)?.label || form.mode}, ${installments} installments`],
               ['Interest rate', `${form.rate}% p.a.`], ['EMI', inr(sum.installmentAmount)], ['Total payable', inr(sum.totalPayable)],
-              ...(preview?.charges ? [['Processing fee', inr(preview.charges.processingFee)], ['Insurance fee', inr(preview.charges.cost)], ['Security amount', inr(preview.charges.securityAmount)], [isGroup ? 'Cash per member' : 'Cash in hand', inr(preview.cash)]] : []),
+              ...(preview?.charges ? [['Processing fee', inr(preview.charges.processingFee)], ['File charge', inr(preview.charges.fileCharge || 0)], ['Insurance fee', inr(preview.charges.cost)], ['Security amount', inr(preview.charges.securityAmount)], [isGroup ? 'Cash per member' : 'Cash in hand', inr(preview.cash)]] : []),
               ...(preview?.charges && isGroup ? [['Total cash', inr(preview.cash * members)]] : []),
             ]}
           />

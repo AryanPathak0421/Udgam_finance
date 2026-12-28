@@ -121,6 +121,7 @@ export async function evaluateLoan(b = {}) {
   const charges = scheme
     ? {
         processingFee: rupees(chargeAmount(scheme.processingFee, principalPaise)),
+        fileCharge: rupees(chargeAmount(scheme.fileCharge || { type: 'fixed', value: 0 }, principalPaise)),
         cost: rupees(chargeAmount(scheme.cost, principalPaise)),
         securityAmount: rupees(
           scheme.securityDeposit?.type === 'fixed'

@@ -39,6 +39,7 @@ async function loanFieldsOf(scheme, amountRupees, ratePct, term, mode) {
   const ev = await evaluateLoan({ schemeId: String(scheme._id), amount: String(amountRupees), rate: String(ratePct), mode, term });
   const c = ev.charges;
   const processing = c ? Math.round(c.processingFee * 100) : 0;
+  const fileCharge = c ? Math.round((c.fileCharge || 0) * 100) : 0;
   const insurance = c ? Math.round(c.cost * 100) : 0;
   const security = c ? Math.round(c.securityAmount * 100) : 0;
   return {
@@ -49,9 +50,10 @@ async function loanFieldsOf(scheme, amountRupees, ratePct, term, mode) {
     totalInterestPaise: Math.round(ev.summary.totalInterest * 100),
     totalPayablePaise: Math.round(ev.summary.totalPayable * 100),
     processingFeePaise: processing,
+    fileChargePaise: fileCharge,
     insuranceFeePaise: insurance,
     securityAmountPaise: security,
-    cashPaise: Math.round(amountRupees * 100) - processing - insurance - security,
+    cashPaise: Math.round(amountRupees * 100) - processing - fileCharge - insurance - security,
     securityType: c?.securityType || 'none',
   };
 }
@@ -3278,6 +3280,9 @@ export async function createLoanRequisition(req, res) {
   }
 
   if (kind === 'business' || kind === 'msme' || kind === 'business_msme') {
+    if (!cleanStr(memberDoc.pan)) {
+      throw new HttpError(400, 'Member PAN number is mandatory for Business / MSME loan. Please update PAN in Member KYC first.');
+    }
     const biz = b.business && typeof b.business === 'object' ? b.business : b;
     const shopOwnerPhoto = biz.shopOwnerPhoto || b.shopOwnerPhoto || '';
     const agreementDoc = biz.agreement || b.agreement || '';

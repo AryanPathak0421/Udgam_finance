@@ -392,10 +392,58 @@ export default function SupervisorLoanVerification({ kind = 'personal' }) {
                   <div style={{ marginTop: 4, fontSize: '0.9rem', color: '#0f766e' }}>
                     <strong>Requisition Amount: {inr(detail.requisitionAmount)}</strong>
                   </div>
-                  {detail.guarantor?.name && (
-                    <div style={{ marginTop: 4 }}><strong>Guarantor:</strong> {detail.guarantor.name} ({detail.guarantor.relation || '—'}) • {detail.guarantor.mobile || '—'}</div>
-                  )}
                 </div>
+
+                {/* Full Member Details & KYC Photos (Point 6) */}
+                {detail.memberDetail && (
+                  <div style={{ background: '#f8fafc', border: '1px solid #e2e8f0', borderRadius: 10, padding: 12, fontSize: '0.78rem' }}>
+                    <div style={{ fontWeight: 800, color: '#0f172a', marginBottom: 6 }}>Member Details &amp; KYC</div>
+                    <div><strong>Husband/Father:</strong> {detail.memberDetail.husbandName || '—'} • <strong>DOB / Age:</strong> {detail.memberDetail.dob || '—'} ({detail.memberDetail.age || '—'} yrs) • <strong>Gender:</strong> {detail.memberDetail.gender || '—'}</div>
+                    <div><strong>PAN:</strong> {detail.memberDetail.pan || '—'} • <strong>Aadhaar:</strong> {detail.memberDetail.aadhaar || '—'} • <strong>Voter ID:</strong> {detail.memberDetail.voterId || '—'}</div>
+                    <div><strong>Address:</strong> {[detail.memberDetail.address, detail.memberDetail.district, detail.memberDetail.state, detail.memberDetail.pincode].filter(Boolean).join(', ') || '—'}</div>
+                    <div style={{ display: 'grid', gridTemplateColumns: 'repeat(3, 1fr)', gap: 6, marginTop: 8 }}>
+                      {[
+                        ['Member Photo', detail.memberDetail.memberPhoto],
+                        ['Signature', detail.memberDetail.signaturePhoto],
+                        ['Aadhaar Front', detail.memberDetail.aadhaarPhoto],
+                        ['Aadhaar Back', detail.memberDetail.aadhaarBackPhoto],
+                        ['PAN Photo', detail.memberDetail.panPhoto],
+                        ['Voter Photo', detail.memberDetail.voterPhoto],
+                      ].filter(([, src]) => src).map(([lbl, src]) => (
+                        <div key={lbl}>
+                          <div style={{ fontSize: '0.68rem', fontWeight: 700, color: '#475569' }}>{lbl}</div>
+                          <img src={src} alt={lbl} style={{ width: '100%', height: 68, objectFit: 'cover', borderRadius: 6 }} />
+                        </div>
+                      ))}
+                    </div>
+                  </div>
+                )}
+
+                {/* Full Guarantor Details & Photos (Point 6) */}
+                {(detail.guarantorDetail?.name || detail.guarantor?.name) && (
+                  <div style={{ background: '#f8fafc', border: '1px solid #e2e8f0', borderRadius: 10, padding: 12, fontSize: '0.78rem' }}>
+                    <div style={{ fontWeight: 800, color: '#0f172a', marginBottom: 6 }}>Guarantor Details &amp; Photos</div>
+                    <div><strong>Name:</strong> {detail.guarantorDetail?.name || detail.guarantor?.name} • <strong>Relation:</strong> {detail.guarantorDetail?.relation || detail.guarantor?.relation || '—'}</div>
+                    <div><strong>Mobile:</strong> {detail.guarantorDetail?.mobile || detail.guarantor?.mobile || '—'} • <strong>Aadhaar:</strong> {detail.guarantorDetail?.aadhaar || detail.guarantor?.aadhaar || '—'}</div>
+                    {(detail.guarantorDetail?.pan || detail.guarantorDetail?.voterId) && (
+                      <div><strong>PAN:</strong> {detail.guarantorDetail.pan || '—'} • <strong>Voter ID:</strong> {detail.guarantorDetail.voterId || '—'}</div>
+                    )}
+                    <div style={{ display: 'grid', gridTemplateColumns: 'repeat(3, 1fr)', gap: 6, marginTop: 8 }}>
+                      {[
+                        ['Guarantor Photo', detail.guarantorDetail?.photo],
+                        ['Joint Photo', detail.guarantorDetail?.jointPhoto],
+                        ['Signature', detail.guarantorDetail?.signature],
+                        ['Aadhaar Front', detail.guarantorDetail?.aadhaarPhoto],
+                        ['Aadhaar Back', detail.guarantorDetail?.aadhaarBackPhoto],
+                      ].filter(([, src]) => src).map(([lbl, src]) => (
+                        <div key={lbl}>
+                          <div style={{ fontSize: '0.68rem', fontWeight: 700, color: '#475569' }}>{lbl}</div>
+                          <img src={src} alt={lbl} style={{ width: '100%', height: 68, objectFit: 'cover', borderRadius: 6 }} />
+                        </div>
+                      ))}
+                    </div>
+                  </div>
+                )}
 
                 {/* Civil Score & Report */}
                 <div style={{ background: '#eff6ff', border: '1px solid #bfdbfe', borderRadius: 10, padding: 12, fontSize: '0.8rem' }}>
@@ -454,6 +502,25 @@ export default function SupervisorLoanVerification({ kind = 'personal' }) {
                       {detail.business.guarantorStaffSelfie && (
                         <img src={detail.business.guarantorStaffSelfie} alt="Staff Selfie" style={{ width: '100%', height: 76, objectFit: 'cover', borderRadius: 6 }} />
                       )}
+                    </div>
+                    <div style={{ display: 'flex', gap: 6, flexWrap: 'wrap', marginTop: 8 }}>
+                      {[
+                        ['Bank Statement', 'bankStatement'],
+                        ['ITR', 'itr'],
+                        ['3-Year Agreement', 'agreement'],
+                        ['Udyam Cert', 'udyamCertificate'],
+                      ].filter(([, k]) => detail.business[k]).map(([lbl, k]) => (
+                        <a
+                          key={k}
+                          href={detail.business[k]}
+                          download={`${detail.formId}-${k}`}
+                          target="_blank"
+                          rel="noreferrer"
+                          style={{ padding: '4px 10px', borderRadius: 6, background: '#e2e8f0', color: '#0f172a', fontSize: '0.72rem', fontWeight: 700, textDecoration: 'none' }}
+                        >
+                          Open {lbl}
+                        </a>
+                      ))}
                     </div>
                   </div>
                 )}

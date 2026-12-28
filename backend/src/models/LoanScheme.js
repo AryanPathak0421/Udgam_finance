@@ -46,6 +46,7 @@ const loanSchemeSchema = new mongoose.Schema(
     // Security deposit: a percentage of the loan (basis points) or a fixed amount (paise).
     securityDeposit: { type: chargeSchema },
     processingFee: { type: chargeSchema, required: true },
+    fileCharge: { type: chargeSchema, default: () => ({ type: 'fixed', value: 0 }) },
     cost: { type: chargeSchema, required: true },
 
     // Round every installment to a multiple of this many rupees (1 = whole rupee).

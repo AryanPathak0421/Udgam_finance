@@ -99,7 +99,7 @@ export function Detail({ id, onClose, onChanged }) {
               ...(r.group ? [['Group total', inr(r.totalAmount)]] : []),
               ['Mode & term', `${r.modeLabel}, ${r.term} installments`], ['Interest rate', `${r.rate}% p.a. (${r.calculationType})`],
               ['EMI', inr(r.emi)], ['Total interest', inr(r.totalInterest)], ['Total payable', inr(r.totalPayable)],
-              ['Processing fee', inr(r.processingFee)], ['Insurance fee', inr(r.insuranceFee)], ['Security amount', inr(r.securityAmount)],
+              ['Processing fee', inr(r.processingFee)], ['File charge', inr(r.fileCharge || 0)], ['Insurance fee', inr(r.insuranceFee)], ['Security amount', inr(r.securityAmount)],
               [r.group ? 'Cash per member' : 'Cash in hand', inr(r.cash)],
               ...(r.group ? [['Total cash', inr(r.totalCash)]] : []),
               ['Staff name', r.employeeName ? `${r.employeeName} (${r.employeeCode})` : r.employeeCode || '—'],

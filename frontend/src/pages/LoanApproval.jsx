@@ -126,9 +126,58 @@ function ReviewDialog({ id, onClose, onDone }) {
                 [r.group ? 'Group' : 'Borrower', r.group ? `${r.group.code} — ${r.group.name} (${r.memberCount} members)` : `${r.borrower.code} — ${r.borrower.name}`],
                 ['Requested scheme', `${r.requestedSchemeName || r.schemeName}`], ['Mode & term', `${r.modeLabel}, ${r.term} installments`], ['Interest rate', `${r.rate}% p.a. (${r.calculationType})`],
                 ...(r.product ? [['Product', `${r.product.name} × ${r.product.quantity}`]] : []),
-                ['Requested amount', `${inr(r.requestedAmount ?? r.amount)}${r.group ? ' per member' : ''}`], ['EMI', inr(r.emi)], ['Cash in hand', inr(r.cash)], ['Staff Name', r.employeeName ? `${r.employeeName} (${r.employeeCode})` : (r.employeeCode || '—')],
+                ['Requested amount', `${inr(r.requestedAmount ?? r.amount)}${r.group ? ' per member' : ''}`], ['EMI', inr(r.emi)], ['Processing fee', inr(r.processingFee)], ['File charge', inr(r.fileCharge || 0)], ['Insurance fee', inr(r.insuranceFee)], ['Security amount', inr(r.securityAmount)], ['Cash in hand', inr(r.cash)], ['Staff Name', r.employeeName ? `${r.employeeName} (${r.employeeCode})` : (r.employeeCode || '—')],
               ]}
             />
+
+            {r.memberDetail && (
+              <div style={{ marginTop: 14 }}>
+                <h3 className="section-title">Member Details &amp; KYC Photos</h3>
+                <DetailList items={[
+                  ['Name / Code', `${r.memberDetail.name} (${r.memberDetail.code})`],
+                  ['Husband / Father', r.memberDetail.husbandName || '—'],
+                  ['DOB / Age / Gender', `${r.memberDetail.dob || '—'} · ${r.memberDetail.age || '—'} yrs · ${r.memberDetail.gender || '—'}`],
+                  ['Mobile', r.memberDetail.mobile || '—'],
+                  ['PAN / Aadhaar / Voter', `${r.memberDetail.pan || '—'} · ${r.memberDetail.aadhaar || '—'} · ${r.memberDetail.voterId || '—'}`],
+                  ['Address', [r.memberDetail.address, r.memberDetail.district, r.memberDetail.state, r.memberDetail.pincode].filter(Boolean).join(', ') || '—'],
+                ]} />
+                <div className="stamp-view sign-row" style={{ marginTop: 8 }}>
+                  {[
+                    ['Member Photo', r.memberDetail.memberPhoto],
+                    ['Signature', r.memberDetail.signaturePhoto],
+                    ['Aadhaar Front', r.memberDetail.aadhaarPhoto],
+                    ['Aadhaar Back', r.memberDetail.aadhaarBackPhoto],
+                    ['PAN Photo', r.memberDetail.panPhoto],
+                    ['Voter Photo', r.memberDetail.voterPhoto],
+                  ].filter(([, src]) => src).map(([lbl, src]) => (
+                    <div key={lbl}><div className="detail-label">{lbl}</div><Img src={src} alt={lbl} /></div>
+                  ))}
+                </div>
+              </div>
+            )}
+
+            {(r.guarantorDetail?.name || r.guarantor?.name) && (
+              <div style={{ marginTop: 14 }}>
+                <h3 className="section-title">Guarantor Details &amp; Photos</h3>
+                <DetailList items={[
+                  ['Name', r.guarantorDetail?.name || r.guarantor?.name || '—'],
+                  ['Relation', r.guarantorDetail?.relation || r.guarantor?.relation || '—'],
+                  ['Mobile', r.guarantorDetail?.mobile || r.guarantor?.mobile || '—'],
+                  ['Aadhaar / PAN / Voter', `${r.guarantorDetail?.aadhaar || r.guarantor?.aadhaar || '—'} · ${r.guarantorDetail?.pan || '—'} · ${r.guarantorDetail?.voterId || '—'}`],
+                ]} />
+                <div className="stamp-view sign-row" style={{ marginTop: 8 }}>
+                  {[
+                    ['Guarantor Photo', r.guarantorDetail?.photo],
+                    ['Joint Photo', r.guarantorDetail?.jointPhoto],
+                    ['Signature', r.guarantorDetail?.signature],
+                    ['Aadhaar Front', r.guarantorDetail?.aadhaarPhoto],
+                    ['Aadhaar Back', r.guarantorDetail?.aadhaarBackPhoto],
+                  ].filter(([, src]) => src).map(([lbl, src]) => (
+                    <div key={lbl}><div className="detail-label">{lbl}</div><Img src={src} alt={lbl} /></div>
+                  ))}
+                </div>
+              </div>
+            )}
 
             {r.batchId && r.batchCount > 1 && (
               <div className="notice" style={{ marginTop: 10 }}>
