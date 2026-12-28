@@ -437,6 +437,13 @@ export async function createMpin(req, res) {
   }
 
   const user = await ensureUserForEmployee(emp);
+  const [userWithRank, empWithDesig] = await Promise.all([
+    User.findById(user._id).populate('rank', 'name level').lean(),
+    Employee.findById(emp._id).populate('designation', 'name').lean(),
+  ]);
+  const loginRankLevel = userWithRank?.rank?.level ?? null;
+  const loginDesig = empWithDesig?.designation?.name || emp.designation?.name || '';
+  const loginIsBmOrSbm = loginRankLevel === 4 || loginRankLevel === 5 || /\b(bm|sbm|branch manager|senior branch manager)\b/i.test(loginDesig);
   const mpinHash = await EmployeeMpin.hashMpin(mpin);
   const isSupervisor = Boolean(
     (emp.teamCount && emp.teamCount > 0) ||
@@ -485,6 +492,13 @@ export async function loginWithMpin(req, res) {
   if (!ok) throw new HttpError(401, 'Incorrect mPIN');
 
   const user = await ensureUserForEmployee(emp);
+  const [userWithRank, empWithDesig] = await Promise.all([
+    User.findById(user._id).populate('rank', 'name level').lean(),
+    Employee.findById(emp._id).populate('designation', 'name').lean(),
+  ]);
+  const loginRankLevel = userWithRank?.rank?.level ?? null;
+  const loginDesig = empWithDesig?.designation?.name || emp.designation?.name || '';
+  const loginIsBmOrSbm = loginRankLevel === 4 || loginRankLevel === 5 || /\b(bm|sbm|branch manager|senior branch manager)\b/i.test(loginDesig);
 
   mpinDoc.lastLoginAt = new Date();
   await mpinDoc.save();
@@ -511,6 +525,10 @@ export async function loginWithMpin(req, res) {
       employeeCode: emp.employeeCode,
       name: emp.name,
       role: user.role,
+      rankLevel: loginRankLevel,
+      rankName: userWithRank?.rank?.name || '',
+      designation: loginDesig,
+      isBmOrSbm: loginIsBmOrSbm,
       branch: emp.branch ? { id: emp.branch._id, code: emp.branch.code, name: emp.branch.name } : null,
       photo: emp.photo || '',
       isSupervisor: mpinDoc.isSupervisor,
