@@ -235,9 +235,17 @@
   font-size: 0.92rem;
   font-weight: 700;
   cursor: pointer;
-  width: 100%;
   box-shadow: 0 2px 8px -2px var(--emp-ring);
   transition: transform 0.12s ease, opacity 0.15s ease, box-shadow 0.15s ease;
+}
+
+.emp-btn {
+  width: 100%;
+}
+
+.emp-btn-primary {
+  width: auto;
+  flex-shrink: 0;
 }
 
 .emp-btn:hover,
