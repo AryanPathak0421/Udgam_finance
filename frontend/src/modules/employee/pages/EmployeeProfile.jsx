@@ -105,16 +105,16 @@ export default function EmployeeProfile() {
   return (
     <div className="emp-page-container">
       {/* Profile Header Card */}
-      <div className="emp-card" style={{ textAlign: 'center', paddingTop: 20 }}>
+      <div className="emp-card" style={{ textAlign: 'center', paddingTop: 22, borderTop: '4px solid var(--emp-primary)' }}>
         <div style={{ position: 'relative', display: 'inline-block' }}>
           {data.photo ? (
             <img
               src={data.photo}
               alt="Profile"
-              style={{ width: 80, height: 80, borderRadius: '50%', objectFit: 'cover', border: '3px solid var(--emp-primary)' }}
+              style={{ width: 84, height: 84, borderRadius: '50%', objectFit: 'cover', border: '3px solid var(--emp-primary)', boxShadow: '0 4px 12px var(--emp-ring)' }}
             />
           ) : (
-            <div style={{ width: 80, height: 80, borderRadius: '50%', background: 'var(--emp-primary-light)', color: 'var(--emp-primary)', display: 'flex', alignItems: 'center', justifyContent: 'center', margin: '0 auto' }}>
+            <div style={{ width: 84, height: 84, borderRadius: '50%', background: 'var(--emp-primary-light)', color: 'var(--emp-primary)', display: 'flex', alignItems: 'center', justifyContent: 'center', margin: '0 auto', border: '2px solid var(--emp-primary)' }}>
               <Icon name="user" size={36} />
             </div>
           )}

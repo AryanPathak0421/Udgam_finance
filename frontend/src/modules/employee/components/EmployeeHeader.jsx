@@ -77,7 +77,7 @@ export default function EmployeeHeader({ title }) {
 
       {/* Expandable search bar */}
       {searchOpen && (
-        <form onSubmit={handleSearch} style={{ padding: '8px 16px', background: 'var(--emp-header-bg)', borderBottom: '1px solid var(--emp-border)', display: 'flex', gap: 6 }}>
+        <form onSubmit={handleSearch} style={{ padding: '10px 14px', background: 'var(--emp-header-bg)', borderBottom: '1px solid var(--emp-border)', display: 'flex', gap: 8 }}>
           <input
             type="search"
             className="emp-input"
@@ -85,8 +85,9 @@ export default function EmployeeHeader({ title }) {
             placeholder={t('search_placeholder')}
             value={query}
             onChange={(e) => setQuery(e.target.value)}
+            style={{ padding: '8px 12px', fontSize: '0.88rem' }}
           />
-          <button type="submit" className="emp-btn sm" style={{ width: 'auto' }}>
+          <button type="submit" className="emp-btn sm" style={{ width: 'auto', flexShrink: 0 }}>
             Search
           </button>
         </form>
@@ -94,17 +95,17 @@ export default function EmployeeHeader({ title }) {
 
       {/* Notifications Drawer Modal */}
       {notifOpen && (
-        <div style={{ position: 'fixed', inset: 0, zIndex: 100, background: 'rgba(0,0,0,0.5)', display: 'flex', justifyContent: 'flex-end' }} onClick={() => setNotifOpen(false)}>
+        <div style={{ position: 'fixed', inset: 0, zIndex: 100, background: 'rgba(8, 18, 18, 0.56)', backdropFilter: 'blur(4px)', display: 'flex', justifyContent: 'flex-end' }} onClick={() => setNotifOpen(false)}>
           <div
-            style={{ width: '85%', maxWidth: 360, background: 'var(--emp-card-bg)', height: '100%', padding: 20, boxSizing: 'border-box', overflowY: 'auto' }}
+            style={{ width: '86%', maxWidth: 360, background: 'var(--emp-card-bg)', color: 'var(--emp-text)', height: '100%', padding: 18, boxSizing: 'border-box', overflowY: 'auto', borderLeft: '1px solid var(--emp-border)', boxShadow: 'var(--emp-shadow-lg)' }}
             onClick={(e) => e.stopPropagation()}
           >
-            <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: 16, borderBottom: '1px solid var(--emp-border)', paddingBottom: 10 }}>
+            <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: 14, borderBottom: '1px solid var(--emp-border)', paddingBottom: 12 }}>
               <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
-                <Icon name="bell" size={18} />
-                <h3 style={{ margin: 0, fontSize: '1.05rem', fontWeight: 700 }}>Notifications</h3>
+                <Icon name="bell" size={18} style={{ color: 'var(--emp-primary)' }} />
+                <h3 style={{ margin: 0, fontSize: '1.02rem', fontWeight: 800 }}>Notifications</h3>
                 {unreadCount > 0 && (
-                  <span style={{ background: 'var(--emp-danger)', color: '#fff', padding: '2px 6px', borderRadius: 10, fontSize: 10, fontWeight: 700 }}>
+                  <span style={{ background: 'var(--emp-danger)', color: '#fff', padding: '2px 7px', borderRadius: 999, fontSize: 10, fontWeight: 700 }}>
                     {unreadCount} new
                   </span>
                 )}
@@ -112,51 +113,46 @@ export default function EmployeeHeader({ title }) {
               <div style={{ display: 'flex', gap: 6, alignItems: 'center' }}>
                 <button
                   type="button"
-                  style={{ background: 'none', border: 'none', color: 'var(--emp-primary)', fontSize: '0.78rem', cursor: 'pointer', fontWeight: 600 }}
+                  style={{ background: 'none', border: 'none', color: 'var(--emp-primary)', fontSize: '0.78rem', cursor: 'pointer', fontWeight: 700 }}
                   onClick={() => markNotificationRead()}
                 >
                   Mark all read
                 </button>
-                <button className="emp-icon-btn" onClick={() => setNotifOpen(false)}>
+                <button className="emp-icon-btn" onClick={() => setNotifOpen(false)} aria-label="Close notifications">
                   <Icon name="cross" size={16} />
                 </button>
               </div>
             </div>
             {notifications.length === 0 ? (
-              <div style={{ textAlign: 'center', color: 'var(--emp-text-muted)', marginTop: 40, fontSize: '0.9rem' }}>
+              <div style={{ textAlign: 'center', color: 'var(--emp-text-muted)', marginTop: 40, fontSize: '0.88rem' }}>
                 No notifications or broadcasts yet.
               </div>
             ) : (
-              <div style={{ display: 'flex', flexDirection: 'column', gap: 8 }}>
+              <div style={{ display: 'flex', flexDirection: 'column', gap: 10 }}>
                 {notifications.slice(0, 8).map((n) => (
                   <div
                     key={n._id || n.id}
                     onClick={() => {
                       if (!n.read) markNotificationRead(n._id || n.id);
                     }}
-                    style={{
-                      padding: '10px',
-                      borderRadius: 8,
-                      border: '1px solid var(--emp-border)',
-                      background: n.read ? 'var(--emp-card-bg)' : '#f0fdf4',
-                      cursor: 'pointer',
-                    }}
+                    className={`emp-notif-card${n.read ? '' : ' unread'}`}
+                    style={{ padding: 12 }}
                   >
-                    <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'flex-start' }}>
-                      <div style={{ fontWeight: 700, fontSize: '0.85rem', color: 'var(--emp-text)' }}>{n.title}</div>
+                    <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'flex-start', gap: 8 }}>
+                      <div className="notif-title" style={{ fontSize: '0.86rem' }}>{n.title}</div>
                       {n.isBroadcast && (
-                        <span style={{ background: '#e0e7ff', color: '#3730a3', fontSize: '0.65rem', fontWeight: 800, padding: '1px 6px', borderRadius: 8 }}>
+                        <span className="emp-notif-broadcast-tag">
                           BROADCAST
                         </span>
                       )}
                     </div>
                     {n.message && (
-                      <div style={{ fontSize: '0.78rem', color: 'var(--emp-text-muted)', marginTop: 4, lineHeight: 1.3 }}>
+                      <div className="notif-msg" style={{ fontSize: '0.78rem', marginTop: 4 }}>
                         {n.message}
                       </div>
                     )}
-                    <div style={{ fontSize: '0.68rem', color: '#94a3b8', marginTop: 4 }}>
-                      {n.createdAt ? new Date(n.createdAt).toLocaleDateString() : n.time || 'Recently'}
+                    <div className="emp-notif-meta">
+                      <span>{n.createdAt ? new Date(n.createdAt).toLocaleDateString() : n.time || 'Recently'}</span>
                     </div>
                   </div>
                 ))}

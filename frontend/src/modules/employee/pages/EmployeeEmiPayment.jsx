@@ -451,36 +451,28 @@ export default function EmployeeEmiPayment() {
       </div>
 
       {/* 2. Frequency Filter Tabs (Daily, Weekly, Monthly) */}
-      <div className="emp-card" style={{ padding: '10px 14px', marginBottom: 12 }}>
-        <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: 8 }}>
-          <label style={{ fontSize: '0.85rem', fontWeight: 700, color: 'var(--emp-text)' }}>Collection Frequency:</label>
+      <div className="emp-card" style={{ padding: '12px 14px', marginBottom: 12 }}>
+        <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 10, marginBottom: 10 }}>
+          <label style={{ fontSize: '0.84rem', fontWeight: 700, color: 'var(--emp-text)', whiteSpace: 'nowrap' }}>Collection Frequency</label>
           <input
             type="date"
             value={date}
             onChange={(e) => setDate(e.target.value)}
-            style={{ fontSize: '0.78rem', padding: '4px 8px', border: '1px solid var(--emp-border)', borderRadius: 6 }}
+            className="emp-input"
+            style={{ width: 'auto', fontSize: '0.8rem', padding: '5px 10px', borderRadius: 8 }}
           />
         </div>
-        <div style={{ display: 'flex', gap: 6 }}>
+        <div className="emp-pill-tabs" style={{ marginBottom: 0 }}>
           {MODES.map((m) => (
             <button
               key={m.id}
               type="button"
+              className={`emp-pill-tab${mode === m.id ? ' active' : ''}`}
               onClick={() => {
                 setMode(m.id);
                 setActiveGroup(null);
               }}
-              style={{
-                flex: 1,
-                padding: '8px 4px',
-                borderRadius: 8,
-                fontWeight: 700,
-                fontSize: '0.82rem',
-                border: mode === m.id ? '2px solid var(--emp-primary)' : '1px solid var(--emp-border)',
-                background: mode === m.id ? 'var(--emp-primary)' : 'var(--emp-card-bg)',
-                color: mode === m.id ? '#fff' : 'var(--emp-text)',
-                cursor: 'pointer',
-              }}
+              style={{ padding: '7px 6px', fontSize: '0.8rem' }}
             >
               {m.label}
             </button>
@@ -632,33 +624,35 @@ export default function EmployeeEmiPayment() {
                     <div style={{
                       display: 'grid',
                       gridTemplateColumns: '1fr 1fr 1fr',
-                      gap: 6,
+                      gap: 8,
                       marginTop: 10,
-                      padding: '8px 10px',
-                      background: is100Percent ? '#bbf7d0' : 'var(--emp-bg-subtle, #f8fafc)',
-                      borderRadius: 8,
+                      padding: '10px 12px',
+                      background: is100Percent ? '#bbf7d0' : 'var(--emp-surface-subtle)',
+                      border: '1px solid var(--emp-border)',
+                      borderRadius: 10,
+                      alignItems: 'stretch',
                     }}>
-                      <div>
+                      <div style={{ display: 'flex', flexDirection: 'column', justifyContent: 'space-between', gap: 3 }}>
                         <div style={{ fontSize: '0.68rem', color: is100Percent ? '#166534' : 'var(--emp-text-muted)', fontWeight: 600 }}>
-                          Actual Collection (Whole Group):
+                          Actual (Group)
                         </div>
-                        <div style={{ fontSize: '1rem', fontWeight: 800, color: 'var(--emp-primary)' }}>
+                        <div style={{ fontSize: '0.98rem', fontWeight: 800, color: 'var(--emp-primary)' }}>
                           ₹{Number(g.actualCollection || g.totalDueAmount || 0).toLocaleString('en-IN')}
                         </div>
                       </div>
-                      <div style={{ textAlign: 'center' }}>
+                      <div style={{ textAlign: 'center', display: 'flex', flexDirection: 'column', justifyContent: 'space-between', gap: 3 }}>
                         <div style={{ fontSize: '0.68rem', color: is100Percent ? '#166534' : 'var(--emp-text-muted)', fontWeight: 600 }}>
-                          Collected:
+                          Collected
                         </div>
-                        <div style={{ fontSize: '1rem', fontWeight: 800, color: '#15803d' }}>
+                        <div style={{ fontSize: '0.98rem', fontWeight: 800, color: '#15803d' }}>
                           ₹{Number(g.totalCollectedToday || 0).toLocaleString('en-IN')}
                         </div>
                       </div>
-                      <div style={{ textAlign: 'right' }}>
+                      <div style={{ textAlign: 'right', display: 'flex', flexDirection: 'column', justifyContent: 'space-between', gap: 3 }}>
                         <div style={{ fontSize: '0.68rem', color: is100Percent ? '#166534' : '#b91c1c', fontWeight: 600 }}>
-                          Overdue (till today):
+                          Overdue
                         </div>
-                        <div style={{ fontSize: '1rem', fontWeight: 800, color: '#dc2626' }}>
+                        <div style={{ fontSize: '0.98rem', fontWeight: 800, color: '#dc2626' }}>
                           ₹{Number(g.oldDue || 0).toLocaleString('en-IN')}
                         </div>
                       </div>
@@ -788,22 +782,23 @@ export default function EmployeeEmiPayment() {
                   );
                   const isAllUnpaidChecked = unpaidMembers.length > 0 && unpaidMembers.every((m) => collectionMap[getLoanKey(m)]?.selected);
                   return (
-                    <label style={{ fontSize: '0.82rem', fontWeight: 700, display: 'flex', alignItems: 'center', gap: 6, cursor: unpaidMembers.length > 0 ? 'pointer' : 'default' }}>
+                    <label style={{ fontSize: '0.8rem', fontWeight: 700, display: 'inline-flex', alignItems: 'center', gap: 7, cursor: unpaidMembers.length > 0 ? 'pointer' : 'default', whiteSpace: 'nowrap' }}>
                       <input
                         type="checkbox"
                         checked={isAllUnpaidChecked}
                         disabled={unpaidMembers.length === 0}
                         onChange={(e) => handleSelectAll(e.target.checked, filteredGroupMembers)}
+                        style={{ width: 16, height: 16, accentColor: 'var(--emp-primary)', flexShrink: 0 }}
                       />
-                      Select All Unpaid {unpaidMembers.length < filteredGroupMembers.length ? `(${unpaidMembers.length} Unpaid)` : `(${filteredGroupMembers.length} Members)`}
+                      <span>Select All ({unpaidMembers.length < filteredGroupMembers.length ? `${unpaidMembers.length} Unpaid` : `${filteredGroupMembers.length}`})</span>
                     </label>
                   );
                 })()}
-                <div style={{ display: 'flex', alignItems: 'center', gap: 6 }}>
+                <div style={{ display: 'flex', alignItems: 'center', gap: 6, flexShrink: 0 }}>
                   <button
                     type="button"
                     className="emp-btn-secondary"
-                    style={{ fontSize: '0.72rem', padding: '2px 8px' }}
+                    style={{ fontSize: '0.72rem', padding: '4px 9px', whiteSpace: 'nowrap' }}
                     onClick={() => {
                       const reset = {};
                       groupMembers.forEach((m) => {
@@ -863,64 +858,68 @@ export default function EmployeeEmiPayment() {
                         style={{ marginTop: 4, width: 18, height: 18, cursor: (isAdvance || isPaidToday || isPending) ? 'not-allowed' : 'pointer' }}
                       />
 
-                      <div style={{ flex: 1 }}>
-                        <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'flex-start' }}>
-                          <div>
+                      <div style={{ flex: 1, minWidth: 0 }}>
+                        <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'flex-start', gap: 8 }}>
+                          <div style={{ minWidth: 0, flex: 1 }}>
                             <div style={{ fontWeight: 700, fontSize: '0.92rem', color: isPending ? '#c2410c' : isCollectedToday ? '#15803d' : 'var(--emp-text)' }}>
                               {m.memberName}
                               {m.isNpa && <span style={{ marginLeft: 6, fontSize: '0.66rem', padding: '1px 6px', background: '#fee2e2', color: '#991b1b', borderRadius: 4, fontWeight: 700 }}>NPA — tick him yourself</span>}
                             </div>
-                            <div style={{ fontSize: '0.75rem', color: 'var(--emp-text-muted)', marginTop: 1 }}>
+                            <div style={{ fontSize: '0.74rem', color: 'var(--emp-text-muted)', marginTop: 2 }}>
                               Code: <strong>{m.memberCode}</strong> • Loan A/c: <strong>{m.loanId}</strong>
                             </div>
                             {/* EMI Amount directly under member name */}
-                            <div style={{ fontSize: '0.8rem', color: '#059669', fontWeight: 700, marginTop: 2, display: 'flex', alignItems: 'center', gap: 6, flexWrap: 'wrap' }}>
-                              <span>EMI Amount: ₹{Number(m.emiAmount || m.suggestedAmount || 0).toLocaleString('en-IN')}</span>
+                            <div style={{ fontSize: '0.78rem', color: '#059669', fontWeight: 700, marginTop: 4, display: 'flex', alignItems: 'center', gap: 8, flexWrap: 'wrap' }}>
+                              <span>EMI: ₹{Number(m.emiAmount || m.suggestedAmount || 0).toLocaleString('en-IN')}</span>
                               {m.oldDue > 0 && (
-                                <span style={{ color: '#dc2626', fontWeight: 700, fontSize: '0.74rem' }}>
-                                  • Overdue: ₹{Number(m.oldDue).toLocaleString('en-IN')}
+                                <span style={{ color: '#dc2626', fontWeight: 700, fontSize: '0.72rem', background: '#fee2e2', padding: '1px 6px', borderRadius: 4 }}>
+                                  Overdue: ₹{Number(m.oldDue).toLocaleString('en-IN')}
                                 </span>
                               )}
                             </div>
-                            <div style={{ fontSize: '0.74rem', color: 'var(--emp-text-muted)', marginTop: 2 }}>
+                            <div style={{ fontSize: '0.73rem', color: 'var(--emp-text-muted)', marginTop: 3 }}>
                               <span>Total Due: <strong>₹{Number(m.totalDue || m.emiAmount).toLocaleString('en-IN')}</strong></span>
                               {m.todayPaidAmount > 0 && (
                                 <span style={{ color: '#16a34a', fontWeight: 700 }}> • Collected: ₹{Number(m.todayPaidAmount).toLocaleString('en-IN')}</span>
                               )}
                               {m.dueAmount > 0 && m.dueAmount !== (m.totalDue || m.emiAmount) && (
-                                <span style={{ color: '#dc2626', fontWeight: 700 }}> • Remaining Due: ₹{Number(m.dueAmount).toLocaleString('en-IN')}</span>
+                                <span style={{ color: '#dc2626', fontWeight: 700 }}> • Remaining: ₹{Number(m.dueAmount).toLocaleString('en-IN')}</span>
                               )}
                             </div>
                           </div>
 
-                          <div>
+                          <div style={{ flexShrink: 0, textAlign: 'right' }}>
                             {isAdvance ? (
-                              <span className="emp-badge emp-badge-warning" style={{ fontSize: '0.72rem' }}>
+                              <span className="emp-badge emp-badge-warning" style={{ fontSize: '0.7rem', whiteSpace: 'nowrap' }}>
                                 Advance ₹{m.advanceAmount}
                               </span>
                             ) : isPending ? (
-                              <span style={{ fontSize: '0.72rem', fontWeight: 800, color: '#c2410c', background: '#ffedd5', padding: '2px 8px', borderRadius: 6 }}>
-                                ✓ {PAY_MODE_LABEL[m.pendingPayMode] ? `${PAY_MODE_LABEL[m.pendingPayMode]} ` : ''}Paid ₹{m.pendingApprovalAmount || m.emiAmount} · approval pending
+                              <span style={{ display: 'inline-flex', alignItems: 'center', gap: 4, fontSize: '0.7rem', fontWeight: 800, color: '#c2410c', background: '#ffedd5', padding: '3px 8px', borderRadius: 6, whiteSpace: 'nowrap' }}>
+                                <Icon name="check" size={12} />
+                                <span>{PAY_MODE_LABEL[m.pendingPayMode] ? `${PAY_MODE_LABEL[m.pendingPayMode]} ` : ''}Paid ₹{m.pendingApprovalAmount || m.emiAmount} · pending</span>
                               </span>
                             ) : isCollectedToday ? (
-                              <span className="emp-badge emp-badge-success" style={{ fontSize: '0.72rem' }}>
-                                ✓ {PAY_MODE_LABEL[m.todayPayMode] ? `${PAY_MODE_LABEL[m.todayPayMode]} ` : ''}Paid
+                              <span className="emp-badge emp-badge-success" style={{ fontSize: '0.7rem', display: 'inline-flex', alignItems: 'center', gap: 4, whiteSpace: 'nowrap' }}>
+                                <Icon name="check" size={12} />
+                                <span>{PAY_MODE_LABEL[m.todayPayMode] ? `${PAY_MODE_LABEL[m.todayPayMode]} ` : ''}Paid</span>
                               </span>
                             ) : isNotDueYet ? (
-                              <span className="emp-badge emp-badge-secondary" style={{ fontSize: '0.72rem' }}>
-                                ⏳ 1st EMI: {m.firstDueDate || 'Upcoming'} (Not Due Today)
+                              <span className="emp-badge emp-badge-secondary" style={{ fontSize: '0.7rem', display: 'inline-flex', alignItems: 'center', gap: 4 }}>
+                                <Icon name="clock" size={12} />
+                                <span>1st EMI: {m.firstDueDate || 'Upcoming'}</span>
                               </span>
                             ) : m.dueAmount <= 0 ? (
-                              <span className="emp-badge emp-badge-secondary" style={{ fontSize: '0.72rem' }}>
+                              <span className="emp-badge emp-badge-secondary" style={{ fontSize: '0.7rem', whiteSpace: 'nowrap' }}>
                                 Up to date
                               </span>
                             ) : m.oldDue > 0 ? (
-                              <span style={{ fontSize: '0.72rem', fontWeight: 800, color: '#dc2626', background: '#fee2e2', padding: '2px 8px', borderRadius: 6 }}>
-                                Due ₹{m.dueAmount} (Overdue ₹{m.oldDue})
-                              </span>
+                              <div style={{ fontSize: '0.7rem', fontWeight: 800, color: '#dc2626', background: '#fee2e2', padding: '3px 8px', borderRadius: 6, lineHeight: 1.3 }}>
+                                <div>Due ₹{Number(m.dueAmount).toLocaleString('en-IN')}</div>
+                                <div style={{ fontSize: '0.65rem', opacity: 0.9 }}>Overdue ₹{Number(m.oldDue).toLocaleString('en-IN')}</div>
+                              </div>
                             ) : (
-                              <span style={{ fontSize: '0.72rem', fontWeight: 800, color: '#059669', background: '#ecfdf5', padding: '2px 8px', borderRadius: 6 }}>
-                                Due ₹{m.dueAmount}
+                              <span style={{ fontSize: '0.7rem', fontWeight: 800, color: '#059669', background: '#ecfdf5', padding: '3px 8px', borderRadius: 6, whiteSpace: 'nowrap' }}>
+                                Due ₹{Number(m.dueAmount).toLocaleString('en-IN')}
                               </span>
                             )}
                           </div>
@@ -958,44 +957,67 @@ export default function EmployeeEmiPayment() {
                 className="emp-card"
                 style={{
                   position: 'sticky',
-                  bottom: 70,
-                  boxShadow: '0 -4px 12px rgba(0,0,0,0.1)',
+                  bottom: 66,
+                  boxShadow: 'var(--emp-shadow-lg)',
+                  borderTop: '2.5px solid var(--emp-primary)',
                   zIndex: 20,
                   marginTop: 10,
-                  padding: 12,
+                  padding: '12px 14px',
                 }}
               >
-                <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: 8 }}>
+                <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 10, marginBottom: 10 }}>
                   <div>
-                    <div style={{ fontSize: '0.72rem', color: 'var(--emp-text-muted)' }}>Payment Mode:</div>
-                    <div style={{ display: 'flex', gap: 6, marginTop: 2, alignItems: 'center' }}>
-                      <select
-                        value={payMode}
-                        onChange={(e) => {
-                          setPayMode(e.target.value);
-                          if (e.target.value === 'upi') handleOpenQr();
+                    <div style={{ fontSize: '0.7rem', fontWeight: 700, color: 'var(--emp-text-muted)', marginBottom: 4, textTransform: 'uppercase', letterSpacing: '0.04em' }}>Payment Mode</div>
+                    <div style={{ display: 'inline-flex', gap: 4, padding: 3, borderRadius: 10, background: 'var(--emp-surface-subtle)', border: '1px solid var(--emp-border)' }}>
+                      <button
+                        type="button"
+                        onClick={() => setPayMode('cash')}
+                        style={{
+                          border: 'none',
+                          borderRadius: 7,
+                          padding: '5px 10px',
+                          fontSize: '0.78rem',
+                          fontWeight: 700,
+                          cursor: 'pointer',
+                          display: 'inline-flex',
+                          alignItems: 'center',
+                          gap: 5,
+                          background: payMode === 'cash' ? 'var(--emp-primary)' : 'transparent',
+                          color: payMode === 'cash' ? '#fff' : 'var(--emp-text-muted)',
                         }}
-                        style={{ fontSize: '0.8rem', padding: '4px 8px', borderRadius: 6, border: '1px solid var(--emp-border)' }}
                       >
-                        <option value="cash">Cash</option>
-                        <option value="upi">Online (QR Code)</option>
-                      </select>
-                      {payMode === 'upi' && (
-                        <button
-                          type="button"
-                          className="emp-btn-primary"
-                          style={{ padding: '4px 8px', fontSize: '0.75rem', background: '#059669' }}
-                          onClick={handleOpenQr}
-                        >
-                          View QR
-                        </button>
-                      )}
+                        <Icon name="cash" size={13} />
+                        <span>Cash</span>
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setPayMode('upi');
+                          handleOpenQr();
+                        }}
+                        style={{
+                          border: 'none',
+                          borderRadius: 7,
+                          padding: '5px 10px',
+                          fontSize: '0.78rem',
+                          fontWeight: 700,
+                          cursor: 'pointer',
+                          display: 'inline-flex',
+                          alignItems: 'center',
+                          gap: 5,
+                          background: payMode === 'upi' ? 'var(--emp-primary)' : 'transparent',
+                          color: payMode === 'upi' ? '#fff' : 'var(--emp-text-muted)',
+                        }}
+                      >
+                        <Icon name="qrcode" size={13} />
+                        <span>Online QR</span>
+                      </button>
                     </div>
                   </div>
 
                   <div style={{ textAlign: 'right' }}>
-                    <div style={{ fontSize: '0.72rem', color: 'var(--emp-text-muted)' }}>Total to Save:</div>
-                    <div style={{ fontSize: '1.25rem', fontWeight: 800, color: '#059669' }}>
+                    <div style={{ fontSize: '0.7rem', fontWeight: 700, color: 'var(--emp-text-muted)', textTransform: 'uppercase', letterSpacing: '0.04em' }}>Total to Save</div>
+                    <div style={{ fontSize: '1.35rem', fontWeight: 800, color: 'var(--emp-success)', lineHeight: 1.2 }}>
                       ₹{Number(totalSelectedCollection).toLocaleString('en-IN')}
                     </div>
                   </div>
@@ -1004,11 +1026,12 @@ export default function EmployeeEmiPayment() {
                 <button
                   type="button"
                   className="emp-btn-primary"
-                  style={{ width: '100%', padding: '12px', fontSize: '0.95rem', fontWeight: 800 }}
+                  style={{ width: '100%', padding: '12px', fontSize: '0.95rem', fontWeight: 800, display: 'inline-flex', alignItems: 'center', justifyContent: 'center', gap: 8 }}
                   onClick={handleSaveCollection}
                   disabled={submitting || totalSelectedCollection <= 0}
                 >
-                  {submitting ? 'Saving Collections...' : payMode === 'upi' ? '▦ Make QR for the ticked members' : '✓ Done / Save Group EMI'}
+                  {!submitting && <Icon name={payMode === 'upi' ? 'qrcode' : 'checkcircle'} size={17} />}
+                  <span>{submitting ? 'Saving Collections...' : payMode === 'upi' ? 'Make QR for the ticked members' : 'Done / Save Group EMI'}</span>
                 </button>
               </div>
             </div>
@@ -1177,44 +1200,67 @@ export default function EmployeeEmiPayment() {
                 className="emp-card"
                 style={{
                   position: 'sticky',
-                  bottom: 70,
-                  boxShadow: '0 -4px 12px rgba(0,0,0,0.1)',
+                  bottom: 66,
+                  boxShadow: 'var(--emp-shadow-lg)',
+                  borderTop: '2.5px solid var(--emp-primary)',
                   zIndex: 20,
                   marginTop: 10,
-                  padding: 12,
+                  padding: '12px 14px',
                 }}
               >
-                <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: 8 }}>
+                <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 10, marginBottom: 10 }}>
                   <div>
-                    <div style={{ fontSize: '0.72rem', color: 'var(--emp-text-muted)' }}>Payment Mode:</div>
-                    <div style={{ display: 'flex', gap: 6, marginTop: 2, alignItems: 'center' }}>
-                      <select
-                        value={payMode}
-                        onChange={(e) => {
-                          setPayMode(e.target.value);
-                          if (e.target.value === 'upi') handleOpenQr();
+                    <div style={{ fontSize: '0.7rem', fontWeight: 700, color: 'var(--emp-text-muted)', marginBottom: 4, textTransform: 'uppercase', letterSpacing: '0.04em' }}>Payment Mode</div>
+                    <div style={{ display: 'inline-flex', gap: 4, padding: 3, borderRadius: 10, background: 'var(--emp-surface-subtle)', border: '1px solid var(--emp-border)' }}>
+                      <button
+                        type="button"
+                        onClick={() => setPayMode('cash')}
+                        style={{
+                          border: 'none',
+                          borderRadius: 7,
+                          padding: '5px 10px',
+                          fontSize: '0.78rem',
+                          fontWeight: 700,
+                          cursor: 'pointer',
+                          display: 'inline-flex',
+                          alignItems: 'center',
+                          gap: 5,
+                          background: payMode === 'cash' ? 'var(--emp-primary)' : 'transparent',
+                          color: payMode === 'cash' ? '#fff' : 'var(--emp-text-muted)',
                         }}
-                        style={{ fontSize: '0.8rem', padding: '4px 8px', borderRadius: 6, border: '1px solid var(--emp-border)' }}
                       >
-                        <option value="cash">Cash</option>
-                        <option value="upi">Online (QR Code)</option>
-                      </select>
-                      {payMode === 'upi' && (
-                        <button
-                          type="button"
-                          className="emp-btn-primary"
-                          style={{ padding: '4px 8px', fontSize: '0.75rem', background: '#059669' }}
-                          onClick={handleOpenQr}
-                        >
-                          View QR
-                        </button>
-                      )}
+                        <Icon name="cash" size={13} />
+                        <span>Cash</span>
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setPayMode('upi');
+                          handleOpenQr();
+                        }}
+                        style={{
+                          border: 'none',
+                          borderRadius: 7,
+                          padding: '5px 10px',
+                          fontSize: '0.78rem',
+                          fontWeight: 700,
+                          cursor: 'pointer',
+                          display: 'inline-flex',
+                          alignItems: 'center',
+                          gap: 5,
+                          background: payMode === 'upi' ? 'var(--emp-primary)' : 'transparent',
+                          color: payMode === 'upi' ? '#fff' : 'var(--emp-text-muted)',
+                        }}
+                      >
+                        <Icon name="qrcode" size={13} />
+                        <span>Online QR</span>
+                      </button>
                     </div>
                   </div>
 
                   <div style={{ textAlign: 'right' }}>
-                    <div style={{ fontSize: '0.72rem', color: 'var(--emp-text-muted)' }}>Total to Save:</div>
-                    <div style={{ fontSize: '1.25rem', fontWeight: 800, color: '#059669' }}>
+                    <div style={{ fontSize: '0.7rem', fontWeight: 700, color: 'var(--emp-text-muted)', textTransform: 'uppercase', letterSpacing: '0.04em' }}>Total to Save</div>
+                    <div style={{ fontSize: '1.35rem', fontWeight: 800, color: 'var(--emp-success)', lineHeight: 1.2 }}>
                       ₹{Number(totalSelectedCollection).toLocaleString('en-IN')}
                     </div>
                   </div>
@@ -1223,11 +1269,12 @@ export default function EmployeeEmiPayment() {
                 <button
                   type="button"
                   className="emp-btn-primary"
-                  style={{ width: '100%', padding: '12px', fontSize: '0.95rem', fontWeight: 800 }}
+                  style={{ width: '100%', padding: '12px', fontSize: '0.95rem', fontWeight: 800, display: 'inline-flex', alignItems: 'center', justifyContent: 'center', gap: 8 }}
                   onClick={handleSaveCollection}
                   disabled={submitting || totalSelectedCollection <= 0 || isSunday}
                 >
-                  {submitting ? 'Saving Collections...' : isSunday ? '⚠️ Blocked on Sundays' : payMode === 'upi' ? '▦ Make QR for the ticked members' : '✓ Done / Save Collection'}
+                  {!submitting && <Icon name={isSunday ? 'alert' : payMode === 'upi' ? 'qrcode' : 'checkcircle'} size={17} />}
+                  <span>{submitting ? 'Saving Collections...' : isSunday ? 'Blocked on Sundays' : payMode === 'upi' ? 'Make QR for the ticked members' : 'Done / Save Collection'}</span>
                 </button>
               </div>
             </div>

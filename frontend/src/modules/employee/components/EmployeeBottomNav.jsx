@@ -63,26 +63,20 @@ export default function EmployeeBottomNav() {
       {/* Action sheet popup */}
       {actionsOpen && (
         <div
-          style={{ position: 'fixed', inset: 0, zIndex: 90, background: 'rgba(0,0,0,0.5)', display: 'flex', alignItems: 'flex-end', justifyContent: 'center' }}
+          className="emp-sheet-backdrop"
           onClick={() => setActionsOpen(false)}
         >
           <div
-            style={{
-              width: '100%',
-              maxWidth: 480,
-              background: 'var(--emp-card-bg)',
-              borderTopLeftRadius: 20,
-              borderTopRightRadius: 20,
-              padding: '20px 16px 36px',
-              boxSizing: 'border-box',
-              borderTop: '3px solid var(--emp-primary)'
-            }}
+            className="emp-sheet-panel"
             onClick={(e) => e.stopPropagation()}
           >
-            <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: 16 }}>
+            <div className="emp-sheet-handle" />
+            <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: 14 }}>
               <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
-                <Icon name="layers" size={18} style={{ color: 'var(--emp-primary)' }} />
-                <strong style={{ fontSize: '1.05rem', color: 'var(--emp-text)' }}>Quick Actions</strong>
+                <span style={{ width: 28, height: 28, borderRadius: 8, background: 'var(--emp-primary-light)', color: 'var(--emp-primary)', display: 'inline-flex', alignItems: 'center', justifyContent: 'center' }}>
+                  <Icon name="layers" size={16} />
+                </span>
+                <strong style={{ fontSize: '1rem', color: 'var(--emp-text)', fontWeight: 800 }}>Quick Actions</strong>
               </div>
               <button className="emp-icon-btn" onClick={() => setActionsOpen(false)} aria-label="Close">
                 <Icon name="cross" size={16} />

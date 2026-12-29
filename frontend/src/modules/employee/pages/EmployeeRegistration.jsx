@@ -77,10 +77,12 @@ export default function EmployeeRegistration() {
   }
 
   return (
-    <div style={{ padding: '24px 16px', maxWidth: 420, margin: '0 auto' }}>
+    <div style={{ padding: '28px 16px', maxWidth: 420, margin: '0 auto' }}>
       <div style={{ textAlign: 'center', marginBottom: 20 }}>
-        <img src="/logo.png" alt="Udgam" style={{ height: 40, borderRadius: 8, marginBottom: 8 }} />
-        <h2 style={{ margin: 0, fontSize: '1.3rem', fontWeight: 800 }}>Create Employee mPIN</h2>
+        <div style={{ width: 60, height: 60, margin: '0 auto 12px', borderRadius: 16, background: 'var(--emp-card-bg)', border: '1px solid var(--emp-border)', boxShadow: 'var(--emp-shadow)', display: 'flex', alignItems: 'center', justifyContent: 'center' }}>
+          <img src="/logo.png" alt="Udgam" style={{ height: 38, borderRadius: 8 }} />
+        </div>
+        <h2 style={{ margin: 0, fontSize: '1.32rem', fontWeight: 800, color: 'var(--emp-text)' }}>Create Employee mPIN</h2>
         <p style={{ margin: '4px 0 0', color: 'var(--emp-text-muted)', fontSize: '0.85rem' }}>
           Verify your staff account and set a secure 4-digit mPIN
         </p>
@@ -122,61 +124,31 @@ export default function EmployeeRegistration() {
       )}
 
       {!foundEmp ? (
-        <div className="emp-card" style={{ borderTop: '4px solid var(--emp-primary)' }}>
+        <div className="emp-card" style={{ borderTop: '4px solid var(--emp-primary)', padding: 18 }}>
           {/* Tab selection */}
-          <div style={{ display: 'flex', borderBottom: '1px solid var(--emp-border)', marginBottom: 16 }}>
+          <div className="emp-pill-tabs">
             <button
               type="button"
-              className="emp-btn secondary sm"
-              style={{
-                flex: 1,
-                borderBottom: tab === 'phone' ? '2px solid var(--emp-primary)' : 'none',
-                borderRadius: 0,
-                fontWeight: tab === 'phone' ? 700 : 500,
-                display: 'inline-flex',
-                alignItems: 'center',
-                justifyContent: 'center',
-                gap: 6
-              }}
+              className={`emp-pill-tab${tab === 'phone' ? ' active' : ''}`}
               onClick={() => { setTab('phone'); setIdentifier(''); setError(''); }}
             >
-              <Icon name="phone" size={15} />
+              <Icon name="phone" size={14} />
               <span>Mobile</span>
             </button>
             <button
               type="button"
-              className="emp-btn secondary sm"
-              style={{
-                flex: 1,
-                borderBottom: tab === 'code' ? '2px solid var(--emp-primary)' : 'none',
-                borderRadius: 0,
-                fontWeight: tab === 'code' ? 700 : 500,
-                display: 'inline-flex',
-                alignItems: 'center',
-                justifyContent: 'center',
-                gap: 6
-              }}
+              className={`emp-pill-tab${tab === 'code' ? ' active' : ''}`}
               onClick={() => { setTab('code'); setIdentifier(''); setError(''); }}
             >
-              <Icon name="hash" size={15} />
+              <Icon name="hash" size={14} />
               <span>Staff ID</span>
             </button>
             <button
               type="button"
-              className="emp-btn secondary sm"
-              style={{
-                flex: 1,
-                borderBottom: tab === 'email' ? '2px solid var(--emp-primary)' : 'none',
-                borderRadius: 0,
-                fontWeight: tab === 'email' ? 700 : 500,
-                display: 'inline-flex',
-                alignItems: 'center',
-                justifyContent: 'center',
-                gap: 6
-              }}
+              className={`emp-pill-tab${tab === 'email' ? ' active' : ''}`}
               onClick={() => { setTab('email'); setIdentifier(''); setError(''); }}
             >
-              <Icon name="mail" size={15} />
+              <Icon name="mail" size={14} />
               <span>Email</span>
             </button>
           </div>

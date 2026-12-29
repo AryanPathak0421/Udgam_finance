@@ -759,7 +759,8 @@ export default function EmployeeMemberKyc() {
                           onClick={() => setCameraDoc({ docFieldKey, title: doc.name || doc.type, facing: /photo/i.test(docFieldKey) && !/aadhaar|pan|sign|joint/i.test(docFieldKey) ? 'user' : 'environment' })}
                           disabled={reuploadBusy}
                         >
-                          📸 {reuploadBusy ? 'Uploading...' : 'Live Camera'}
+                          <Icon name="camera" size={14} />
+                          <span>{reuploadBusy ? 'Uploading...' : 'Live Camera'}</span>
                         </button>
 
                         {/* Upload / Re-Upload File Fallback Button */}

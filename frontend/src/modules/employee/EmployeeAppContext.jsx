@@ -1,5 +1,6 @@
 import React, { createContext, useContext, useState, useEffect } from 'react';
 import { api } from '../../api/client.js';
+import { getLanguage, setLanguage, LANGUAGE_EVENT } from '../../lib/language.js';
 
 export const EmployeeAppContext = createContext(null);
 
@@ -102,7 +103,7 @@ export function EmployeeAppProvider({ children }) {
     }
   });
 
-  const [lang, setLang] = useState(() => localStorage.getItem('udgam_emp_lang') || 'hi');
+  const [lang, setLang] = useState(() => (getLanguage('/employee') === 'hi' ? 'hi' : 'en'));
   const [theme, setTheme] = useState(() => localStorage.getItem('udgam_emp_theme') || 'light');
   const [notifications, setNotifications] = useState([]);
   const [unreadCount, setUnreadCount] = useState(0);
@@ -134,14 +135,20 @@ export function EmployeeAppProvider({ children }) {
   };
 
   useEffect(() => {
-    localStorage.setItem('udgam_emp_lang', lang);
-  }, [lang]);
+    const syncLang = () => setLang(getLanguage('/employee') === 'hi' ? 'hi' : 'en');
+    window.addEventListener(LANGUAGE_EVENT, syncLang);
+    return () => window.removeEventListener(LANGUAGE_EVENT, syncLang);
+  }, []);
 
   useEffect(() => {
     localStorage.setItem('udgam_emp_theme', theme);
   }, [theme]);
 
-  const toggleLang = () => setLang((l) => (l === 'hi' ? 'en' : 'hi'));
+  const toggleLang = () => {
+    const next = lang === 'hi' ? 'en' : 'hi';
+    setLang(next);
+    setLanguage(next);
+  };
   const toggleTheme = () => setTheme((t) => (t === 'light' ? 'dark' : 'light'));
   const t = (key) => TRANSLATIONS[lang]?.[key] || TRANSLATIONS.en[key] || key;
 

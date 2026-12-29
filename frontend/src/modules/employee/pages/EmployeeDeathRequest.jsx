@@ -521,7 +521,7 @@ export default function EmployeeDeathRequest() {
                     onClick={() => startLiveCamera('environment')}
                   >
                     <Icon name="camera" size={18} />
-                    <span>{houseVisitPhoto ? '📷 Retake via Live Camera' : '📷 Take House Visit Live Photo'}</span>
+                    <span>{houseVisitPhoto ? 'Retake via Live Camera' : 'Take House Visit Live Photo'}</span>
                   </button>
                 </div>
                 {houseVisitPhoto && (

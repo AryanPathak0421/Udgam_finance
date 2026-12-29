@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState } from 'react';
 import { compressImage } from '../../../utils/image.js';
+import Icon from '../../../components/Icon.jsx';
 
 /**
  * Reusable In-App Live Camera Modal for the Employee App.
@@ -119,13 +120,16 @@ export default function EmpLiveCameraModal({
     >
       <div style={{ width: '100%', maxWidth: 440, display: 'flex', flexDirection: 'column', gap: 12 }}>
         <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', color: '#fff' }}>
-          <span style={{ fontWeight: 700, fontSize: '0.95rem' }}>📸 {title}</span>
+          <span style={{ fontWeight: 700, fontSize: '0.95rem', display: 'inline-flex', alignItems: 'center', gap: 8 }}>
+            <Icon name="camera" size={18} />
+            <span>{title}</span>
+          </span>
           <button
             type="button"
             onClick={() => { stopStream(); onClose?.(); }}
-            style={{ background: 'transparent', border: 'none', color: '#fff', fontSize: '1.25rem', cursor: 'pointer' }}
+            style={{ background: 'transparent', border: 'none', color: '#fff', fontSize: '1.25rem', cursor: 'pointer', display: 'inline-flex', alignItems: 'center' }}
           >
-            ✕
+            <Icon name="cross" size={18} />
           </button>
         </div>
 
@@ -146,9 +150,10 @@ export default function EmpLiveCameraModal({
                 type="button"
                 className="emp-btn-primary"
                 onClick={() => fallbackRef.current?.click()}
-                style={{ padding: '10px 18px', fontWeight: 700 }}
+                style={{ padding: '10px 18px', fontWeight: 700, display: 'inline-flex', alignItems: 'center', justifyContent: 'center', gap: 8 }}
               >
-                📷 Open Device Camera
+                <Icon name="camera" size={17} />
+                <span>Open Device Camera</span>
               </button>
             )}
           </div>
@@ -170,20 +175,22 @@ export default function EmpLiveCameraModal({
               <button
                 type="button"
                 className="emp-btn-primary"
-                style={{ padding: '12px 24px', fontSize: '1rem', fontWeight: 800, flex: 1 }}
+                style={{ padding: '12px 24px', fontSize: '1rem', fontWeight: 800, flex: 1, display: 'inline-flex', alignItems: 'center', justifyContent: 'center', gap: 8 }}
                 disabled={!ready}
                 onClick={handleCapture}
               >
-                📸 Capture Photo
+                <Icon name="camera" size={18} />
+                <span>Capture Photo</span>
               </button>
               <button
                 type="button"
                 className="emp-btn-secondary"
-                style={{ padding: '12px 14px', fontSize: '0.9rem', color: '#fff', borderColor: '#475569', background: '#1e293b' }}
+                style={{ padding: '12px 14px', fontSize: '0.9rem', color: '#fff', borderColor: '#475569', background: '#1e293b', display: 'inline-flex', alignItems: 'center', justifyContent: 'center', gap: 6 }}
                 onClick={handleSwitch}
                 title="Switch Camera (Front/Back)"
               >
-                🔄 Switch
+                <Icon name="refresh" size={16} />
+                <span>Switch</span>
               </button>
             </>
           )}
@@ -191,10 +198,11 @@ export default function EmpLiveCameraModal({
             <button
               type="button"
               className="emp-btn-secondary"
-              style={{ padding: '12px 14px', fontSize: '0.82rem', color: '#cbd5e1', borderColor: '#475569', background: '#1e293b' }}
+              style={{ padding: '12px 14px', fontSize: '0.82rem', color: '#cbd5e1', borderColor: '#475569', background: '#1e293b', display: 'inline-flex', alignItems: 'center', justifyContent: 'center', gap: 6 }}
               onClick={() => fallbackRef.current?.click()}
             >
-              📷 System Camera
+              <Icon name="camera" size={15} />
+              <span>System Camera</span>
             </button>
           )}
           <button

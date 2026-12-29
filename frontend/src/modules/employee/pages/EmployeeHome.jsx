@@ -148,23 +148,27 @@ export default function EmployeeHome() {
           <span style={{ fontSize: '0.75rem', fontWeight: 500, color: 'var(--emp-text-muted)' }}>Last 6 Months</span>
         </div>
         {loading ? (
-          <div style={{ textAlign: 'center', padding: 20, color: 'var(--emp-text-muted)', fontSize: '0.88rem' }}>Loading analytics…</div>
+          <div style={{ display: 'flex', alignItems: 'flex-end', justifyContent: 'space-around', height: 140, paddingTop: 12 }}>
+            {[42, 68, 55, 84, 62, 92].map((h, i) => (
+              <div key={i} className="emp-skeleton" style={{ width: 22, height: `${h}px` }} />
+            ))}
+          </div>
         ) : (
-          <div style={{ display: 'flex', alignItems: 'flex-end', justifyContent: 'space-around', height: 140, paddingTop: 10, borderBottom: '1px solid var(--emp-border)' }}>
+          <div style={{ display: 'flex', alignItems: 'flex-end', justifyContent: 'space-around', height: 142, paddingTop: 10, borderBottom: '1px solid var(--emp-border)', backgroundImage: 'repeating-linear-gradient(to top, transparent 0, transparent 34px, var(--emp-border) 34px, var(--emp-border) 35px)' }}>
             {graph.map((g) => {
               const maxVal = Math.max(...graph.map((x) => Math.max(x.collected, x.disbursed)), 1000);
               const colH = Math.max(8, Math.round((g.collected / maxVal) * 100));
               const disbH = Math.max(8, Math.round((g.disbursed / maxVal) * 100));
               return (
                 <div key={g.month} style={{ display: 'flex', flexDirection: 'column', alignItems: 'center', gap: 4, width: '14%' }}>
-                  <div style={{ display: 'flex', gap: 3, alignItems: 'flex-end', height: 100 }}>
+                  <div style={{ display: 'flex', gap: 4, alignItems: 'flex-end', height: 100 }}>
                     <div
                       title={`Collected: ₹${g.collected}`}
-                      style={{ width: 8, height: `${colH}px`, background: 'var(--emp-success)', borderRadius: '3px 3px 0 0' }}
+                      style={{ width: 9, height: `${colH}px`, background: 'var(--emp-success)', borderRadius: '4px 4px 0 0', transition: 'height 0.25s ease' }}
                     />
                     <div
                       title={`Disbursed: ₹${g.disbursed}`}
-                      style={{ width: 8, height: `${disbH}px`, background: 'var(--emp-primary)', borderRadius: '3px 3px 0 0' }}
+                      style={{ width: 9, height: `${disbH}px`, background: 'var(--emp-primary)', borderRadius: '4px 4px 0 0', transition: 'height 0.25s ease' }}
                     />
                   </div>
                   <span style={{ fontSize: '0.68rem', color: 'var(--emp-text-muted)', whiteSpace: 'nowrap', fontWeight: 600 }}>{g.label}</span>
@@ -211,7 +215,7 @@ export default function EmployeeHome() {
             </div>
           </div>
           <span style={{ fontSize: '0.7rem', padding: '2px 8px', borderRadius: 10, background: 'rgba(94, 234, 212, 0.15)', color: '#5eead4', fontWeight: 700, border: '1px solid rgba(94, 234, 212, 0.3)' }}>
-            3 Categories
+            4 Categories
           </span>
         </div>
 
@@ -319,10 +323,10 @@ export default function EmployeeHome() {
         </div>
       </div>
 
-      {/* Main Operations Grid */}
-      <h4 style={{ margin: '18px 0 10px', fontSize: '0.92rem', textTransform: 'uppercase', letterSpacing: 0.5, color: 'var(--emp-text-muted)', fontWeight: 700 }}>
-        Financial & Field Operations
-      </h4>
+      {/* Categorized Operations Grid */}
+      <div className="emp-section-header">
+        <span>Collections &amp; Recovery</span>
+      </div>
       <div className="emp-actions-grid">
         <div className="emp-action-tile" onClick={() => navigate('/employee/emi-payment')}>
           <div className="tile-icon" style={{ color: 'var(--emp-primary)' }}>
@@ -339,10 +343,24 @@ export default function EmployeeHome() {
         </div>
 
         <div className="emp-action-tile" onClick={() => navigate('/employee/npa-recovery')}>
-          <div className="tile-icon" style={{ color: 'var(--emp-danger)' }}>
+          <div className="tile-icon" style={{ color: 'var(--emp-danger)', backgroundColor: 'var(--emp-danger-light)' }}>
             <Icon name="alert" size={22} />
           </div>
           <div className="tile-title">NPA Recovery</div>
+        </div>
+
+        <div className="emp-action-tile" onClick={() => navigate('/employee/today-due')}>
+          <div className="tile-icon" style={{ color: 'var(--emp-primary)' }}>
+            <Icon name="calendar" size={22} />
+          </div>
+          <div className="tile-title">{t('due_list')}</div>
+        </div>
+
+        <div className="emp-action-tile" onClick={() => navigate('/employee/collection-history')}>
+          <div className="tile-icon" style={{ color: 'var(--emp-primary)' }}>
+            <Icon name="cash" size={22} />
+          </div>
+          <div className="tile-title">{t('collection_history')}</div>
         </div>
 
         <div className="emp-action-tile" onClick={() => navigate('/employee/track-loan')}>
@@ -351,7 +369,12 @@ export default function EmployeeHome() {
           </div>
           <div className="tile-title">Track Loans</div>
         </div>
+      </div>
 
+      <div className="emp-section-header">
+        <span>Members &amp; Loans</span>
+      </div>
+      <div className="emp-actions-grid">
         <div className="emp-action-tile" onClick={() => navigate('/employee/new-member')}>
           <div className="tile-icon" style={{ color: 'var(--emp-primary)' }}>
             <Icon name="userplus" size={22} />
@@ -396,7 +419,7 @@ export default function EmployeeHome() {
 
         {isBmOrSbm && (
           <div className="emp-action-tile" onClick={() => navigate('/employee/bm-personal-loans')}>
-            <div className="tile-icon" style={{ color: '#0284c7' }}>
+            <div className="tile-icon" style={{ color: '#0284c7', backgroundColor: 'rgba(2, 132, 199, 0.12)' }}>
               <Icon name="shield" size={22} />
             </div>
             <div className="tile-title">Personal Loan Verify (BM)</div>
@@ -408,20 +431,6 @@ export default function EmployeeHome() {
             <Icon name="product" size={22} />
           </div>
           <div className="tile-title">Product Loan</div>
-        </div>
-
-        <div className="emp-action-tile" onClick={() => navigate('/employee/collection-history')}>
-          <div className="tile-icon" style={{ color: 'var(--emp-primary)' }}>
-            <Icon name="cash" size={22} />
-          </div>
-          <div className="tile-title">{t('collection_history')}</div>
-        </div>
-
-        <div className="emp-action-tile" onClick={() => navigate('/employee/today-due')}>
-          <div className="tile-icon" style={{ color: 'var(--emp-primary)' }}>
-            <Icon name="calendar" size={22} />
-          </div>
-          <div className="tile-title">{t('due_list')}</div>
         </div>
 
         <div className="emp-action-tile" onClick={() => navigate('/employee/synopsis')}>
@@ -445,6 +454,25 @@ export default function EmployeeHome() {
           <div className="tile-title">Savings &amp; Returns</div>
         </div>
 
+        <div className="emp-action-tile" onClick={() => navigate('/employee/civil-check')}>
+          <div className="tile-icon" style={{ color: '#0284c7', backgroundColor: 'rgba(2, 132, 199, 0.12)' }}>
+            <Icon name="shield-check" size={22} />
+          </div>
+          <div className="tile-title">Civil Score Check</div>
+        </div>
+
+        <div className="emp-action-tile" onClick={() => navigate('/employee/death-request')}>
+          <div className="tile-icon" style={{ color: '#dc2626', backgroundColor: 'var(--emp-danger-light)' }}>
+            <Icon name="file-text" size={22} />
+          </div>
+          <div className="tile-title">Death Request</div>
+        </div>
+      </div>
+
+      <div className="emp-section-header">
+        <span>Field, Reports &amp; HR</span>
+      </div>
+      <div className="emp-actions-grid">
         <div className="emp-action-tile" onClick={() => navigate('/employee/reports')}>
           <div className="tile-icon" style={{ color: 'var(--emp-primary)' }}>
             <Icon name="chart" size={22} />
@@ -494,22 +522,8 @@ export default function EmployeeHome() {
           <div className="tile-title">Tasks &amp; Follow-up</div>
         </div>
 
-        <div className="emp-action-tile" onClick={() => navigate('/employee/civil-check')}>
-          <div className="tile-icon" style={{ color: '#0284c7' }}>
-            <Icon name="shield-check" size={22} />
-          </div>
-          <div className="tile-title">Civil Score Check</div>
-        </div>
-
-        <div className="emp-action-tile" onClick={() => navigate('/employee/death-request')}>
-          <div className="tile-icon" style={{ color: '#dc2626' }}>
-            <Icon name="file-text" size={22} />
-          </div>
-          <div className="tile-title">Death Request</div>
-        </div>
-
         <div className="emp-action-tile" onClick={() => navigate('/employee/notifications')}>
-          <div className="tile-icon" style={{ color: '#8b5cf6' }}>
+          <div className="tile-icon" style={{ color: '#8b5cf6', backgroundColor: 'rgba(139, 92, 246, 0.12)' }}>
             <Icon name="bell" size={22} />
           </div>
           <div className="tile-title">Notifications</div>

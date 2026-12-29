@@ -270,7 +270,7 @@ export default function EmployeeAttendance() {
                   disabled={cameraBusy}
                 >
                   <Icon name="camera" size={18} />
-                  <span>{photo ? '📷 Retake via Live Camera' : '📷 Take First Meeting Live Photo'}</span>
+                  <span>{photo ? 'Retake via Live Camera' : 'Take First Meeting Live Photo'}</span>
                 </button>
               </div>
 
@@ -372,11 +372,19 @@ export default function EmployeeAttendance() {
               }}
               disabled={submitting || !photo || Boolean(timingInfo?.isLocked)}
             >
-              {timingInfo?.isLocked
-                ? '🔒 Attendance Locked (Outside Allowed Hours)'
-                : submitting
-                ? 'Marking Presence...'
-                : '✓ Mark First Meeting Present'}
+              {timingInfo?.isLocked ? (
+                <span style={{ display: 'inline-flex', alignItems: 'center', justifyContent: 'center', gap: 6 }}>
+                  <Icon name="lock" size={16} />
+                  <span>Attendance Locked (Outside Allowed Hours)</span>
+                </span>
+              ) : submitting ? (
+                'Marking Presence...'
+              ) : (
+                <span style={{ display: 'inline-flex', alignItems: 'center', justifyContent: 'center', gap: 6 }}>
+                  <Icon name="checkcircle" size={16} />
+                  <span>Mark First Meeting Present</span>
+                </span>
+              )}
             </button>
           </form>
         </div>

@@ -306,8 +306,10 @@ export default function EmployeeTodayDue() {
         </div>
       ) : filteredItems.length === 0 ? (
         <div className="emp-card" style={{ textAlign: 'center', padding: '30px 16px', color: 'var(--emp-text-muted)' }}>
-          <div style={{ fontSize: '2rem', marginBottom: 8 }}>🎉</div>
-          <div style={{ fontWeight: 600 }}>No dues pending for this category/date</div>
+          <div style={{ width: 52, height: 52, borderRadius: '50%', background: 'var(--emp-success-light)', color: 'var(--emp-success)', display: 'inline-flex', alignItems: 'center', justifyContent: 'center', marginBottom: 10 }}>
+            <Icon name="checkcircle" size={28} />
+          </div>
+          <div style={{ fontWeight: 700, color: 'var(--emp-text)' }}>No dues pending for this category/date</div>
           <div style={{ fontSize: '0.8rem', marginTop: 4 }}>All scheduled installments are collected.</div>
         </div>
       ) : (
@@ -428,16 +430,16 @@ export default function EmployeeTodayDue() {
         >
           <div className="emp-card" style={{ maxWidth: 400, width: '100%', margin: 0, padding: 20 }}>
             <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: 14 }}>
-              <h3 style={{ margin: 0, fontSize: '1.1rem', fontWeight: 700 }}>Collect EMI</h3>
+              <h3 style={{ margin: 0, fontSize: '1.1rem', fontWeight: 700, color: 'var(--emp-text)' }}>Collect EMI</h3>
               <button
                 onClick={() => setCollectModal(null)}
-                style={{ background: 'transparent', border: 'none', fontSize: '1.2rem', cursor: 'pointer' }}
+                style={{ background: 'transparent', border: 'none', fontSize: '1.2rem', cursor: 'pointer', color: 'var(--emp-text)' }}
               >
                 ✕
               </button>
             </div>
 
-            <div style={{ background: '#f8fafc', padding: '10px 12px', borderRadius: 8, marginBottom: 14, fontSize: '0.82rem' }}>
+            <div style={{ background: 'var(--emp-surface-subtle)', border: '1px solid var(--emp-border)', padding: '10px 12px', borderRadius: 10, marginBottom: 14, fontSize: '0.82rem', color: 'var(--emp-text)' }}>
               <div><strong>Borrower:</strong> {collectModal.memberName} ({collectModal.memberCode})</div>
               {collectModal.groupName && collectModal.groupName !== 'Individual' && (
                 <div><strong>Group:</strong> {collectModal.groupName}</div>

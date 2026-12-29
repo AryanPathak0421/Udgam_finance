@@ -132,7 +132,10 @@ export default function EmployeeSalarySlips() {
                         cursor: 'pointer',
                       }}
                     >
-                      📅 {s.month}
+                      <span style={{ display: 'inline-flex', alignItems: 'center', gap: 5 }}>
+                        <Icon name="calendar" size={13} />
+                        <span>{s.month}</span>
+                      </span>
                     </button>
                   );
                 })}
@@ -208,9 +211,10 @@ export default function EmployeeSalarySlips() {
             </div>
 
             {/* Point 30: Salary Calculation Formula Breakdown */}
-            <div style={{ background: '#f8fafc', border: '1px dashed var(--emp-border)', borderRadius: 8, padding: '8px 12px', marginBottom: 14, fontSize: '0.75rem', color: 'var(--emp-text-muted)' }}>
-              <div style={{ fontWeight: 700, color: 'var(--emp-text)', marginBottom: 2 }}>
-                🧮 Salary Calculation Breakdown:
+            <div style={{ background: 'var(--emp-surface-subtle)', border: '1px dashed var(--emp-border)', borderRadius: 10, padding: '10px 12px', marginBottom: 14, fontSize: '0.75rem', color: 'var(--emp-text-muted)' }}>
+              <div style={{ fontWeight: 700, color: 'var(--emp-text)', marginBottom: 4, display: 'inline-flex', alignItems: 'center', gap: 6 }}>
+                <Icon name="calculator" size={14} style={{ color: 'var(--emp-primary)' }} />
+                <span>Salary Calculation Breakdown:</span>
               </div>
               <div>
                 Base = Basic (₹{activeSlip.basicSalary || activeSlip.lines?.find((l) => l.key === 'basic')?.amount || activeSlip.gross || 0}) {Number(activeSlip.fuelAllowance || activeSlip.lines?.find((l) => l.key === 'fuel')?.amount || 0) > 0 ? `+ Fuel Allowance (₹${activeSlip.fuelAllowance || activeSlip.lines?.find((l) => l.key === 'fuel')?.amount})` : '(No fuel allowance)'}
@@ -219,10 +223,11 @@ export default function EmployeeSalarySlips() {
                 Daily Rate = (Basic + Fuel) ÷ 30 days = <strong>₹{activeSlip.dailyRate || ((Number(activeSlip.basicSalary || activeSlip.lines?.find((l) => l.key === 'basic')?.amount || 0) + Number(activeSlip.fuelAllowance || activeSlip.lines?.find((l) => l.key === 'fuel')?.amount || 0)) / 30).toFixed(2)}/day</strong>
               </div>
               <div>
-                Sundays & holidays between working days are fully paid.
+                Sundays &amp; holidays between working days are fully paid.
                 {activeSlip.lines?.find((l) => l.key === 'elEncashment')?.amount > 0 && (
-                  <div style={{ color: '#15803d', fontWeight: 700, marginTop: 2 }}>
-                    ✨ March Month Auto EL Encashment: +₹{activeSlip.lines.find((l) => l.key === 'elEncashment').amount}
+                  <div style={{ color: 'var(--emp-success)', fontWeight: 700, marginTop: 4, display: 'inline-flex', alignItems: 'center', gap: 5 }}>
+                    <Icon name="award" size={13} />
+                    <span>March Month Auto EL Encashment: +₹{activeSlip.lines.find((l) => l.key === 'elEncashment').amount}</span>
                   </div>
                 )}
               </div>

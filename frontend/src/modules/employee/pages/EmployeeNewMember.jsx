@@ -220,20 +220,22 @@ function EmpPhotoField({ id, label, value, error, onChange, required, cameraOnly
             <button
               type="button"
               className="emp-btn-primary"
-              style={{ padding: '6px 12px', fontSize: '0.78rem' }}
+              style={{ padding: '7px 12px', fontSize: '0.78rem', display: 'inline-flex', alignItems: 'center', justifyContent: 'center', gap: 6 }}
               onClick={() => startCamera()}
               disabled={busy}
             >
-              📸 {value ? 'Retake Live' : 'Live Camera'}
+              <Icon name="camera" size={14} />
+              <span>{value ? 'Retake Live' : 'Live Camera'}</span>
             </button>
             <button
               type="button"
               className="emp-btn-secondary"
-              style={{ padding: '6px 10px', fontSize: '0.78rem' }}
+              style={{ padding: '7px 10px', fontSize: '0.78rem', display: 'inline-flex', alignItems: 'center', justifyContent: 'center', gap: 6 }}
               onClick={() => fileRef.current?.click()}
               disabled={busy}
             >
-              📁 Choose File
+              <Icon name="folder" size={14} />
+              <span>Choose File</span>
             </button>
             {value && (
               <button

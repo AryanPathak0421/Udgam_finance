@@ -512,7 +512,7 @@ export default function EmployeeNpaRecovery() {
         </div>
 
         {/* Dropdown Filters (Point 4) */}
-        <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(130px, 1fr))', gap: 8, marginTop: 12, padding: '10px 12px', background: '#f8fafc', borderRadius: 8, border: '1px solid var(--emp-border)' }}>
+        <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(130px, 1fr))', gap: 8, marginTop: 12, padding: '10px 12px', background: 'var(--emp-surface-subtle)', borderRadius: 10, border: '1px solid var(--emp-border)' }}>
           <div>
             <label style={{ fontSize: '0.7rem', fontWeight: 600, color: 'var(--emp-text-muted)' }}>Branch</label>
             {branchOptions.length > 1 ? (
@@ -528,7 +528,7 @@ export default function EmployeeNpaRecovery() {
                 ))}
               </select>
             ) : (
-              <div style={{ fontSize: '0.82rem', fontWeight: 700, color: 'var(--emp-primary)', padding: '6px 8px', background: '#fff', borderRadius: 6, border: '1px solid var(--emp-border)' }}>
+              <div style={{ fontSize: '0.82rem', fontWeight: 700, color: 'var(--emp-primary)', padding: '6px 8px', background: 'var(--emp-card-bg)', borderRadius: 6, border: '1px solid var(--emp-border)' }}>
                 {branchOptions[0]?.name || 'My Branch'}
               </div>
             )}

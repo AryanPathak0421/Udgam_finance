@@ -177,30 +177,28 @@ export default function EmployeeCivilCheck() {
       </div>
 
       {/* Mode Switcher */}
-      <div style={{ display: 'flex', gap: 8, marginBottom: 14 }}>
+      <div className="emp-pill-tabs">
         <button
           type="button"
-          className={mode === 'new' ? 'emp-btn-primary' : 'emp-btn-secondary'}
-          style={{ flex: 1, padding: '10px', fontWeight: 700, display: 'flex', alignItems: 'center', justifyContent: 'center', gap: 6 }}
+          className={`emp-pill-tab${mode === 'new' ? ' active' : ''}`}
           onClick={() => {
             setMode('new');
             setSelectedMember(null);
             setResult(null);
           }}
         >
-          <Icon name="user-plus" size={16} />
+          <Icon name="user-plus" size={15} />
           <span>New Prospect Check</span>
         </button>
         <button
           type="button"
-          className={mode === 'existing' ? 'emp-btn-primary' : 'emp-btn-secondary'}
-          style={{ flex: 1, padding: '10px', fontWeight: 700, display: 'flex', alignItems: 'center', justifyContent: 'center', gap: 6 }}
+          className={`emp-pill-tab${mode === 'existing' ? ' active' : ''}`}
           onClick={() => {
             setMode('existing');
             setResult(null);
           }}
         >
-          <Icon name="users" size={16} />
+          <Icon name="users" size={15} />
           <span>Existing Member</span>
         </button>
       </div>
@@ -236,11 +234,11 @@ export default function EmployeeCivilCheck() {
       {/* Check Form */}
       <div className="emp-card">
         {/* Civil Check Fee Info Banner */}
-        <div style={{ background: '#f0fdf4', border: '1px solid #86efac', borderRadius: 8, padding: '8px 12px', marginBottom: 12, display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
-          <div style={{ fontSize: '0.8rem', color: '#065f46', fontWeight: 700 }}>
+        <div style={{ background: 'var(--emp-success-light)', border: '1px solid rgba(21, 128, 61, 0.3)', borderRadius: 10, padding: '9px 12px', marginBottom: 14, display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
+          <div style={{ fontSize: '0.82rem', color: 'var(--emp-success)', fontWeight: 700 }}>
             Civil Check Fee: ₹{civilFee} per check
           </div>
-          <span style={{ fontSize: '0.72rem', background: '#059669', color: '#fff', padding: '2px 8px', borderRadius: 10, fontWeight: 700 }}>
+          <span style={{ fontSize: '0.7rem', background: 'var(--emp-success)', color: '#fff', padding: '2px 9px', borderRadius: 999, fontWeight: 700 }}>
             Cashbook Receive
           </span>
         </div>
@@ -282,10 +280,10 @@ export default function EmployeeCivilCheck() {
             />
           </div>
 
-          <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 10 }}>
+          <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 10, alignItems: 'end' }}>
             <div>
-              <label style={{ fontSize: '0.82rem', fontWeight: 700, color: 'var(--emp-text)', display: 'block', marginBottom: 4 }}>
-                Mobile Number * {mode === 'existing' && selectedMember && <span style={{ fontSize: '0.75rem', color: '#64748b' }}>(Locked)</span>}
+              <label style={{ fontSize: '0.8rem', fontWeight: 700, color: 'var(--emp-text)', display: 'block', marginBottom: 5, lineHeight: 1.25 }}>
+                Mobile Number * {mode === 'existing' && selectedMember && <span style={{ fontSize: '0.72rem', color: 'var(--emp-text-muted)' }}>(Locked)</span>}
               </label>
               <input
                 type="tel"
@@ -295,13 +293,13 @@ export default function EmployeeCivilCheck() {
                 onChange={(e) => setMobile(e.target.value.replace(/\D/g, ''))}
                 placeholder="10-digit mobile"
                 className="emp-input"
-                style={{ width: '100%', ...(mode === 'existing' && selectedMember ? { background: '#f1f5f9', color: '#334155', cursor: 'not-allowed' } : {}) }}
+                style={{ width: '100%', minHeight: 42, ...(mode === 'existing' && selectedMember ? { background: 'var(--emp-surface-subtle)', color: 'var(--emp-text-muted)', cursor: 'not-allowed' } : {}) }}
               />
             </div>
             <div>
-              <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: 4 }}>
-                <label style={{ fontSize: '0.82rem', fontWeight: 700, color: 'var(--emp-text)', margin: 0 }}>
-                  PAN Number {mode === 'existing' && selectedMember && <span style={{ fontSize: '0.75rem', color: '#64748b' }}>(Locked)</span>}
+              <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: 5 }}>
+                <label style={{ fontSize: '0.8rem', fontWeight: 700, color: 'var(--emp-text)', margin: 0, lineHeight: 1.25 }}>
+                  PAN Number {mode === 'existing' && selectedMember && <span style={{ fontSize: '0.72rem', color: 'var(--emp-text-muted)' }}>(Locked)</span>}
                 </label>
                 {mode === 'new' && pan.length === 10 && /^[A-Z]{5}\d{4}[A-Z]$/.test(pan) && (
                   <button
@@ -334,16 +332,16 @@ export default function EmployeeCivilCheck() {
                 }}
                 placeholder="ABCDE1234F"
                 className="emp-input"
-                style={{ width: '100%', ...(mode === 'existing' && selectedMember ? { background: '#f1f5f9', color: '#334155', cursor: 'not-allowed' } : {}) }}
+                style={{ width: '100%', minHeight: 42, ...(mode === 'existing' && selectedMember ? { background: 'var(--emp-surface-subtle)', color: 'var(--emp-text-muted)', cursor: 'not-allowed' } : {}) }}
               />
               {panVerified && <span style={{ fontSize: '0.7rem', color: '#047857', display: 'block', marginTop: 2 }}>✓ Verified with CGPey PAN Service</span>}
             </div>
           </div>
 
-          <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 10 }}>
+          <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 10, alignItems: 'end' }}>
             <div>
-              <label style={{ fontSize: '0.82rem', fontWeight: 700, color: 'var(--emp-text)', display: 'block', marginBottom: 4 }}>
-                Aadhaar (Last 4 or 12) {mode === 'existing' && selectedMember && <span style={{ fontSize: '0.75rem', color: '#64748b' }}>(Locked)</span>}
+              <label style={{ fontSize: '0.8rem', fontWeight: 700, color: 'var(--emp-text)', display: 'block', marginBottom: 5, lineHeight: 1.25 }}>
+                Aadhaar (Last 4 or 12) {mode === 'existing' && selectedMember && <span style={{ fontSize: '0.72rem', color: 'var(--emp-text-muted)' }}>(Locked)</span>}
               </label>
               <input
                 type="text"
@@ -353,12 +351,12 @@ export default function EmployeeCivilCheck() {
                 onChange={(e) => setAadhaar(e.target.value.replace(/\D/g, ''))}
                 placeholder="Aadhaar number"
                 className="emp-input"
-                style={{ width: '100%', ...(mode === 'existing' && selectedMember ? { background: '#f1f5f9', color: '#334155', cursor: 'not-allowed' } : {}) }}
+                style={{ width: '100%', minHeight: 42, ...(mode === 'existing' && selectedMember ? { background: 'var(--emp-surface-subtle)', color: 'var(--emp-text-muted)', cursor: 'not-allowed' } : {}) }}
               />
             </div>
             <div>
-              <label style={{ fontSize: '0.82rem', fontWeight: 700, color: 'var(--emp-text)', display: 'block', marginBottom: 4 }}>
-                Date of Birth {mode === 'existing' && selectedMember && <span style={{ fontSize: '0.75rem', color: '#64748b' }}>(Locked)</span>}
+              <label style={{ fontSize: '0.8rem', fontWeight: 700, color: 'var(--emp-text)', display: 'block', marginBottom: 5, lineHeight: 1.25 }}>
+                Date of Birth {mode === 'existing' && selectedMember && <span style={{ fontSize: '0.72rem', color: 'var(--emp-text-muted)' }}>(Locked)</span>}
               </label>
               <input
                 type="date"
@@ -366,22 +364,22 @@ export default function EmployeeCivilCheck() {
                 value={dob}
                 onChange={(e) => setDob(e.target.value)}
                 className="emp-input"
-                style={{ width: '100%', ...(mode === 'existing' && selectedMember ? { background: '#f1f5f9', color: '#334155', cursor: 'not-allowed' } : {}) }}
+                style={{ width: '100%', minHeight: 42, ...(mode === 'existing' && selectedMember ? { background: 'var(--emp-surface-subtle)', color: 'var(--emp-text-muted)', cursor: 'not-allowed' } : {}) }}
               />
             </div>
           </div>
 
-          <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 10 }}>
+          <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 10, alignItems: 'end' }}>
             <div>
-              <label style={{ fontSize: '0.82rem', fontWeight: 700, color: 'var(--emp-text)', display: 'block', marginBottom: 4 }}>
-                Gender {mode === 'existing' && selectedMember && <span style={{ fontSize: '0.75rem', color: '#64748b' }}>(Locked)</span>}
+              <label style={{ fontSize: '0.8rem', fontWeight: 700, color: 'var(--emp-text)', display: 'block', marginBottom: 5, lineHeight: 1.25 }}>
+                Gender {mode === 'existing' && selectedMember && <span style={{ fontSize: '0.72rem', color: 'var(--emp-text-muted)' }}>(Locked)</span>}
               </label>
               <select
                 disabled={mode === 'existing' && Boolean(selectedMember)}
                 value={gender}
                 onChange={(e) => setGender(e.target.value)}
                 className="emp-input"
-                style={{ width: '100%', ...(mode === 'existing' && selectedMember ? { background: '#f1f5f9', color: '#334155', cursor: 'not-allowed' } : {}) }}
+                style={{ width: '100%', minHeight: 42, ...(mode === 'existing' && selectedMember ? { background: 'var(--emp-surface-subtle)', color: 'var(--emp-text-muted)', cursor: 'not-allowed' } : {}) }}
               >
                 <option value="female">Female</option>
                 <option value="male">Male</option>
@@ -389,10 +387,10 @@ export default function EmployeeCivilCheck() {
               </select>
             </div>
             <div>
-              <label style={{ fontSize: '0.82rem', fontWeight: 700, color: 'var(--emp-text)', display: 'block', marginBottom: 4 }}>
+              <label style={{ fontSize: '0.8rem', fontWeight: 700, color: 'var(--emp-text)', display: 'block', marginBottom: 5, lineHeight: 1.25 }}>
                 Credit Bureau
               </label>
-              <select value={bureau} onChange={(e) => setBureau(e.target.value)} className="emp-input" style={{ width: '100%' }}>
+              <select value={bureau} onChange={(e) => setBureau(e.target.value)} className="emp-input" style={{ width: '100%', minHeight: 42 }}>
                 <option value="CIBIL">CIBIL</option>
                 <option value="Experian">EXPERIAN</option>
                 <option value="Equifax">EQUIFAX</option>
@@ -401,22 +399,9 @@ export default function EmployeeCivilCheck() {
             </div>
           </div>
 
-          <div style={{ background: '#f8fafc', padding: 10, borderRadius: 8, border: '1px solid var(--emp-border)', display: 'flex', alignItems: 'center', gap: 8 }}>
-            <input
-              type="checkbox"
-              id="full-report-check"
-              checked={fullReport}
-              onChange={(e) => setFullReport(e.target.checked)}
-              style={{ width: 18, height: 18, cursor: 'pointer' }}
-            />
-            <label htmlFor="full-report-check" style={{ fontSize: '0.82rem', fontWeight: 600, color: 'var(--emp-text)', cursor: 'pointer' }}>
-              Fetch full CGPey credit report (requires Name + Mobile + PAN)
-            </label>
-          </div>
-
           {mode === 'new' && (
             <div>
-              <label style={{ fontSize: '0.82rem', fontWeight: 700, color: 'var(--emp-text)', display: 'block', marginBottom: 4 }}>
+              <label style={{ fontSize: '0.8rem', fontWeight: 700, color: 'var(--emp-text)', display: 'block', marginBottom: 5 }}>
                 Village / Address
               </label>
               <input
@@ -425,46 +410,53 @@ export default function EmployeeCivilCheck() {
                 onChange={(e) => setAddress(e.target.value)}
                 placeholder="Address / Village name"
                 className="emp-input"
-                style={{ width: '100%' }}
+                style={{ width: '100%', minHeight: 42 }}
               />
             </div>
           )}
 
-          <div style={{ background: '#f8fafc', padding: 10, borderRadius: 8, border: '1px solid var(--emp-border)', display: 'flex', alignItems: 'center', gap: 8 }}>
+          <label
+            htmlFor="full-report-check"
+            style={{ background: 'var(--emp-surface-subtle)', padding: '10px 12px', borderRadius: 10, border: '1px solid var(--emp-border)', display: 'flex', alignItems: 'center', gap: 10, cursor: 'pointer' }}
+          >
             <input
               type="checkbox"
               id="full-report-check"
               checked={fullReport}
               onChange={(e) => setFullReport(e.target.checked)}
-              style={{ width: 18, height: 18, cursor: 'pointer' }}
+              style={{ width: 18, height: 18, cursor: 'pointer', accentColor: 'var(--emp-primary)', flexShrink: 0 }}
             />
-            <label htmlFor="full-report-check" style={{ fontSize: '0.82rem', fontWeight: 600, color: 'var(--emp-text)', cursor: 'pointer' }}>
+            <span style={{ fontSize: '0.82rem', fontWeight: 600, color: 'var(--emp-text)', lineHeight: 1.35 }}>
               Fetch full CGPey credit report (requires Name + Mobile + PAN)
-            </label>
-          </div>
+            </span>
+          </label>
 
           {mode === 'new' && (
-            <div style={{ background: '#f8fafc', padding: 10, borderRadius: 8, border: '1px solid var(--emp-border)', display: 'flex', alignItems: 'center', gap: 8 }}>
+            <label
+              htmlFor="auto-add-check"
+              style={{ background: 'var(--emp-surface-subtle)', padding: '10px 12px', borderRadius: 10, border: '1px solid var(--emp-border)', display: 'flex', alignItems: 'center', gap: 10, cursor: 'pointer' }}
+            >
               <input
                 type="checkbox"
                 id="auto-add-check"
                 checked={autoAdd}
                 onChange={(e) => setAutoAdd(e.target.checked)}
-                style={{ width: 18, height: 18, cursor: 'pointer' }}
+                style={{ width: 18, height: 18, cursor: 'pointer', accentColor: 'var(--emp-primary)', flexShrink: 0 }}
               />
-              <label htmlFor="auto-add-check" style={{ fontSize: '0.82rem', fontWeight: 600, color: 'var(--emp-text)', cursor: 'pointer' }}>
+              <span style={{ fontSize: '0.82rem', fontWeight: 600, color: 'var(--emp-text)', lineHeight: 1.35 }}>
                 Automatically add to Member section after Civil check
-              </label>
-            </div>
+              </span>
+            </label>
           )}
 
           <button
             type="submit"
             className="emp-btn-primary"
-            style={{ padding: '12px', fontSize: '0.95rem', fontWeight: 800, marginTop: 4 }}
+            style={{ padding: '12px', fontSize: '0.95rem', fontWeight: 800, marginTop: 4, display: 'inline-flex', alignItems: 'center', justifyContent: 'center', gap: 8 }}
             disabled={checking}
           >
-            {checking ? 'Checking Civil Bureau...' : '🔍 Check Civil Score'}
+            <Icon name="search" size={17} />
+            <span>{checking ? 'Checking Civil Bureau...' : 'Check Civil Score'}</span>
           </button>
         </form>
 
@@ -549,11 +541,12 @@ export default function EmployeeCivilCheck() {
                   <button
                     type="button"
                     className="emp-btn-primary"
-                    style={{ width: '100%', padding: '10px', fontSize: '0.88rem', fontWeight: 700 }}
+                    style={{ width: '100%', padding: '10px', fontSize: '0.88rem', fontWeight: 700, display: 'inline-flex', alignItems: 'center', justifyContent: 'center', gap: 6 }}
                     onClick={handleAddMember}
                     disabled={addingMember}
                   >
-                    {addingMember ? 'Adding to Members...' : '➕ Quick Add to Member Section'}
+                    <Icon name="userplus" size={16} />
+                    <span>{addingMember ? 'Adding to Members...' : 'Quick Add to Member Section'}</span>
                   </button>
                   <button
                     type="button"
