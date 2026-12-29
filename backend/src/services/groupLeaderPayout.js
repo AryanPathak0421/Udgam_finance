@@ -3,6 +3,7 @@ import { FinancialYear } from '../models/FinancialYear.js';
 import { GroupDisbursement } from '../models/GroupDisbursement.js';
 import { GroupLeaderCommission } from '../models/GroupLeaderCommission.js';
 import { LoanPayment } from '../models/LoanPayment.js';
+import { LoanSettlement } from '../models/LoanSettlement.js';
 import { Group } from '../models/Group.js';
 import { generateGroupLeaderCommission, parseMonth, monthKey } from './groupLeaderCommission.js';
 
@@ -59,23 +60,59 @@ export function payoutMonths(month, rule) {
   return out;
 }
 
+const istMonth = (d) => {
+  if (!d) return null;
+  const parts = new Intl.DateTimeFormat('en-CA', { timeZone: 'Asia/Kolkata', year: 'numeric', month: '2-digit' }).formatToParts(new Date(d));
+  const y = parts.find((p) => p.type === 'year')?.value;
+  const m = parts.find((p) => p.type === 'month')?.value;
+  return y && m ? `${y}-${m}` : null;
+};
+
 /**
  * Loans disbursed to each group in each month, from the group loans that were really paid out in the app (one loan per member of the group).
- * The loans of the old system count too (on the date they were paid out). Map: group code -> Map(month -> loans).
+ * Active settlements are also loaded so a settled loan stops earning commission in months after its settlement month.
+ * Map: group code -> Map(month -> { loans: number, settledMonths: string[] }).
  */
 export async function loadRealDisbursements(codes) {
   const normCodes = [...new Set((codes || []).map((c) => String(c || '').trim().toUpperCase()).filter(Boolean))];
   if (!normCodes.length) return new Map();
   const rows = await LoanPayment.aggregate([
     { $match: { status: 'paid', $or: [{ loanType: 'group' }, { kind: 'group' }] } },
-    { $project: { code: { $toUpper: { $trim: { input: { $ifNull: ['$group.code', ''] } } } }, paidOn: 1, linesCount: { $size: { $ifNull: ['$lines', []] } } } },
+    {
+      $project: {
+        code: { $toUpper: { $trim: { input: { $ifNull: ['$group.code', ''] } } } },
+        month: { $dateToString: { format: '%Y-%m', date: '$paidOn', timezone: 'Asia/Kolkata' } },
+        memberCodes: { $map: { input: { $ifNull: ['$lines', []] }, as: 'l', in: { $toUpper: { $trim: { input: { $ifNull: ['$$l.code', ''] } } } } } },
+      },
+    },
     { $match: { code: { $in: normCodes } } },
-    { $group: { _id: { code: '$code', month: { $dateToString: { format: '%Y-%m', date: '$paidOn', timezone: 'Asia/Kolkata' } } }, loans: { $sum: '$linesCount' } } },
   ]);
+
+  const paymentIds = rows.map((r) => r._id);
+  const settledByLoan = new Map();
+  if (paymentIds.length) {
+    const settlements = await LoanSettlement.find({ loanPayment: { $in: paymentIds }, status: 'active' })
+      .select('loanPayment memberCode settledOn')
+      .lean();
+    for (const s of settlements) {
+      const sm = istMonth(s.settledOn);
+      if (!sm) continue;
+      const mc = String(s.memberCode || '').trim().toUpperCase();
+      settledByLoan.set(`${s.loanPayment}|${mc}`, sm);
+    }
+  }
+
   const map = new Map();
   for (const r of rows) {
-    if (!map.has(r._id.code)) map.set(r._id.code, new Map());
-    map.get(r._id.code).set(r._id.month, r.loans);
+    if (!map.has(r.code)) map.set(r.code, new Map());
+    const byMonth = map.get(r.code);
+    if (!byMonth.has(r.month)) byMonth.set(r.month, { loans: 0, settledMonths: [] });
+    const entry = byMonth.get(r.month);
+    for (const mc of r.memberCodes || []) {
+      entry.loans += 1;
+      const sm = settledByLoan.get(`${r._id}|${mc}`);
+      if (sm) entry.settledMonths.push(sm);
+    }
   }
   return map;
 }
@@ -116,9 +153,9 @@ export async function syncGroupEntries(group, ctx, realByGroup) {
   const manual = await GroupDisbursement.find({ group: group._id });
   const codeKey = String(group.code || '').trim().toUpperCase();
   const real = (realByGroup || (await loadRealDisbursements([codeKey]))).get(codeKey);
-  const merged = new Map(manual.map((d) => [d.month, d.loans]));
-  for (const [month, loans] of real || []) merged.set(month, loans);
-  const disbursements = [...merged].map(([month, loans]) => ({ month, loans }));
+  const merged = new Map(manual.map((d) => [d.month, { loans: d.loans, settledMonths: [] }]));
+  for (const [month, info] of real || []) merged.set(month, info);
+  const disbursements = [...merged].map(([month, info]) => ({ month, loans: info.loans, settledMonths: info.settledMonths || [] }));
   const payouts = new Map(); // payout month -> what the loans disbursed from PAID_BEFORE_MONTH on earn (still to be paid)
   const autoPaid = new Map(); // payout month -> what the older loans earn (taken as paid)
   let skippedNoRule = 0;
@@ -137,9 +174,12 @@ export async function syncGroupEntries(group, ctx, realByGroup) {
     });
     const target = isOldLoanMonth(d.month) ? autoPaid : payouts;
     for (const m of r.months) {
+      const settledCount = d.settledMonths.filter((sm) => m.month > sm).length;
+      const eligibleLoans = Math.max(0, m.eligibleLoans - settledCount);
+      if (eligibleLoans === 0) continue;
       const cur = target.get(m.month) || { loans: 0, amountPaise: 0, rates: new Set() };
-      cur.loans += m.eligibleLoans;
-      cur.amountPaise += m.amountPaise;
+      cur.loans += eligibleLoans;
+      cur.amountPaise += eligibleLoans * m.perLoanPaise;
       cur.rates.add(m.perLoanPaise);
       target.set(m.month, cur);
     }

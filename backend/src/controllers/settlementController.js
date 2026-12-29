@@ -14,6 +14,12 @@ import { audit } from '../utils/audit.js';
 import { notifyApprovers } from '../services/notify.js';
 import { branchFilter } from './groupController.js';
 import { borrowerState, loadLoan, startOfToday } from './emiController.js';
+import { syncGroupByCode } from '../services/groupLeaderPayout.js';
+
+const syncSettlementGroup = (groupText) => {
+  const code = String(groupText || '').split(/\s+—\s+/)[0].trim();
+  if (code) syncGroupByCode(code).catch(() => {});
+};
 
 const invalid = (errors) => new HttpError(422, 'Please correct the highlighted fields', errors);
 const POPULATE = [{ path: 'branch', select: 'code name' }];
@@ -198,10 +204,12 @@ async function save(req, p, line, data) {
     await assertDayOpen(p.branch._id, data.settledOn, req.user);
   }
   try {
-    return await LoanSettlement.create({
+    const created = await LoanSettlement.create({
       ...data, receiptNo: await generateCode('settlementReceipt'), loanPayment: p._id, loanId: p.loanId, formId: p.formId, branch: p.branch._id, member: line.member, memberCode: line.code,
       memberName: line.name, group: p.group?.code ? `${p.group.code} — ${p.group.name}` : '', createdBy: req.user._id,
     });
+    if (created.status === 'active' && p.group?.code) syncGroupByCode(p.group.code).catch(() => {});
+    return created;
   } catch (err) {
     if (err.code === 11000) throw new HttpError(409, 'This loan has just been settled. Reload and check.');
     throw err;
@@ -581,6 +589,8 @@ export async function approveDeathSettlement(req, res) {
     { $set: { status: 'approved' } }
   ).catch(() => {});
 
+  syncSettlementGroup(s.group);
+
   // Close ALL other active loans of this member across the software
   let siblingLoansClosed = [];
   try {
@@ -724,6 +734,7 @@ export async function cancelSettlement(req, res) {
   s.cancelReason = reason;
   s.cancelledAt = new Date();
   await s.save();
+  syncSettlementGroup(s.group);
   await audit(req, { action: 'settlement.cancel', entity: 'LoanSettlement', entityId: s._id, after: { receiptNo: s.receiptNo, kind: s.kind, reason } });
   res.json({ message: 'Settlement cancelled', memberStaysBlocked: s.kind === 'death' });
 }
