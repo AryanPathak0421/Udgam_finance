@@ -148,10 +148,10 @@ async function getSupervisorBranchIds(emp, user) {
   return h.branchIds;
 }
 
-// Get all employees attached to this supervisor across their full hierarchy subtree
+// Get only employees actually attached to this supervisor across their supervisor hierarchy subtree
 async function getSupervisedEmployees(emp) {
   const h = await resolveSupervisorHierarchy(emp);
-  return h.staff;
+  return h.attachedStaff || [];
 }
 
 export async function getSupervisorHierarchyReport(req, res) {

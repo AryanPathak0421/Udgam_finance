@@ -96,7 +96,7 @@ export async function resolveSupervisorHierarchy(empOrId) {
       status: 'active',
       isBlocked: { $ne: true },
     })
-      .select('employeeCode name email mobile branch supervisedBranches supervisor designation averageRating photo')
+      .select('employeeCode name email mobile branch supervisedBranches supervisor designation averageRating photo joiningDate')
       .populate('branch', 'code name city pincode')
       .populate('supervisedBranches', 'code name city pincode')
       .populate('designation', 'name')
@@ -155,6 +155,8 @@ export async function resolveSupervisorHierarchy(empOrId) {
     (s) => detectHierarchyLevel(s.designation?.name) <= 3 || (s.supervisedBranches?.length || 0) > 0
   );
 
+  const attachedStaff = [...subordinateEmployees].sort((a, b) => String(a.name || '').localeCompare(String(b.name || '')));
+
   return {
     root,
     subordinateIds: staff.map((s) => s._id),
@@ -162,6 +164,7 @@ export async function resolveSupervisorHierarchy(empOrId) {
     subordinateManagers,
     branchIds,
     staff,
+    attachedStaff,
   };
 }
 
