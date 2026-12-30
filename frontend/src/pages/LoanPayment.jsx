@@ -35,6 +35,19 @@ function printReceipt(p, only) {
   const chk = (ok) => (ok ? '&#9745;' : '&#9744;');
   const val = (v) => (v !== null && v !== undefined && v !== '' ? esc(v) : '—');
   const numRs = (n) => (n !== null && n !== undefined && !Number.isNaN(n) ? `₹${Number(n).toLocaleString('en-IN', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}` : '—');
+  const logoUrl = `${window.location.origin}/logo.png`;
+
+  const revenueStampSvg = `
+    <svg width="64" height="64" viewBox="0 0 80 80" xmlns="http://www.w3.org/2000/svg" style="display:block;margin:0 auto;">
+      <rect x="2" y="2" width="76" height="76" fill="#fff5f5" stroke="#b91c1c" stroke-width="1.5" stroke-dasharray="3,2"/>
+      <rect x="6" y="6" width="68" height="68" fill="none" stroke="#b91c1c" stroke-width="1"/>
+      <text x="40" y="16" text-anchor="middle" font-size="7" font-weight="bold" fill="#b91c1c">भारत राजस्व 100प.</text>
+      <circle cx="40" cy="40" r="18" fill="#fee2e2" stroke="#b91c1c" stroke-width="1.2"/>
+      <text x="40" y="38" text-anchor="middle" font-size="7" font-weight="bold" fill="#b91c1c">REVENUE</text>
+      <text x="40" y="47" text-anchor="middle" font-size="6.5" font-weight="bold" fill="#b91c1c">STAMP</text>
+      <text x="15" y="70" text-anchor="start" font-size="7.5" font-weight="bold" fill="#b91c1c">100P.</text>
+      <text x="65" y="70" text-anchor="end" font-size="7.5" font-weight="bold" fill="#b91c1c">INDIA</text>
+    </svg>`;
 
   const pages = lines.map((l) => {
     const receiptNo = l.receiptNo || p.receiptNo;
@@ -47,32 +60,86 @@ function printReceipt(p, only) {
     const vv = rm.visitVerification || {};
     const biz = rm.business || null;
     const ver = rm.verification || {};
-    const verifierLabel = rm.kind === 'personal' ? 'BM' : 'Supervisor';
+    const verifierLabel = rm.kind === 'personal' ? 'BM' : 'SUPERVISOR';
     const verStatus = sv.status || (vv.visitType ? 'verified' : 'pending');
     const visitType = sv.visitType || vv.visitType || '';
-    const prodNames = l.products?.length ? l.products.map((x) => `${x.name} × ${x.quantity}`).join(', ') : '';
+    const prods = Array.isArray(l.products) ? l.products : [];
+    const prodNames = prods.length ? prods.map((x) => `${x.name} × ${x.quantity}`).join(', ') : '';
     const payModeLower = String(p.payMode || '').toLowerCase();
+
+    const approvalAmt = Number(rm.approvedAmount ?? l.amount ?? 0);
+    const requestAmt = Number(rm.requestedAmount ?? l.amount ?? 0);
+    const valueAmt = Number(sv.valueAmount ?? approvalAmt);
+    const disburseAmt = Number(l.amount ?? approvalAmt);
+    const procFee = Number(l.processingFee || 0);
+    const fileChg = Number(l.fileCharge || 0);
+    const insFee = Number(l.insuranceFee || 0);
+    const secAmt = Number(l.security || 0);
+    const totalDeductions = procFee + fileChg + insFee + secAmt;
+    const prodAmt = Number(l.product || 0);
+    const netCashPay = Math.max(0, approvalAmt - totalDeductions - prodAmt);
+
+    const prevLoanAmt = Number(rm.previousLoanAmount || 0);
+    const prevSecAmt = Number(rm.previousSecurityAmount || 0);
+    const totalSecAmt = prevSecAmt + secAmt;
+
+    const meetingDayName = scheme.emiStartDate
+      ? new Date(`${scheme.emiStartDate}T00:00:00`).toLocaleDateString('en-US', { weekday: 'long' })
+      : '';
+    const meetingDayDisplay = meetingDayName
+      ? `${meetingDayName} (${esc(scheme.modeLabel || 'Weekly')})`
+      : esc(scheme.modeLabel || '—');
+
+    const productRows = [0, 1, 2].map((idx) => {
+      const pr = prods[idx];
+      const lineAmt = pr ? Number(pr.amount ?? (Number(pr.price || 0) * Number(pr.quantity || 1))) : 0;
+      const lineLabel = pr ? `${esc(pr.name)}${pr.quantity > 1 ? ` × ${pr.quantity}` : ''}` : '';
+      return `
+        <tr>
+          <td style="width:14%;text-align:center;"><b>${idx + 1}.</b></td>
+          <td style="width:54%;">${lineLabel}</td>
+          <td style="width:32%;text-align:right;">${numRs(lineAmt)}</td>
+        </tr>`;
+    }).join('');
+
+    const approvalDateText = rm.approvalDate
+      ? `${dmy(rm.approvalDate)}${p.branch?.name ? ` (${esc(p.branch.name.toUpperCase())})` : ''}`
+      : '—';
 
     return `
   <section class="page">
     <div class="top-hdr">
-      <div class="top-left">
-        <h1>${esc(comp.name || 'UDGAM URBAN AND GRAMIN MICROFINANCE')}</h1>
-        <div class="sub">MEMBER LOAN APPLICATION &amp; DISBURSEMENT FORM</div>
-        <div class="top-meta">
-          <div><b>CIN:</b> ${val(comp.cin)}</div>
-          <div><b>Branch:</b> ${esc(branchText)}</div>
-          <div><b>Receipt No:</b> ${esc(receiptNo)}</div>
-          <div><b>Staff:</b> ${esc(p.employeeName || '—')} (${esc(p.employeeCode || '—')})</div>
+      <div class="top-brand">
+        <div class="brand-row">
+          <img src="${logoUrl}" alt="Logo" class="brand-logo" onerror="this.style.display='none'" />
+          <div>
+            <div class="brand-title">UDGAM</div>
+            <div class="brand-sub">URBAN AND GRAMIN<br/>MICRO FINANCE</div>
+          </div>
+        </div>
+        <div class="brand-meta">
+          <div><b>Receipt No.:</b> ${esc(receiptNo)}</div>
           ${p.group ? `<div><b>Group:</b> ${esc(p.group)}</div>` : ''}
         </div>
-        ${p.status === 'cancelled' ? `<div style="margin-top:4px;padding:3px 6px;background:#fee2e2;color:#b91c1c;font-weight:bold;border:1px solid #f87171;">CANCELLED: ${esc(p.cancelReason || 'Payment Cancelled')}</div>` : ''}
       </div>
+
+      <div class="top-center">
+        <h1>${esc(comp.name || 'UDGAM URBAN AND GRAMIN MICRO FINANCE')}</h1>
+        <div class="sub-banner">MEMBER LOAN APPLICATION &amp; DISBURSEMENT FORM</div>
+        <div class="center-meta">
+          <div><b>CIN:</b> ${val(comp.cin)}</div>
+          <div><b>Branch:</b> ${esc(branchText)}</div>
+          <div><b>Staff:</b> ${esc(p.employeeName || '—')}${p.employeeCode ? ` (${esc(p.employeeCode)})` : ''}</div>
+          <div><b>BM Name:</b> ${val(p.bmName)} &nbsp;|&nbsp; <b>Supervisor Name:</b> ${val(p.supervisorName)}</div>
+        </div>
+      </div>
+
       <div class="photo-box">
         <div class="photo-lbl">MEMBER + GUARANTOR PHOTO</div>
         ${m.jointPhoto ? `<img src="${m.jointPhoto}" alt="Member + Guarantor" />` : '<div class="photo-empty">Photo</div>'}
       </div>
     </div>
+    ${p.status === 'cancelled' ? `<div class="cancel-banner">CANCELLED: ${esc(p.cancelReason || 'Payment Cancelled')}</div>` : ''}
 
     <div class="sec-hdr">1. MEMBER DETAILS</div>
     <table class="grid">
@@ -145,122 +212,173 @@ function printReceipt(p, only) {
     <table class="grid">
       <tr>
         <td><b>Scheme / Type:</b> ${esc(scheme.schemeName)} (${esc(rm.kind || p.kind || '—')})</td>
-        <td><b>Loan Amount:</b> <b>${numRs(l.amount)}</b></td>
-        <td><b>Previous Loan Amt:</b> ${numRs(rm.previousLoanAmount || 0)}</td>
-      </tr>
-      <tr>
-        <td><b>Processing / File Charge:</b> ${numRs(l.processingFee)} / ${numRs(l.fileCharge || 0)}</td>
-        <td><b>Insurance / Security:</b> ${numRs(l.insuranceFee)} / ${numRs(l.security)}</td>
-        <td><b>Net Cash Disbursed:</b> <b>${numRs(Math.abs(l.cash))}</b>${l.cash < 0 ? ' (Borrower Pays)' : ''}</td>
+        <td><b>Loan Amount:</b> <b>${numRs(disburseAmt)}</b></td>
+        <td><b>Previous Loan Amt:</b> ${numRs(prevLoanAmt)}</td>
       </tr>
       <tr>
         <td><b>Product (if any):</b> ${val(prodNames)}</td>
-        <td><b>Product Amount:</b> ${numRs(l.product)}</td>
-        <td><b>Installments / Rate:</b> ${esc(scheme.installments)} (${esc(scheme.modeLabel)}) @ ${esc(l.rate ?? p.rate)}% p.a.</td>
+        <td><b>Product Amount:</b> ${numRs(prodAmt)}</td>
+        <td><b>Current Security Amt:</b> ${numRs(secAmt)}</td>
       </tr>
       <tr>
         <td><b>EMI Amount:</b> <b>${numRs(p.merged ? l.emi : (l.emi ?? p.emi))}</b></td>
-        <td><b>First / Last EMI Date:</b> ${dmy(scheme.emiStartDate)} to ${dmy(scheme.emiEndDate)}</td>
-        <td><b>Interest / Total Payable:</b> ${numRs(Math.max(0, ((p.merged ? l.emi : (l.emi ?? p.emi)) * (scheme.installments || 0)) - (l.amount || 0)))} / ${numRs((p.merged ? l.emi : (l.emi ?? p.emi)) * (scheme.installments || 0))}</td>
+        <td><b>Installments / Rate:</b> ${esc(scheme.installments)} (${esc(scheme.modeLabel)}) @ ${esc(l.rate ?? p.rate)}% p.a.</td>
+        <td class="red-hl"><b>Total Security Amt. (Prev + Current):</b> <b>${numRs(totalSecAmt)}</b></td>
+      </tr>
+      <tr>
+        <td colspan="3" style="text-align:center;color:#1e3a8a;font-weight:bold;background:#f8fafc;">
+          Meeting Day: ${meetingDayDisplay} &nbsp;&nbsp;|&nbsp;&nbsp; First EMI Date: ${dmy(scheme.emiStartDate)}
+        </td>
       </tr>
     </table>
 
-    <div class="sec-hdr">5. VERIFICATION DETAILS (${esc(verifierLabel.toUpperCase())})</div>
+    <div class="two-col">
+      <div>
+        <div class="sec-hdr">5. AMOUNT DETAILS</div>
+        <table class="grid">
+          <tr><td><b>Request Amount (Requisition Amt.):</b></td><td class="num"><b>${numRs(requestAmt)}</b></td></tr>
+          <tr><td><b>Value Amount (Verification Amt.):</b></td><td class="num"><b>${numRs(valueAmt)}</b></td></tr>
+          <tr><td><b>Approval Amount:</b></td><td class="num"><b>${numRs(approvalAmt)}</b></td></tr>
+          <tr><td><b>Disbursement Amount:</b></td><td class="num"><b>${numRs(disburseAmt)}</b></td></tr>
+        </table>
+      </div>
+      <div>
+        <div class="sec-hdr">6. DEDUCTIONS / CHARGES (From Approval Amount)</div>
+        <table class="grid">
+          <tr class="th-yellow"><th>Particulars</th><th style="text-align:right;">Amount (₹)</th></tr>
+          <tr><td><b>Processing Charge:</b></td><td class="num">${numRs(procFee)}</td></tr>
+          <tr><td><b>File Charge:</b></td><td class="num">${numRs(fileChg)}</td></tr>
+          <tr><td><b>Insurance Amount:</b></td><td class="num">${numRs(insFee)}</td></tr>
+          <tr><td><b>Security Amount (Current):</b></td><td class="num">${numRs(secAmt)}</td></tr>
+          <tr class="row-total-red"><td><b>Total Deductions:</b></td><td class="num"><b>${numRs(totalDeductions)}</b></td></tr>
+        </table>
+      </div>
+    </div>
+
+    <div class="two-col">
+      <div>
+        <div class="sec-hdr">7. PRODUCT DETAILS (If Any)</div>
+        <table class="grid">
+          <tr class="th-yellow"><th style="width:14%;text-align:center;">S. No.</th><th style="width:54%;">Product Name</th><th style="width:32%;text-align:right;">Product Amount (₹)</th></tr>
+          ${productRows}
+          <tr class="th-yellow"><td colspan="2" style="text-align:center;"><b>Total Product Amount:</b></td><td class="num"><b>${numRs(prodAmt)}</b></td></tr>
+        </table>
+      </div>
+      <div>
+        <div class="sec-hdr">8. PAYMENT SUMMARY</div>
+        <table class="grid">
+          <tr><td><b>Approval Amount:</b></td><td class="num"><b>${numRs(approvalAmt)}</b></td></tr>
+          <tr><td><b>(-) Total Deductions:</b></td><td class="num">${numRs(totalDeductions)}</td></tr>
+          <tr><td><b>(-) Total Product Amount:</b></td><td class="num">${numRs(prodAmt)}</td></tr>
+          <tr class="row-total-red"><td><b>Total Cash Payment Amount:</b></td><td class="num"><b>${numRs(netCashPay)}</b></td></tr>
+        </table>
+      </div>
+    </div>
+
+    <div class="sec-hdr">9. VERIFICATION DETAILS (${esc(verifierLabel)})</div>
     <table class="grid">
       <tr>
         <td><b>Status:</b> ${chk(verStatus === 'verified')} Verified ${chk(verStatus !== 'verified')} Pending</td>
         <td><b>Visit Type:</b> ${chk(visitType === 'customer_home')} Home ${chk(visitType === 'customer_business')} Business</td>
-        <td><b>Value Amount:</b> ${sv.valueAmount != null ? numRs(sv.valueAmount) : '—'}</td>
+        <td><b>Verified On:</b> ${sv.verifiedAt ? new Date(sv.verifiedAt).toLocaleString('en-IN') : '—'}</td>
       </tr>
       <tr>
         <td><b>Verifier Name / ID:</b> ${esc(sv.verifiedByName ? `${sv.verifiedByName} (${sv.verifiedByCode})` : (sv.verifiedByCode || '—'))}</td>
-        <td><b>Verified On:</b> ${sv.verifiedAt ? new Date(sv.verifiedAt).toLocaleString('en-IN') : '—'}</td>
+        <td><b>Value Amount:</b> ${sv.valueAmount != null ? numRs(sv.valueAmount) : numRs(valueAmt)}</td>
         <td><b>Remarks:</b> ${val(sv.remarks)}</td>
       </tr>
-    </table>
-
-    ${biz ? `
-    <div class="sec-hdr">6. BUSINESS &amp; MSME DETAILS</div>
-    <table class="grid">
       <tr>
-        <td><b>Business Name:</b> ${val(biz.businessName)}</td>
-        <td><b>Type:</b> ${esc(String(biz.loanType || '').toUpperCase())}</td>
-        <td><b>Udyam / GST No.:</b> ${esc([biz.udgamNumber, biz.gstNumber].filter(Boolean).join(' / ') || '—')}</td>
-      </tr>
-      <tr>
-        <td><b>GST / PAN Status:</b> ${chk(biz.gstVerified)} GST Verified · ${chk(ver.panVerified)} PAN Verified</td>
-        <td><b>Aadhaar OTP:</b> ${chk(ver.aadhaarOtp === 'verified')} Verified</td>
-        <td><b>Voter Card No.:</b> ${val(biz.voterCardNumber)}</td>
-      </tr>
-    </table>` : ''}
-
-    <div class="sec-hdr">${biz ? '7' : '6'}. REVENUE TICKET</div>
-    <table class="grid">
-      <tr>
-        <td style="width:65%;vertical-align:middle;padding:8px;">
-          <b>REVENUE TICKET — PASTE / AFFIX HERE</b><br/>
-          <span class="muted">Customer signature / thumb impression will be across the revenue ticket.</span>
-        </td>
-        <td style="width:35%;height:58px;text-align:center;vertical-align:middle;border:1.5px dashed #9b1c2c;color:#9b1c2c;font-size:9px;font-weight:bold;">
-          AFFIX REVENUE STAMP<br/>&amp; SIGN ACROSS
-        </td>
+        <td><b>Business Name:</b> ${val(biz?.businessName)}</td>
+        <td><b>GST Number:</b> ${val(biz?.gstNumber)}</td>
+        <td><b>Udyam Number:</b> ${val(biz?.udgamNumber)}</td>
       </tr>
     </table>
 
-    <div class="sec-hdr">${biz ? '8' : '7'}. LOAN DISBURSEMENT &amp; RECEIPT DECLARATION</div>
-    <div class="decl">
-      I confirm that I have received the loan amount disbursed by the Company. I have understood and agreed to the applicable loan terms, conditions, interest rate and repayment schedule. I undertake to repay all installments and other dues within the prescribed time. The information provided by me is true and correct.
+    <div class="sec-hdr">10. REVENUE TICKET, SIGNATURES &amp; DECLARATION</div>
+    <div class="rev-box">
+      <div class="rev-decl">
+        I confirm that I have received the loan amount disbursed by the Company and agree to the terms, conditions and repayment schedule.
+      </div>
+      <div class="rev-guarantor">
+        <div class="g-lbl">Guarantor Signature</div>
+        <div class="g-line"></div>
+      </div>
+      <div class="rev-stamp">
+        ${revenueStampSvg}
+      </div>
+      <div class="rev-member">
+        <div class="m-pill">
+          <b>Member Signature</b><br/>
+          <span>(Revenue Ticket के ऊपर करें)</span>
+        </div>
+      </div>
     </div>
 
-    <div class="sec-hdr">${biz ? '9' : '8'}. APPROVAL &amp; DISBURSEMENT SIGNATURES</div>
+    <div class="sec-hdr">11. APPROVAL &amp; DISBURSEMENT DETAILS</div>
     <table class="grid">
       <tr>
-        <td><b>Group Leader:</b> ${val(rm.groupLeaderName)}</td>
-        <td><b>Approved Amount:</b> ${rm.approvedAmount != null ? numRs(rm.approvedAmount) : numRs(l.amount)}</td>
-        <td><b>Approval Date / By:</b> ${dmy(rm.approvalDate)} (${val(rm.decidedByName || rm.decidedByCode)})</td>
+        <td><b>Group Leader:</b> ${val(rm.groupLeaderName || 'Not recorded')}</td>
+        <td><b>Approved By:</b> ${val(rm.decidedByName || rm.decidedByCode)}</td>
+        <td><b>Approval Date:</b> ${approvalDateText}</td>
       </tr>
       <tr>
-        <td><b>Payment Mode:</b> ${chk(payModeLower === 'cash')} Cash ${chk(payModeLower !== 'cash')} ${esc(MODE_LABEL[p.payMode] || p.payMode)}</td>
+        <td><b>Payment Mode:</b> ${chk(payModeLower === 'cash')} Cash ${chk(payModeLower !== 'cash')} ${esc(payModeLower === 'cash' ? 'Bank Transfer' : (MODE_LABEL[p.payMode] || p.payMode || 'Bank Transfer'))}</td>
         <td><b>Reference / UTR:</b> ${val(p.reference)}</td>
         <td><b>Disbursement Date:</b> ${dmy(p.paidOn)}</td>
       </tr>
       <tr>
-        <td><b>Member OTP:</b> ${chk(Boolean(vv.otpVerifiedAt || ver.otpVerifiedAt))} Verified</td>
-        <td><b>Customer Sign / Thumb:</b> ___________________</td>
-        <td><b>Guarantor Sign / Thumb:</b> ___________________</td>
+        <td colspan="3"><b>Member OTP:</b> ${chk(Boolean(vv.otpVerifiedAt || ver.otpVerifiedAt))} Verified</td>
       </tr>
     </table>
 
     <div class="sign-row">
-      <div>BM SIGNATURE &amp; COMPANY SEAL / STAMP</div>
+      <div>BM SIGNATURE &amp; COMPANY STAMP</div>
       <div>STAFF SIGNATURE</div>
-      <div>MEMBER / GROUP LEADER SIGNATURE</div>
     </div>
   </section>`;
   }).join('');
 
   const html = `<!doctype html><html><head><meta charset="utf-8"><title>Disbursement Form ${esc(only || p.receiptNo)}</title>
   <style>
-    @page { size: A4; margin: 8mm; }
-    body { font-family: Arial, sans-serif; max-width: 780px; margin: 0 auto; color: #111; font-size: 10px; line-height: 1.3; }
-    .page { page-break-after: always; padding: 4px 0; }
+    @page { size: A4; margin: 7mm; }
+    * { box-sizing: border-box; -webkit-print-color-adjust: exact !important; print-color-adjust: exact !important; }
+    body { font-family: Arial, Helvetica, sans-serif; max-width: 790px; margin: 0 auto; color: #111827; font-size: 9.5px; line-height: 1.25; background: #fff; }
+    .page { page-break-after: always; padding: 2px 0; }
     .page:last-child { page-break-after: auto; }
-    .top-hdr { display: flex; justify-content: space-between; align-items: stretch; gap: 10px; margin-bottom: 6px; border-bottom: 2px solid #9b1c2c; padding-bottom: 6px; }
-    .top-left { flex: 1; }
-    .top-left h1 { margin: 0; font-size: 15px; color: #111; letter-spacing: 0.3px; }
-    .top-left .sub { color: #9b1c2c; font-weight: bold; font-size: 10.5px; margin-top: 2px; }
-    .top-meta { display: grid; grid-template-columns: 1fr 1fr; gap: 3px 12px; margin-top: 6px; font-size: 9.5px; }
-    .photo-box { width: 120px; border: 1px solid #94a3b8; text-align: center; display: flex; flex-direction: column; justify-content: space-between; background: #f8fafc; }
-    .photo-lbl { background: #e2e8f0; font-size: 7.5px; font-weight: bold; padding: 2px; border-bottom: 1px solid #94a3b8; }
-    .photo-box img { width: 100%; height: 74px; object-fit: cover; display: block; }
-    .photo-empty { height: 74px; display: flex; align-items: center; justify-content: center; color: #94a3b8; font-size: 9px; }
-    .sec-hdr { background: #9b1c2c; color: #fff; font-weight: bold; font-size: 9.5px; padding: 3px 6px; margin-top: 5px; letter-spacing: 0.3px; }
-    table.grid { width: 100%; border-collapse: collapse; margin-bottom: 2px; }
-    table.grid td { border: 1px solid #cbd5e1; padding: 3px 5px; font-size: 9.2px; width: 33.33%; }
-    .decl { border: 1px solid #cbd5e1; padding: 4px 6px; font-size: 8.5px; color: #334155; background: #fafafa; }
-    .muted { color: #555; font-size: 8.5px; }
-    .sign-row { display: flex; justify-content: space-between; margin-top: 28px; gap: 16px; }
-    .sign-row div { flex: 1; border-top: 1px solid #111; padding-top: 3px; text-align: center; font-size: 8.5px; font-weight: bold; }
+    .top-hdr { display: flex; justify-content: space-between; align-items: stretch; gap: 8px; margin-bottom: 5px; border-bottom: 2px solid #065f46; padding-bottom: 5px; }
+    .top-brand { width: 175px; display: flex; flex-direction: column; justify-content: space-between; border-right: 1px solid #cbd5e1; padding-right: 8px; }
+    .brand-row { display: flex; align-items: center; gap: 6px; }
+    .brand-logo { width: 38px; height: 38px; object-fit: contain; }
+    .brand-title { font-size: 16px; font-weight: 900; color: #065f46; letter-spacing: 0.4px; line-height: 1; }
+    .brand-sub { font-size: 7px; font-weight: 700; color: #064e3b; line-height: 1.15; margin-top: 2px; }
+    .brand-meta { font-size: 8.8px; margin-top: 4px; line-height: 1.35; }
+    .top-center { flex: 1; text-align: center; display: flex; flex-direction: column; justify-content: center; }
+    .top-center h1 { margin: 0; font-size: 14px; font-weight: 900; color: #065f46; letter-spacing: 0.3px; }
+    .sub-banner { background: #065f46; color: #fff; font-weight: 800; font-size: 9.5px; padding: 3px 14px; margin: 3px auto; border-radius: 2px; display: inline-block; letter-spacing: 0.4px; border-bottom: 2px solid #facc15; }
+    .center-meta { font-size: 8.8px; line-height: 1.38; color: #111827; }
+    .photo-box { width: 122px; border: 1px solid #475569; text-align: center; display: flex; flex-direction: column; justify-content: space-between; background: #f8fafc; flex-shrink: 0; }
+    .photo-lbl { background: #064e3b; color: #fff; font-size: 7.2px; font-weight: 800; padding: 3px 2px; letter-spacing: 0.2px; }
+    .photo-box img { width: 100%; height: 70px; object-fit: cover; display: block; }
+    .photo-empty { height: 70px; display: flex; align-items: center; justify-content: center; color: #94a3b8; font-size: 9px; }
+    .cancel-banner { margin: 4px 0; padding: 3px 6px; background: #fee2e2; color: #b91c1c; font-weight: bold; border: 1px solid #f87171; text-align: center; }
+    .sec-hdr { background: linear-gradient(115deg, #065f46 0%, #065f46 95%, #facc15 95%, #facc15 97.5%, transparent 97.5%); color: #fff; font-weight: 800; font-size: 9px; padding: 3px 8px; margin-top: 5px; letter-spacing: 0.3px; border-radius: 2px 0 0 0; }
+    table.grid { width: 100%; border-collapse: collapse; margin-bottom: 1px; }
+    table.grid td, table.grid th { border: 1px solid #94a3b8; padding: 2.5px 5px; font-size: 8.8px; }
+    table.grid td.num { text-align: right; white-space: nowrap; }
+    .two-col { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; align-items: start; }
+    .th-yellow th, .th-yellow td { background: #fef9c3 !important; font-weight: bold; }
+    .row-total-red td { background: #fee2e2 !important; color: #dc2626 !important; font-weight: 800; }
+    .red-hl { color: #dc2626; background: #fff5f5; }
+    .rev-box { display: flex; align-items: center; border: 1px solid #94a3b8; padding: 5px 8px; gap: 10px; background: #fff; }
+    .rev-decl { flex: 1.4; font-size: 8.3px; color: #1e293b; border-right: 1px solid #cbd5e1; padding-right: 8px; }
+    .rev-guarantor { flex: 1; text-align: center; border-right: 1px dashed #94a3b8; padding-right: 8px; }
+    .g-lbl { color: #1e3a8a; font-weight: 800; font-size: 8.8px; margin-bottom: 22px; }
+    .g-line { border-bottom: 1px solid #111; width: 85%; margin: 0 auto; }
+    .rev-stamp { width: 72px; text-align: center; flex-shrink: 0; }
+    .rev-member { flex: 1; display: flex; justify-content: center; }
+    .m-pill { background: #fee2e2; border: 1px solid #fca5a5; color: #b91c1c; padding: 6px 10px; border-radius: 6px; text-align: center; font-size: 8.5px; line-height: 1.3; }
+    .sign-row { display: flex; justify-content: space-between; margin-top: 26px; gap: 40px; padding: 0 20px; }
+    .sign-row div { flex: 1; border-top: 1.2px solid #111827; padding-top: 3px; text-align: center; font-size: 8.8px; font-weight: 800; }
   </style></head><body>
   ${pages}
   <script>window.onload=function(){window.print()}</script></body></html>`;

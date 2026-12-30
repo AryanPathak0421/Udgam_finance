@@ -498,13 +498,23 @@ export async function getPaymentReceiptData(req, res) {
     .lean();
   if (!p) throw new HttpError(404, 'Payment not found');
 
-  const [company, reqDoc] = await Promise.all([
+  const [company, reqDoc, branchStaff] = await Promise.all([
     Company.findOne().select('name cin').lean(),
     p.requisition
       ? LoanRequisition.findById(p.requisition)
           .populate('decidedBy', 'name employeeCode')
           .lean()
       : null,
+    p.branch?._id
+      ? Employee.find({
+          isDeleted: false,
+          status: 'active',
+          $or: [{ branch: p.branch._id }, { supervisedBranches: p.branch._id }],
+        })
+          .populate('designation', 'name')
+          .select('name employeeCode branch supervisedBranches isSupervisor')
+          .lean()
+      : [],
   ]);
 
   const memberIds = [...new Set((p.lines || []).map((l) => l.member).filter(Boolean).map(String))];
@@ -532,9 +542,22 @@ export async function getPaymentReceiptData(req, res) {
     reqDoc?.decidedByCode ? Employee.findOne({ employeeCode: reqDoc.decidedByCode.toUpperCase() }).select('name').lean() : null,
   ]);
 
+  const bmEmp = (branchStaff || []).find((e) => {
+    const d = String(e.designation?.name || '').toLowerCase();
+    return String(e.branch) === String(p.branch?._id) && /\b(branch manager|bm)\b/i.test(d) && !/assistant/i.test(d);
+  });
+  const supEmp = (branchStaff || []).find((e) => {
+    const d = String(e.designation?.name || '').toLowerCase();
+    return e.isSupervisor || (Array.isArray(e.supervisedBranches) && e.supervisedBranches.some((b) => String(b) === String(p.branch?._id))) || /supervisor|area manager|zonal/i.test(d);
+  });
+
   const base = present(p);
   base.employeeCode = empCode;
   base.employeeName = empRec?.name || empUser?.name || empUser?.username || '';
+  base.bmName = bmEmp ? `${bmEmp.name} (${bmEmp.employeeCode})` : '';
+  base.supervisorName = reqDoc?.supervisorVerification?.verifiedByName
+    ? `${reqDoc.supervisorVerification.verifiedByName}${reqDoc.supervisorVerification.verifiedByCode ? ` (${reqDoc.supervisorVerification.verifiedByCode})` : ''}`
+    : (supEmp ? `${supEmp.name} (${supEmp.employeeCode})` : '');
   base.company = {
     name: company?.name || 'UDGAM URBAN AND GRAMIN MICROFINANCE',
     cin: company?.cin || '',
