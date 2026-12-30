@@ -36,6 +36,7 @@ import { EmployeeAppContext } from '../employee/EmployeeAppContext.jsx';
 import EmployeeNewMember from '../employee/pages/EmployeeNewMember.jsx';
 import EmployeeGuarantorNominee from '../employee/pages/EmployeeGuarantorNominee.jsx';
 import EmployeeDeathRequest from '../employee/pages/EmployeeDeathRequest.jsx';
+import EmployeeHolidays from '../employee/pages/EmployeeHolidays.jsx';
 
 import './supervisor.css';
 import '../employee/employee.css';
@@ -142,6 +143,7 @@ function SupervisorAppRoutes() {
             <Route path="tasks" element={supUser ? <SupervisorTasks /> : <Navigate to="/supervisor/login" replace />} />
             <Route path="personal-loans" element={supUser ? <SupervisorLoanVerification kind="personal" /> : <Navigate to="/supervisor/login" replace />} />
             <Route path="business-loans" element={supUser ? <SupervisorLoanVerification kind="business" /> : <Navigate to="/supervisor/login" replace />} />
+            <Route path="holidays" element={supUser ? <SupervisorEmployeeBridge supUser={supUser}><EmployeeHolidays /></SupervisorEmployeeBridge> : <Navigate to="/supervisor/login" replace />} />
 
             {/* Fallback */}
             <Route path="*" element={<Navigate to="/supervisor" replace />} />

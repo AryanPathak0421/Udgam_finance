@@ -8,23 +8,39 @@ export default function EmployeeHolidays() {
   const [holidays, setHolidays] = useState([]);
   const [loading, setLoading] = useState(true);
   const currentYear = new Date().getFullYear();
+  const [year, setYear] = useState(currentYear);
+  const yearOptions = [currentYear - 1, currentYear, currentYear + 1, currentYear + 2];
 
   useEffect(() => {
-    api.employeeApp.holidays({ year: currentYear })
+    setLoading(true);
+    api.employeeApp.holidays({ year })
       .then((res) => setHolidays(res.items || []))
       .catch((err) => console.error(err))
       .finally(() => setLoading(false));
-  }, [currentYear]);
+  }, [year]);
 
   return (
     <div className="emp-page-container">
       <div className="emp-card">
-        <h2 style={{ fontSize: '1.2rem', fontWeight: 800, margin: '0 0 6px 0', color: 'var(--emp-text)', display: 'flex', alignItems: 'center', gap: 8 }}>
-          <Icon name="calendar" size={20} style={{ color: 'var(--emp-primary)' }} />
-          <span>Company Holiday Calendar ({currentYear})</span>
-        </h2>
+        <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 10, marginBottom: 6 }}>
+          <h2 style={{ fontSize: '1.15rem', fontWeight: 800, margin: 0, color: 'var(--emp-text)', display: 'flex', alignItems: 'center', gap: 8 }}>
+            <Icon name="calendar" size={20} style={{ color: 'var(--emp-primary)' }} />
+            <span>Company Holiday Calendar</span>
+          </h2>
+          <select
+            aria-label="Select holiday year"
+            className="emp-select"
+            value={year}
+            onChange={(e) => setYear(Number(e.target.value))}
+            style={{ width: 'auto', padding: '5px 10px', fontSize: '0.84rem', fontWeight: 700 }}
+          >
+            {yearOptions.map((y) => (
+              <option key={y} value={y}>{y}</option>
+            ))}
+          </select>
+        </div>
         <p style={{ fontSize: '0.8rem', color: 'var(--emp-text-muted)', margin: 0 }}>
-          Official paid company holidays and festival leaves across all branches.
+          Official paid company holidays and festival leaves across all branches ({year}).
         </p>
       </div>
 
@@ -33,7 +49,7 @@ export default function EmployeeHolidays() {
       ) : holidays.length === 0 ? (
         <div className="emp-card" style={{ textAlign: 'center', padding: '36px', color: 'var(--emp-text-muted)' }}>
           <div style={{ color: 'var(--emp-text-muted)', marginBottom: 8 }}><Icon name="calendar" size={36} /></div>
-          <div style={{ fontWeight: 600 }}>No holidays recorded for {currentYear}</div>
+          <div style={{ fontWeight: 600 }}>No holidays recorded for {year}</div>
         </div>
       ) : (
         <div style={{ display: 'flex', flexDirection: 'column', gap: 10 }}>

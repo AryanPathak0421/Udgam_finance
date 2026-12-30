@@ -1578,14 +1578,19 @@ export async function createMemberSecurityWithdrawal(req, res) {
 
 export async function getMemberHolidays(req, res) {
   const member = req.member;
+  const year = Number(req.query.year) || new Date().getFullYear();
+  const startYear = new Date(year, 0, 1);
+  const endYear = new Date(year, 11, 31, 23, 59, 59);
 
   const holidays = await Holiday.find({
     isActive: true,
     isDeleted: false,
+    date: { $gte: startYear, $lte: endYear },
     $or: [{ branch: null }, { branch: member.branch._id }],
   }).sort({ date: 1 }).lean();
 
   res.json({
+    year,
     holidays: holidays.map((h) => ({
       id: h._id,
       name: h.name,

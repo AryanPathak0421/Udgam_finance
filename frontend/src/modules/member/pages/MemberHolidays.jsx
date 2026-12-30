@@ -3,19 +3,22 @@ import { api } from '../../../api/client.js';
 import Icon from '../../../components/Icon.jsx';
 
 export default function MemberHolidays() {
+  const currentYear = new Date().getFullYear();
+  const [year, setYear] = useState(currentYear);
+  const yearOptions = [currentYear - 1, currentYear, currentYear + 1, currentYear + 2];
   const [holidays, setHolidays] = useState([]);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState('');
 
   useEffect(() => {
-    loadHolidays();
-  }, []);
+    loadHolidays(year);
+  }, [year]);
 
-  async function loadHolidays() {
+  async function loadHolidays(selectedYear = year) {
     setLoading(true);
     setError('');
     try {
-      const res = await api.memberApp.holidays();
+      const res = await api.memberApp.holidays({ year: selectedYear });
       setHolidays(res.holidays || []);
     } catch (err) {
       setError(err.message || 'Failed to load holiday calendar');
@@ -26,9 +29,26 @@ export default function MemberHolidays() {
 
   return (
     <div>
-      <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: 14 }}>
+      <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 10, marginBottom: 14 }}>
         <h2 style={{ fontSize: '1.15rem', fontWeight: 800, margin: 0 }}>Holiday Notification</h2>
-        <span className="mem-badge active">Calendar</span>
+        <select
+          aria-label="Select holiday year"
+          value={year}
+          onChange={(e) => setYear(Number(e.target.value))}
+          style={{
+            padding: '5px 10px',
+            borderRadius: 8,
+            border: '1px solid var(--mem-border, #cbd5e1)',
+            background: 'var(--mem-card-bg, #fff)',
+            color: 'var(--mem-text, #0f172a)',
+            fontSize: '0.84rem',
+            fontWeight: 700,
+          }}
+        >
+          {yearOptions.map((y) => (
+            <option key={y} value={y}>{y}</option>
+          ))}
+        </select>
       </div>
 
       {/* Info notice about EMI collections on holidays */}

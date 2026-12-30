@@ -644,6 +644,13 @@ export default function SupervisorHome() {
           </div>
           <span style={{ fontSize: '0.76rem', fontWeight: 600 }}>Reports</span>
         </Link>
+
+        <Link to="/supervisor/holidays" className="sup-action-card">
+          <div className="sup-action-icon" style={{ background: '#ecfdf5', color: '#059669' }}>
+            <Icon name="calendar" size={20} />
+          </div>
+          <span style={{ fontSize: '0.76rem', fontWeight: 600 }}>Holidays</span>
+        </Link>
       </div>
     </div>
   );
