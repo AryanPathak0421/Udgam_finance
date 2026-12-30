@@ -232,8 +232,8 @@ export async function verifyOtp(req, res) {
 
 // ---- due commission of a group, paid with one OTP ----------------------------------------------------------------------------------
 
-/** The commission that is due: pending months before this month (the current month becomes due only after it ends, in the next month). */
-const dueFilter = (user) => ({ status: 'pending', month: { $lt: currentMonth() }, ...branchFilter(user) });
+/** The commission that is due: pending months up to this month (payout month <= currentMonth, so e.g. Oct's commission due in Nov shows from 1 Nov, Nov's due in Dec shows from 1 Dec, Dec's due in Jan waits for 1 Jan). */
+const dueFilter = (user) => ({ status: 'pending', month: { $lte: currentMonth() }, ...branchFilter(user) });
 
 /**
  * Groups with commission due, one row per group with its pending months. `q` finds a group by code, name or leader, so

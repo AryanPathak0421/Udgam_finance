@@ -16,6 +16,12 @@ const monthLabel = (m) => {
   const [y, mm] = m.split('-').map(Number);
   return new Date(Date.UTC(y, mm - 1, 1)).toLocaleDateString('en-IN', { month: 'long', year: 'numeric', timeZone: 'UTC' });
 };
+const prevMonth = (m) => {
+  const [y, mm] = m.split('-').map(Number);
+  const d = new Date(Date.UTC(y, mm - 2, 1));
+  return `${d.getUTCFullYear()}-${String(d.getUTCMonth() + 1).padStart(2, '0')}`;
+};
+const shortMonth = (m) => ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'][Number(m.slice(5)) - 1] || m;
 
 // Pay everything that is due to a group: the leader's OTP is sent to the leader's registered mobile and checked, then the commission is paid.
 function PayDialog({ group, onClose, onDone }) {
@@ -124,7 +130,10 @@ function PayDialog({ group, onClose, onDone }) {
             {group.entries.map((e) => (
               <tr key={e.id}>
                 <td><input type="checkbox" aria-label={`Pay ${monthLabel(e.month)}`} checked={chosen.includes(e.month)} disabled={busy} onChange={() => toggleMonth(e.month)} /></td>
-                <td data-label="Month">{monthLabel(e.month)}</td>
+                <td data-label="Month">
+                  <strong>{monthLabel(e.month)}</strong>
+                  <div className="muted small">({monthLabel(prevMonth(e.month))} Commission)</div>
+                </td>
                 <td data-label="Loans" className="num">{e.loans}</td>
                 <td data-label="Per loan" className="num">{e.perLoan === null ? 'Mixed' : inr(e.perLoan)}</td>
                 <td data-label="Commission" className="num">{chosen.includes(e.month) ? (<div><input aria-label={`Commission of ${monthLabel(e.month)}`} inputMode="decimal" value={amounts[e.month] === undefined ? String(e.amount) : amounts[e.month]} disabled={busy} onChange={(ev) => setAmount(e.month, ev.target.value.replace(/[^0-9.]/g, ''))} style={{ width: 110, textAlign: 'right' }} />{amountError(e) ? <div className="field-error small">{amountError(e)}</div> : payOf(e) < e.amount ? <div className="muted small">due {inr(e.amount)}</div> : null}</div>) : inr(e.amount)}</td>
@@ -226,7 +235,12 @@ function DueTab({ canPay }) {
                   <td data-label="Mobile">{g.leaderMobile || '—'}</td>
                   <td data-label="Months" className="num">
                     {g.entries.length}
-                    <div className="muted small">{g.entries.map((en) => `${en.month.slice(5)}/${en.month.slice(2, 4)}: ₹${en.amount}`).join(' · ')}</div>
+                    <div className="muted small">
+                      {g.entries.map((en) => {
+                        const cm = prevMonth(en.month);
+                        return `${en.month.slice(5)}/${en.month.slice(2, 4)} (${shortMonth(cm)}): ₹${en.amount}`;
+                      }).join(' · ')}
+                    </div>
                   </td>
                   <td data-label="Loans" className="num">{g.loans}{g.loanMonths && g.loanMonths !== g.loans ? <div className="muted small">{g.loanMonths} loan-mo</div> : null}</td>
                   <td data-label="Due" className="num"><strong>{inr(g.totalDue)}</strong></td>
