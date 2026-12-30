@@ -29,6 +29,7 @@ import { sendSms } from '../../services/sms.js';
 import { notifyEmployee } from '../../services/hrNotify.js';
 import { elBalance, elBalances } from '../../services/earnedLeave.js';
 import { resolveSupervisorHierarchy, getHierarchyConsolidatedReport } from '../../services/supervisorHierarchy.js';
+import { reverseGeocodeDetails, mapsConfigured } from '../../services/geocode.js';
 import { borrowerState, dueSummary, receivedMap } from '../../controllers/emiController.js';
 import { toMinor } from '../../utils/money.js';
 import { asString, parseDateOnly, HttpError, startOfToday, todayDateString } from '../../utils/http.js';
@@ -1498,8 +1499,28 @@ export async function markSupervisorFirstMeetingAttendance(req, res) {
     }
   }
 
-  // Point 8 & 17: Pincode-wise attendance verification against today's assigned branch (SupervisorVisit or assigned branches)
+  // Point 8 & 17: Pincode-wise attendance verification via Google Maps Location API + Branch Master / SupervisorVisit
   const cleanPin = String(pincode || location?.pincode || '').replace(/\D/g, '').slice(0, 6);
+  const lat = Number(location?.lat);
+  const lng = Number(location?.lng);
+  const hasCoords = Number.isFinite(lat) && Number.isFinite(lng) && Math.abs(lat) <= 90 && Math.abs(lng) <= 180;
+
+  let livePincode = '';
+  let liveAddress = '';
+  if (mapsConfigured()) {
+    if (!hasCoords) {
+      throw new HttpError(422, 'Live GPS location is required for attendance verification. Please enable location permission and try again.');
+    }
+    const geo = await reverseGeocodeDetails(lat, lng);
+    livePincode = geo.pincode || '';
+    liveAddress = geo.address || '';
+  } else if (hasCoords) {
+    const geo = await reverseGeocodeDetails(lat, lng);
+    livePincode = geo.pincode || '';
+    liveAddress = geo.address || '';
+  }
+
+  const verifiedPin = livePincode || cleanPin;
   const nextDay = new Date(today.getTime() + 24 * 3600 * 1000);
   const todayVisit = await SupervisorVisit.findOne({
     supervisor: emp._id,
@@ -1513,11 +1534,17 @@ export async function markSupervisorFirstMeetingAttendance(req, res) {
   if (todayVisit) {
     const expectedPin = String(todayVisit.branch?.pincode || todayVisit.branchPincode || '').replace(/\D/g, '').slice(0, 6);
     if (expectedPin) {
-      if (cleanPin !== expectedPin) {
+      if (livePincode && livePincode !== expectedPin) {
+        throw new HttpError(
+          422,
+          `Today you are scheduled at ${todayVisit.branchName || todayVisit.branchCode} (Pincode ${expectedPin}), but your live GPS location is at Pincode ${livePincode}${liveAddress ? ` (${liveAddress})` : ''}. Attendance can only be marked from the scheduled visit branch.`
+        );
+      }
+      if (!livePincode && cleanPin !== expectedPin) {
         throw new HttpError(422, `Today you are scheduled at ${todayVisit.branchName || todayVisit.branchCode}. Attendance can only be marked with branch pincode ${expectedPin}.`);
       }
       pincodeVerified = true;
-    } else if (cleanPin.length === 6) {
+    } else if (verifiedPin.length === 6) {
       pincodeVerified = true;
     }
   } else {
@@ -1527,16 +1554,23 @@ export async function markSupervisorFirstMeetingAttendance(req, res) {
       const bp = String(br.pincode || '').replace(/\D/g, '').slice(0, 6);
       if (bp) allowedMap.set(bp, br);
     }
-    if (allowedMap.size > 0 && cleanPin.length === 6 && allowedMap.has(cleanPin)) {
-      matchedBranch = allowedMap.get(cleanPin);
-      pincodeVerified = true;
-    } else if (cleanPin.length === 6) {
-      const branchMatch = await Branch.findOne({ pincode: cleanPin, isActive: true }).lean();
+    if (allowedMap.size > 0) {
+      if (verifiedPin.length === 6 && allowedMap.has(verifiedPin)) {
+        matchedBranch = allowedMap.get(verifiedPin);
+        pincodeVerified = true;
+      } else if (livePincode) {
+        throw new HttpError(
+          422,
+          `Your live GPS location (Pincode ${livePincode}${liveAddress ? `, ${liveAddress}` : ''}) does not match your assigned branch pincode (${[...allowedMap.keys()].join(', ')}).`
+        );
+      } else if (cleanPin.length === 6) {
+        throw new HttpError(422, `Pincode ${cleanPin} does not match your assigned branch pincode (${[...allowedMap.keys()].join(', ')}).`);
+      }
+    } else if (verifiedPin.length === 6) {
+      const branchMatch = await Branch.findOne({ pincode: verifiedPin, isActive: true }).lean();
       if (branchMatch) {
         matchedBranch = branchMatch;
         pincodeVerified = true;
-      } else if (allowedMap.size > 0) {
-        throw new HttpError(422, `Pincode ${cleanPin} does not match any active branch or your assigned branch pincode (${[...allowedMap.keys()].join(', ')}).`);
       }
     }
   }
@@ -1544,9 +1578,7 @@ export async function markSupervisorFirstMeetingAttendance(req, res) {
   // 3. Validate geofence location radius if places are configured and pincode is not already verified
   const places = locationsOf(emp);
   if (places.length && !pincodeVerified) {
-    const lat = Number(location?.lat);
-    const lng = Number(location?.lng);
-    if (!Number.isFinite(lat) || !Number.isFinite(lng)) {
+    if (!hasCoords) {
       throw new HttpError(422, 'GPS location coordinates or valid 6-digit branch Pincode is required for attendance verification.');
     }
     const measured = places.map((p) => ({ ...p, distance: Math.round(metresBetween(p.lat, p.lng, lat, lng)) })).sort((a, b) => a.distance - b.distance);
@@ -1558,8 +1590,9 @@ export async function markSupervisorFirstMeetingAttendance(req, res) {
 
   const resolvedLocation = {
     ...(location || {}),
-    pincode: cleanPin || matchedBranch?.pincode || emp.branch?.pincode || '',
-    address: location?.address || (cleanPin ? `Pincode: ${cleanPin}` : ''),
+    ...(hasCoords ? { lat, lng } : {}),
+    pincode: verifiedPin || matchedBranch?.pincode || emp.branch?.pincode || '',
+    address: liveAddress || location?.address || (verifiedPin ? `Pincode: ${verifiedPin}` : ''),
   };
 
   const meetingRecord = await FirstMeetingAttendance.create({
@@ -1580,18 +1613,20 @@ export async function markSupervisorFirstMeetingAttendance(req, res) {
       status: 'present',
       source: 'app',
       presentBranch: matchedBranch?._id || matchedBranch || emp.branch?._id || emp.branch,
-      lat: location?.lat,
-      lng: location?.lng,
+      lat: hasCoords ? lat : location?.lat,
+      lng: hasCoords ? lng : location?.lng,
       firstActivity: new Date(),
       lastActivity: new Date(),
-      remark: cleanPin ? `Supervisor attendance marked with Pincode ${cleanPin}${matchedBranch?.code ? ` (${matchedBranch.code})` : ''}` : 'Supervisor first meeting marked with photo in app',
+      remark: verifiedPin
+        ? `Supervisor attendance marked with Pincode ${verifiedPin}${matchedBranch?.code ? ` (${matchedBranch.code})` : ''}${liveAddress ? ` — ${liveAddress}` : ''}`
+        : 'Supervisor first meeting marked with photo in app',
     },
     { upsert: true }
   );
 
   res.status(201).json({
     success: true,
-    message: cleanPin ? `Attendance marked successfully for Pincode ${cleanPin}!` : 'First meeting attendance marked successfully with live photo!',
+    message: verifiedPin ? `Attendance marked successfully for Pincode ${verifiedPin}!` : 'First meeting attendance marked successfully with live photo!',
     item: meetingRecord,
   });
 }
@@ -1613,6 +1648,7 @@ export async function getPersonalAttendance(req, res) {
   ]);
 
   res.json({
+    mapsConfigured: mapsConfigured(),
     todayVisit: todayVisit ? {
       branchCode: todayVisit.branch?.code || todayVisit.branchCode || '',
       branchName: todayVisit.branch?.name || todayVisit.branchName || '',

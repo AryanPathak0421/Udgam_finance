@@ -40,10 +40,12 @@ export default function SupervisorAttendance() {
   const [error, setError] = useState('');
   const [success, setSuccess] = useState('');
 
-  // First meeting punch state + Pincode
+  // First meeting punch state + Pincode + GPS
   const [photo, setPhoto] = useState('');
   const [pincode, setPincode] = useState('');
   const [todayVisit, setTodayVisit] = useState(null);
+  const [homeBranch, setHomeBranch] = useState(null);
+  const [mapsConfigured, setMapsConfigured] = useState(false);
   const [punching, setPunching] = useState(false);
   const fileInputRef = useRef(null);
 
@@ -62,6 +64,8 @@ export default function SupervisorAttendance() {
       const res = await api.supervisorApp.personalAttendance();
       setPersonalList(res.attendance || []);
       setTodayVisit(res.todayVisit || null);
+      setHomeBranch(res.homeBranch || null);
+      setMapsConfigured(Boolean(res.mapsConfigured));
       const targetPin = res.todayVisit?.branchPincode || res.homeBranch?.pincode || '';
       if (targetPin) setPincode(targetPin);
     } catch (err) {
@@ -101,8 +105,8 @@ export default function SupervisorAttendance() {
       return;
     }
     const cleanPin = pincode.replace(/\D/g, '').slice(0, 6);
-    if (!cleanPin || cleanPin.length !== 6) {
-      setError('Please enter a valid 6-digit branch Pincode for attendance verification');
+    if (!mapsConfigured && (!cleanPin || cleanPin.length !== 6)) {
+      setError('Branch Pincode is missing. Please enter a valid 6-digit branch Pincode for attendance verification.');
       return;
     }
 
@@ -110,24 +114,36 @@ export default function SupervisorAttendance() {
     setError('');
     setSuccess('');
 
-    // Fetch GPS coordinates
+    // Fetch live GPS coordinates
     let location = null;
     if (navigator.geolocation) {
       try {
         const pos = await new Promise((resolve, reject) => {
-          navigator.geolocation.getCurrentPosition(resolve, reject, { timeout: 2500 });
+          navigator.geolocation.getCurrentPosition(resolve, reject, {
+            enableHighAccuracy: true,
+            timeout: 10000,
+            maximumAge: 0,
+          });
         });
         location = { lat: pos.coords.latitude, lng: pos.coords.longitude };
       } catch {
-        // Fallback to pincode verification if GPS blocked
+        if (mapsConfigured) {
+          setPunching(false);
+          setError('Live GPS location is required for attendance verification. Please enable location permission and try again.');
+          return;
+        }
       }
+    } else if (mapsConfigured) {
+      setPunching(false);
+      setError('GPS geolocation is not supported on this device/browser.');
+      return;
     }
 
     try {
       const res = await api.supervisorApp.markFirstMeetingAttendance({
         photo,
-        pincode: cleanPin,
-        location: { ...(location || {}), pincode: cleanPin },
+        ...(cleanPin ? { pincode: cleanPin } : {}),
+        location: { ...(location || {}), ...(cleanPin ? { pincode: cleanPin } : {}) },
       });
       setSuccess(res.message || 'First meeting attendance marked successfully with Pincode!');
       setPhoto('');
@@ -214,26 +230,40 @@ export default function SupervisorAttendance() {
           <p style={{ margin: '0 0 10px 0', fontSize: '0.78rem', color: 'var(--sup-text-muted)' }}>
             Take a live photo at branch / morning meeting and verify with Pincode to record official presence.
           </p>
-          {todayVisit && (
+          {todayVisit ? (
             <div style={{ marginBottom: 10, padding: '8px 10px', borderRadius: 8, background: '#dcfce7', border: '1px solid #86efac', fontSize: '0.78rem', color: '#166534', fontWeight: 700 }}>
-              📍 Today&apos;s Scheduled Branch: {todayVisit.branchCode} — {todayVisit.branchName}{todayVisit.branchPincode ? ` (Pincode: ${todayVisit.branchPincode})` : ''}
+              📍 Today&apos;s Scheduled Visit: {todayVisit.branchCode} — {todayVisit.branchName}
+              {todayVisit.branchPincode ? ` (Pincode: ${todayVisit.branchPincode} — Auto-fetched)` : ''}
+            </div>
+          ) : homeBranch ? (
+            <div style={{ marginBottom: 10, padding: '8px 10px', borderRadius: 8, background: '#e0f2fe', border: '1px solid #7dd3fc', fontSize: '0.78rem', color: '#075985', fontWeight: 700 }}>
+              🏢 Assigned Branch: {homeBranch.code} — {homeBranch.name}
+              {homeBranch.pincode ? ` (Pincode: ${homeBranch.pincode} — Auto-fetched)` : ''}
+            </div>
+          ) : null}
+
+          {mapsConfigured && (
+            <div style={{ marginBottom: 10, fontSize: '0.75rem', color: '#166534', fontWeight: 600 }}>
+              🛰️ Live GPS location will be verified against Branch Master pincode automatically.
             </div>
           )}
 
-          {/* Point 8: Branch Pincode input */}
-          <div className="sup-input-group" style={{ marginBottom: 10 }}>
-            <label className="sup-label" style={{ fontSize: '0.78rem' }}>Branch Pincode *</label>
-            <input
-              type="text"
-              inputMode="numeric"
-              maxLength={6}
-              className="sup-input"
-              placeholder="Enter 6-digit branch pincode (e.g. 800001)"
-              value={pincode}
-              onChange={(e) => setPincode(e.target.value.replace(/\D/g, '').slice(0, 6))}
-              style={{ background: '#fff' }}
-            />
-          </div>
+          {/* Fallback manual pincode input only if no branch pincode was auto-fetched and live GPS Maps check is not active */}
+          {(!mapsConfigured && !(todayVisit?.branchPincode || homeBranch?.pincode)) && (
+            <div className="sup-input-group" style={{ marginBottom: 10 }}>
+              <label className="sup-label" style={{ fontSize: '0.78rem' }}>Branch Pincode *</label>
+              <input
+                type="text"
+                inputMode="numeric"
+                maxLength={6}
+                className="sup-input"
+                placeholder="Enter 6-digit branch pincode (e.g. 800001)"
+                value={pincode}
+                onChange={(e) => setPincode(e.target.value.replace(/\D/g, '').slice(0, 6))}
+                style={{ background: '#fff' }}
+              />
+            </div>
+          )}
 
           <input
             ref={fileInputRef}
