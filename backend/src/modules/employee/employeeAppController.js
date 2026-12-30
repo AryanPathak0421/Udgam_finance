@@ -4958,9 +4958,10 @@ export async function getNpaLoans(req, res) {
     }
   }
 
-  // Point 4: Include active / pending settlement loans in NPA list
+  // Point 4: Only pending (unapproved) settlements are shown below; already-closed (active) settled loans stay excluded.
   const settlementList = [];
   for (const s of settlements) {
+    if (s.status === 'active') continue;
     const balAmt = Math.max(0, (s.outstandingPaise - (s.amountPaise || 0)) / 100);
     settlementList.push({
       loanPaymentId: s.loanPayment || s._id,
