@@ -4291,7 +4291,8 @@ export async function getGroupEmiMembers(req, res) {
 }
 
 export async function collectBulkEmi(req, res) {
-  const { items, date, payMode = 'cash', reference = '' } = req.body || {};
+  const { items, date, payMode = 'cash', reference = '', centerCardPhoto = '' } = req.body || {};
+  const validCenterCardPhoto = typeof centerCardPhoto === 'string' && centerCardPhoto.startsWith('data:image/') ? centerCardPhoto : '';
   const inputList = Array.isArray(items) ? items : (Array.isArray(req.body?.payments) ? req.body.payments : []);
   if (!inputList.length) {
     throw new HttpError(400, 'Please select at least one member to collect EMI');
@@ -4415,6 +4416,7 @@ export async function collectBulkEmi(req, res) {
         type: 'regular',
         payMode: ['cash', 'bank', 'upi', 'cheque'].includes(it.payMode || payMode) ? (it.payMode || payMode) : 'cash',
         reference: it.reference || reference || '',
+        ...(validCenterCardPhoto ? { centerCardPhoto: validCenterCardPhoto } : {}),
         collectedBy: req.user?._id,
         collectedByCode: staffCode,
         status: 'pending',

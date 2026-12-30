@@ -514,6 +514,7 @@ const presentEmi = (c) => ({
   installments: c.installments || null,
   payMode: c.payMode,
   reference: c.reference || '',
+  centerCardPhoto: c.centerCardPhoto || '',
   collectedBy: c.collectedByCode || '',
   submittedAt: c.createdAt,
   status: c.status,

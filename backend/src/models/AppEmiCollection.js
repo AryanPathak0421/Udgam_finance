@@ -19,6 +19,7 @@ const appEmiSchema = new mongoose.Schema(
     payMode: { type: String, enum: ['cash', 'bank', 'upi', 'cheque'], required: true },
     bankAccount: { type: mongoose.Schema.Types.ObjectId, ref: 'BankAccount' },
     reference: String,
+    centerCardPhoto: String,
     collectedBy: { type: mongoose.Schema.Types.ObjectId, ref: 'User' },
     collectedByCode: String,
     status: { type: String, enum: APP_EMI_STATUS, default: 'pending' },

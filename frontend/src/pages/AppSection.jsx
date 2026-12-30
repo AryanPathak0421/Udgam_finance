@@ -213,6 +213,7 @@ export function MemberApproval() {
   const toast = useToast();
   const qu = useQueue((p) => api.app.memberApprovals(p));
   const [rejecting, setRejecting] = useState(null);
+  const [cardPhoto, setCardPhoto] = useState(null);
   const [busy, setBusy] = useState('');
   async function approve(m) {
     setBusy(m.id);
@@ -258,6 +259,7 @@ export function EmiApproval() {
   const toast = useToast();
   const qu = useQueue((p) => api.app.emiApprovals(p));
   const [rejecting, setRejecting] = useState(null);
+  const [cardPhoto, setCardPhoto] = useState(null);
   const [busy, setBusy] = useState('');
   const [picked, setPicked] = useState(new Set());
   useEffect(() => { setPicked(new Set()); }, [qu.data]);
@@ -359,7 +361,7 @@ export function EmiApproval() {
                   {items.map((c) => (
                     <tr key={c.id}>
                       <td>{c.status === 'pending' && <input type="checkbox" aria-label={`Select ${c.loanId}`} checked={picked.has(c.id)} onChange={() => setPicked((p) => { const n = new Set(p); if (n.has(c.id)) n.delete(c.id); else n.add(c.id); return n; })} />}</td>
-                      <td data-label="Loan"><strong>{c.loanId}</strong>{c.group && <div className="muted small">{c.group}</div>}</td>
+                      <td data-label="Loan"><strong>{c.loanId}</strong>{c.group && <div className="muted small">{c.group}</div>}{c.centerCardPhoto && <button type="button" className="btn sm" style={{ marginTop: 4 }} onClick={() => setCardPhoto(c)}>View Center Card</button>}</td>
                       <td data-label="Borrower">{c.memberCode} {c.memberName}</td>
                       <td data-label="Branch">{c.branch?.code}</td>
                       <td data-label="Amount" className="num">{inr(c.amount)}{c.installments ? <div className="muted small">{c.installments} installment{c.installments === 1 ? "" : "s"} ({c.type})</div> : null}</td>
@@ -376,6 +378,16 @@ export function EmiApproval() {
       </div>
       {rejecting && <ReasonDialog title="Reject the collection" subject={`${rejecting.loanId} · ${rejecting.memberCode} · ${inr(rejecting.amount)} collected by ${rejecting.collectedBy}. It will not be received.`} onClose={() => setRejecting(null)}
         onSend={async (reason) => { await api.app.rejectEmi(rejecting.id, reason); toast.success('Collection rejected'); setRejecting(null); qu.load(); }} />}
+      {cardPhoto && (
+        <Modal open title={`Center Card — ${cardPhoto.group || cardPhoto.loanId}`} onClose={() => setCardPhoto(null)} footer={<button className="btn" onClick={() => setCardPhoto(null)}>Close</button>}>
+          <div style={{ textAlign: 'center' }}>
+            <img src={cardPhoto.centerCardPhoto} alt="Center Card" style={{ maxWidth: '100%', maxHeight: '65vh', borderRadius: 8, objectFit: 'contain' }} />
+            <div className="muted small" style={{ marginTop: 8 }}>
+              {cardPhoto.loanId} · {cardPhoto.memberCode} {cardPhoto.memberName} · {dmy(cardPhoto.collectedOn)}
+            </div>
+          </div>
+        </Modal>
+      )}
     </>
   );
 }
@@ -385,6 +397,7 @@ export function ProductBookingApproval() {
   const toast = useToast();
   const qu = useQueue((p) => api.app.productBookings(p));
   const [rejecting, setRejecting] = useState(null);
+  const [cardPhoto, setCardPhoto] = useState(null);
   const [busy, setBusy] = useState('');
   const [viewMode, setViewMode] = useState('employee'); // 'employee' | 'flat'
 
@@ -594,6 +607,7 @@ export function PhoneApproval() {
   const toast = useToast();
   const qu = useQueue((p) => api.app.phoneApprovals(p));
   const [rejecting, setRejecting] = useState(null);
+  const [cardPhoto, setCardPhoto] = useState(null);
   const [busy, setBusy] = useState('');
 
   async function approve(item) {

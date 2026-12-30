@@ -1,6 +1,7 @@
-import React, { useEffect, useState } from 'react';
+import React, { useEffect, useRef, useState } from 'react';
 import { api } from '../../../api/client.js';
 import Icon from '../../../components/Icon.jsx';
+import { compressImage } from '../../../utils/image.js';
 import OnlineEmiQrModal from '../../employee/components/OnlineEmiQrModal.jsx';
 
 const LOAN_TYPES = [
@@ -28,6 +29,9 @@ export default function SupervisorEmiPayment() {
   const [loadingGroups, setLoadingGroups] = useState(false);
   const [activeGroup, setActiveGroup] = useState(null);
   const [groupMembers, setGroupMembers] = useState([]);
+  const [centerCardPhoto, setCenterCardPhoto] = useState('');
+  const [centerCardBusy, setCenterCardBusy] = useState(false);
+  const centerCardRef = useRef(null);
   const [loadingMembers, setLoadingMembers] = useState(false);
 
   // Individual loans state
@@ -304,6 +308,7 @@ export default function SupervisorEmiPayment() {
         items: itemsToPay,
         date,
         payMode,
+        ...(centerCardPhoto ? { centerCardPhoto } : {}),
       });
 
       const failedResults = (res.results || []).filter((r) => r.status === 'error');
@@ -311,6 +316,7 @@ export default function SupervisorEmiPayment() {
 
       if ((res.collectedCount || 0) > 0) {
         setCollectionMap({});
+        setCenterCardPhoto('');
         const failMsg = res.failedCount > 0 ? ` (${res.failedCount} skipped/failed: ${failReasons})` : '';
         setMessage({
           text: `✓ Successfully submitted EMI for ${res.collectedCount} member(s) (₹${(res.totalCollected || 0).toLocaleString('en-IN')}) to Loan EMI Approval!${failMsg}`,
@@ -692,6 +698,67 @@ export default function SupervisorEmiPayment() {
                     ₹{Number(totalSelectedCollection).toLocaleString('en-IN')}
                   </strong>
                 </div>
+                {/* Upload Center Card */}
+                <div style={{ marginBottom: 10, padding: '8px 10px', borderRadius: 10, border: '1px dashed var(--sup-border, #cbd5e1)', background: 'var(--sup-bg, #f8fafc)' }}>
+                  <input
+                    ref={centerCardRef}
+                    type="file"
+                    accept="image/*"
+                    capture="environment"
+                    hidden
+                    onChange={async (e) => {
+                      const f = e.target.files?.[0];
+                      e.target.value = '';
+                      if (!f) return;
+                      setCenterCardBusy(true);
+                      try {
+                        const b64 = await compressImage(f, { maxWidth: 1000, maxHeight: 1000, quality: 0.78 });
+                        setCenterCardPhoto(b64);
+                      } catch {
+                        setMessage({ text: 'Failed to process Center Card photo', type: 'error' });
+                      } finally {
+                        setCenterCardBusy(false);
+                      }
+                    }}
+                  />
+                  <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 8, flexWrap: 'wrap' }}>
+                    <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
+                      {centerCardPhoto ? (
+                        <img src={centerCardPhoto} alt="Center Card" style={{ width: 40, height: 40, borderRadius: 6, objectFit: 'cover', border: '1px solid var(--sup-primary)' }} />
+                      ) : (
+                        <Icon name="camera" size={18} style={{ color: 'var(--sup-primary)' }} />
+                      )}
+                      <div>
+                        <div style={{ fontSize: '0.8rem', fontWeight: 700 }}>Upload Center Card</div>
+                        <div style={{ fontSize: '0.7rem', color: 'var(--sup-text-muted)' }}>
+                          {centerCardPhoto ? 'Center card photo ready' : 'Optional center card photo'}
+                        </div>
+                      </div>
+                    </div>
+                    <div style={{ display: 'flex', gap: 6 }}>
+                      <button
+                        type="button"
+                        className="sup-btn sm secondary"
+                        disabled={centerCardBusy || submitting}
+                        onClick={() => centerCardRef.current?.click()}
+                      >
+                        {centerCardBusy ? 'Processing…' : centerCardPhoto ? 'Change' : 'Upload Photo'}
+                      </button>
+                      {centerCardPhoto && (
+                        <button
+                          type="button"
+                          className="sup-btn sm secondary"
+                          style={{ color: '#dc2626' }}
+                          disabled={submitting}
+                          onClick={() => setCenterCardPhoto('')}
+                        >
+                          Remove
+                        </button>
+                      )}
+                    </div>
+                  </div>
+                </div>
+
                 <button
                   type="button"
                   className="sup-btn"
@@ -808,6 +875,67 @@ export default function SupervisorEmiPayment() {
                     </button>
                   ))}
                 </div>
+                {/* Upload Center Card */}
+                <div style={{ marginBottom: 10, padding: '8px 10px', borderRadius: 10, border: '1px dashed var(--sup-border, #cbd5e1)', background: 'var(--sup-bg, #f8fafc)' }}>
+                  <input
+                    ref={centerCardRef}
+                    type="file"
+                    accept="image/*"
+                    capture="environment"
+                    hidden
+                    onChange={async (e) => {
+                      const f = e.target.files?.[0];
+                      e.target.value = '';
+                      if (!f) return;
+                      setCenterCardBusy(true);
+                      try {
+                        const b64 = await compressImage(f, { maxWidth: 1000, maxHeight: 1000, quality: 0.78 });
+                        setCenterCardPhoto(b64);
+                      } catch {
+                        setMessage({ text: 'Failed to process Center Card photo', type: 'error' });
+                      } finally {
+                        setCenterCardBusy(false);
+                      }
+                    }}
+                  />
+                  <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 8, flexWrap: 'wrap' }}>
+                    <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
+                      {centerCardPhoto ? (
+                        <img src={centerCardPhoto} alt="Center Card" style={{ width: 40, height: 40, borderRadius: 6, objectFit: 'cover', border: '1px solid var(--sup-primary)' }} />
+                      ) : (
+                        <Icon name="camera" size={18} style={{ color: 'var(--sup-primary)' }} />
+                      )}
+                      <div>
+                        <div style={{ fontSize: '0.8rem', fontWeight: 700 }}>Upload Center Card</div>
+                        <div style={{ fontSize: '0.7rem', color: 'var(--sup-text-muted)' }}>
+                          {centerCardPhoto ? 'Center card photo ready' : 'Optional center card photo'}
+                        </div>
+                      </div>
+                    </div>
+                    <div style={{ display: 'flex', gap: 6 }}>
+                      <button
+                        type="button"
+                        className="sup-btn sm secondary"
+                        disabled={centerCardBusy || submitting}
+                        onClick={() => centerCardRef.current?.click()}
+                      >
+                        {centerCardBusy ? 'Processing…' : centerCardPhoto ? 'Change' : 'Upload Photo'}
+                      </button>
+                      {centerCardPhoto && (
+                        <button
+                          type="button"
+                          className="sup-btn sm secondary"
+                          style={{ color: '#dc2626' }}
+                          disabled={submitting}
+                          onClick={() => setCenterCardPhoto('')}
+                        >
+                          Remove
+                        </button>
+                      )}
+                    </div>
+                  </div>
+                </div>
+
                 <button
                   type="button"
                   className="sup-btn"
