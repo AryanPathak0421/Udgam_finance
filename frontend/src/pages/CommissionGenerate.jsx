@@ -34,6 +34,8 @@ export default function CommissionGenerate() {
   const { user } = useAuth();
   const canGenerate = FINANCE.includes(user?.role);
   const [month, setMonth] = useState('all');
+  const [branch, setBranch] = useState('');
+  const [branches, setBranches] = useState([]);
   const [availableMonths, setAvailableMonths] = useState([]);
   const [info, setInfo] = useState(null);
   const [list, setList] = useState(null);
@@ -57,6 +59,7 @@ export default function CommissionGenerate() {
 
   useEffect(() => {
     fetchMonths();
+    api.branches.list({ limit: 100 }).then((r) => setBranches(r?.items || [])).catch(() => {});
   }, [fetchMonths]);
 
   const load = useCallback(async () => {
@@ -64,8 +67,8 @@ export default function CommissionGenerate() {
     setError('');
     try {
       const [o, l] = await Promise.all([
-        api.commissionGenerate.overview(month),
-        api.commissionGenerate.employees({ month, q }),
+        api.commissionGenerate.overview({ month, ...(branch ? { branch } : {}) }),
+        api.commissionGenerate.employees({ month, q, ...(branch ? { branch } : {}) }),
       ]);
       setInfo(o);
       setList(l);
@@ -74,18 +77,18 @@ export default function CommissionGenerate() {
     } finally {
       setLoading(false);
     }
-  }, [month, q]);
+  }, [month, branch, q]);
 
   useEffect(() => {
     load();
   }, [load]);
 
-  useEffect(() => setResult(null), [month]);
+  useEffect(() => setResult(null), [month, branch]);
 
   async function generate(kind) {
     setBusy(kind);
     try {
-      const r = await api.commissionGenerate.run({ month, kind });
+      const r = await api.commissionGenerate.run({ month, kind, ...(branch ? { branch } : {}) });
       setResult(r);
       const parts = [];
       if (r.groupLeader) parts.push(`group leader: ${r.groupLeader.created ?? 0} new, ${r.groupLeader.updated ?? 0} changed`);
@@ -137,6 +140,23 @@ export default function CommissionGenerate() {
 
       <div className="panel" style={{ marginBottom: 12 }}>
         <div className="toolbar" style={{ flexWrap: 'wrap', gap: 12 }}>
+          <label className="small muted" style={{ display: 'flex', alignItems: 'center', gap: 6 }}>
+            Branch
+            <select
+              value={branch}
+              onChange={(e) => setBranch(e.target.value)}
+              style={{ minWidth: 190, padding: '6px 10px', borderRadius: 'var(--radius, 6px)', border: '1px solid var(--border-color, #ccc)' }}
+              aria-label="Select Branch"
+            >
+              <option value="">All branches</option>
+              {branches.map((b) => (
+                <option key={b.id || b._id} value={b.id || b._id}>
+                  {b.code} — {b.name}
+                </option>
+              ))}
+            </select>
+          </label>
+
           <label className="small muted" style={{ display: 'flex', alignItems: 'center', gap: 6 }}>
             Select Month
             <select

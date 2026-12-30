@@ -32,13 +32,16 @@ export async function availableMonths(req, res) {
 /** What has been generated for a month (or all months), for the Commission Generate screen. */
 export async function overview(req, res) {
   const month = readMonth(req.query.month);
+  const branch = mongoose.isValidObjectId(req.query.branch) ? req.query.branch : null;
+  const glScope = { ...branchFilter(req.user), ...(branch ? { branch } : {}) };
+  const empScope = branch ? { branches: branch } : {};
   if (month === 'all') {
     const fy = await financialYearOf(currentMonth());
     const [leaderRule, employeeRules, leader, employee] = await Promise.all([
       Commission.countDocuments({ commissionFor: 'group_leader', isDeleted: false, isActive: true }),
       Commission.countDocuments({ commissionFor: { $ne: 'group_leader' }, isDeleted: false, isActive: true }),
-      GroupLeaderCommission.find({ ...branchFilter(req.user) }).select('amountPaise status loans'),
-      EmployeeCommission.find({}).select('amountPaise employeeCode'),
+      GroupLeaderCommission.find(glScope).select('amountPaise status loans'),
+      EmployeeCommission.find(empScope).select('amountPaise employeeCode'),
     ]);
     return res.json({
       month: 'all',
@@ -64,8 +67,8 @@ export async function overview(req, res) {
   const [leaderRule, employeeRules, leader, employee] = await Promise.all([
     Commission.countDocuments({ commissionFor: 'group_leader', isDeleted: false, isActive: true }),
     Commission.countDocuments({ commissionFor: { $ne: 'group_leader' }, isDeleted: false, isActive: true }),
-    GroupLeaderCommission.find({ month, ...branchFilter(req.user) }).select('amountPaise status loans'),
-    EmployeeCommission.find({ month }).select('amountPaise employeeCode'),
+    GroupLeaderCommission.find({ month, ...glScope }).select('amountPaise status loans'),
+    EmployeeCommission.find({ month, ...empScope }).select('amountPaise employeeCode'),
   ]);
   res.json({
     month,
@@ -90,6 +93,8 @@ export async function overview(req, res) {
 /** Generates the group leader and/or the employee commission. `kind`: group_leader, employee or both. */
 export async function run(req, res) {
   const month = readMonth(req.body?.month);
+  const branch = mongoose.isValidObjectId(req.body?.branch) ? req.body.branch : null;
+  const glScope = { ...branchFilter(req.user), ...(branch ? { branch } : {}) };
   const kind = asString(req.body?.kind) || 'both';
   if (!['group_leader', 'employee', 'both'].includes(kind)) throw new HttpError(422, 'Choose what to generate', { kind: 'Choose what to generate' });
 
@@ -97,7 +102,7 @@ export async function run(req, res) {
     const months = await getDistinctActivityMonths();
     const out = { month: 'all', kind, monthsProcessed: months.length };
     if (kind !== 'employee') {
-      out.groupLeader = await syncAllGroups(branchFilter(req.user));
+      out.groupLeader = await syncAllGroups(glScope);
     }
     if (kind !== 'group_leader') {
       let totalEntries = 0;
@@ -118,7 +123,7 @@ export async function run(req, res) {
 
   const out = { month, kind };
   if (kind !== 'employee') {
-    out.groupLeader = await syncAllGroups(branchFilter(req.user));
+    out.groupLeader = await syncAllGroups(glScope);
     await audit(req, { action: 'commission.generate.groupLeader', entity: 'GroupLeaderCommission', entityId: month, after: out.groupLeader });
   }
   if (kind !== 'group_leader') {

@@ -500,7 +500,7 @@ export const api = {
     deliver: (id) => request(`/product-complaints/${id}/deliver`, { method: 'POST' }),
   },
   commissionGenerate: {
-    overview: (month) => request(`/commission/generate${qs({ month })}`),
+    overview: (params) => request(`/commission/generate${qs(typeof params === 'string' ? { month: params } : params)}`),
     run: (data) => request('/commission/generate', { method: 'POST', body: data }),
     employees: (params) => request(`/commission/employee${qs(params)}`),
     months: () => request('/commission/months'),
