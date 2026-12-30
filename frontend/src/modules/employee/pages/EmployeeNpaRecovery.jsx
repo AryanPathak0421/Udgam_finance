@@ -611,8 +611,8 @@ export default function EmployeeNpaRecovery() {
                 style={{ fontSize: '0.82rem', padding: '6px 10px', width: '100%', background: '#fff' }}
               >
                 <option value="all">All Groups in Branch</option>
-                {centerOptions.map((c) => (
-                  <option key={c} value={c}>{c}</option>
+                {Array.from(centerMap.entries()).map(([val, label]) => (
+                  <option key={val} value={val}>{label}</option>
                 ))}
               </select>
             </div>
