@@ -953,7 +953,10 @@ export async function getCollectionHistory(req, res) {
 export async function getTodayDueList(req, res) {
   const { emp, code, branchId, branchIds } = await getEmployeeContext(req);
   const codeRegex = code ? new RegExp(`^${code}$`, 'i') : null;
-  const bList = branchIds?.length ? branchIds : (branchId ? [branchId] : []);
+  let bList = branchIds?.length ? branchIds : (branchId ? [branchId] : []);
+  if (req.query.branchId && mongoose.isValidObjectId(req.query.branchId)) {
+    bList = [String(req.query.branchId)];
+  }
   const dateStr = asString(req.query.date) || todayDateString();
   const categoryFilter = cleanStr(req.query.category).toLowerCase();
   const startDay = new Date(`${dateStr}T00:00:00.000Z`);
@@ -4092,7 +4095,10 @@ export async function getGroupEmiMembers(req, res) {
   const escapedName = targetName.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
 
   const { branchId, branchIds } = await getEmployeeContext(req).catch(() => ({}));
-  const bList = branchIds?.length ? branchIds : (branchId ? [branchId] : []);
+  let bList = branchIds?.length ? branchIds : (branchId ? [branchId] : []);
+  if (req.query.branchId && mongoose.isValidObjectId(req.query.branchId)) {
+    bList = [String(req.query.branchId)];
+  }
 
   const loansQuery = {
     status: 'paid',
@@ -4462,7 +4468,10 @@ export async function collectBulkEmi(req, res) {
 export async function getIndividualLoans(req, res) {
   const { emp, code: staffCode, branchId, branchIds } = await getEmployeeContext(req);
   const codeRegex = staffCode ? new RegExp(`^${staffCode}$`, 'i') : null;
-  const bList = branchIds?.length ? branchIds : (branchId ? [branchId] : []);
+  let bList = branchIds?.length ? branchIds : (branchId ? [branchId] : []);
+  if (req.query.branchId && mongoose.isValidObjectId(req.query.branchId)) {
+    bList = [String(req.query.branchId)];
+  }
   const loanType = cleanStr(req.query.loanType || 'personal').toLowerCase();
   const mode = cleanStr(req.query.mode || 'all').toLowerCase();
   const dateStr = cleanStr(req.query.date) || todayDateString();

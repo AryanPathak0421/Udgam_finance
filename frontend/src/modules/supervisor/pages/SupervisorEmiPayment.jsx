@@ -1,5 +1,6 @@
 import React, { useEffect, useRef, useState } from 'react';
 import { api } from '../../../api/client.js';
+import { useSupervisorApp } from '../SupervisorAppContext.jsx';
 import Icon from '../../../components/Icon.jsx';
 import { compressImage } from '../../../utils/image.js';
 import OnlineEmiQrModal from '../../employee/components/OnlineEmiQrModal.jsx';
@@ -19,10 +20,30 @@ const MODES = [
 ];
 
 export default function SupervisorEmiPayment() {
+  const { supUser } = useSupervisorApp();
   const [loanType, setLoanType] = useState('group');
   const [mode, setMode] = useState('all');
   const [date, setDate] = useState(() => new Date().toISOString().split('T')[0]);
+  const [branchId, setBranchId] = useState(() => String(supUser?.branch?.id || supUser?.branch?._id || ''));
+  const [branches, setBranches] = useState(() => {
+    const map = new Map();
+    if (supUser?.branch) {
+      const id = String(supUser.branch.id || supUser.branch._id || '');
+      if (id) map.set(id, { id, code: supUser.branch.code || '', name: supUser.branch.name || 'My Branch' });
+    }
+    for (const b of (supUser?.supervisedBranches || [])) {
+      const id = String(b?.id || b?._id || '');
+      if (id && !map.has(id)) map.set(id, { id, code: b.code || '', name: b.name || id });
+    }
+    return [...map.values()];
+  });
   const [searchQuery, setSearchQuery] = useState('');
+
+  useEffect(() => {
+    api.groups.branchOptions().then((r) => {
+      if (Array.isArray(r?.items) && r.items.length) setBranches(r.items);
+    }).catch(() => {});
+  }, []);
 
   // Group loan state
   const [groups, setGroups] = useState([]);
@@ -54,7 +75,7 @@ export default function SupervisorEmiPayment() {
     setLoadingGroups(true);
     if (!keepActive) setActiveGroup(null);
     try {
-      const res = await api.employeeApp.emiGroups({ mode, date });
+      const res = await api.employeeApp.emiGroups({ mode, date, ...(branchId ? { branchId } : {}) });
       setGroups(res.groups || []);
     } catch (err) {
       setMessage({ text: err.message || 'Failed to load borrower groups', type: 'error' });
@@ -135,7 +156,7 @@ export default function SupervisorEmiPayment() {
     setLoadingIndividual(true);
     setMessage({ text: '', type: '' });
     try {
-      const res = await api.employeeApp.individualLoans({ loanType, mode, date });
+      const res = await api.employeeApp.individualLoans({ loanType, mode, date, ...(branchId ? { branchId } : {}) });
       const items = res.items || [];
       setIndividualLoans(items);
 
@@ -175,7 +196,7 @@ export default function SupervisorEmiPayment() {
     } else {
       fetchIndividualLoans();
     }
-  }, [loanType, mode, date]);
+  }, [loanType, mode, date, branchId]);
 
   const toggleSelect = (key) => {
     setCollectionMap((prev) => {
@@ -406,6 +427,29 @@ export default function SupervisorEmiPayment() {
           );
         })}
       </div>
+
+      {/* Branch Filter (when supervisor has branches) */}
+      {branches.length > 0 && (
+        <div style={{ marginBottom: 10 }}>
+          <select
+            aria-label="Filter by branch"
+            className="sup-select"
+            value={branchId}
+            onChange={(e) => {
+              setBranchId(e.target.value);
+              setActiveGroup(null);
+            }}
+            style={{ width: '100%', padding: '7px 10px', fontSize: '0.82rem', fontWeight: 600 }}
+          >
+            {branches.length > 1 && <option value="">All Supervised Branches</option>}
+            {branches.map((b) => (
+              <option key={b.id} value={b.id}>
+                {b.code ? `${b.code} — ${b.name}` : b.name}
+              </option>
+            ))}
+          </select>
+        </div>
+      )}
 
       {/* Mode Filter & Date */}
       <div style={{ display: 'flex', gap: 6, flexWrap: 'wrap', marginBottom: 10 }}>
