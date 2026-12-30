@@ -296,6 +296,10 @@ export default function SupervisorEmiPayment() {
       setMessage({ text: 'Please tick at least one member with amount to collect (already paid or approval pending members cannot be selected)', type: 'error' });
       return;
     }
+    if (loanType === 'group' && !centerCardPhoto) {
+      setMessage({ text: 'Please upload Center Card photo before saving Group EMI.', type: 'error' });
+      return;
+    }
     if (payMode === 'upi') {
       await handleOpenQr();
       return;
@@ -729,9 +733,11 @@ export default function SupervisorEmiPayment() {
                         <Icon name="camera" size={18} style={{ color: 'var(--sup-primary)' }} />
                       )}
                       <div>
-                        <div style={{ fontSize: '0.8rem', fontWeight: 700 }}>Upload Center Card</div>
-                        <div style={{ fontSize: '0.7rem', color: 'var(--sup-text-muted)' }}>
-                          {centerCardPhoto ? 'Center card photo ready' : 'Optional center card photo'}
+                        <div style={{ fontSize: '0.8rem', fontWeight: 700 }}>
+                          Upload Center Card {loanType === 'group' && <span style={{ color: '#dc2626' }}>*</span>}
+                        </div>
+                        <div style={{ fontSize: '0.7rem', color: centerCardPhoto ? '#15803d' : (loanType === 'group' ? '#b91c1c' : 'var(--sup-text-muted)') }}>
+                          {centerCardPhoto ? 'Center card photo ready' : loanType === 'group' ? 'Required for Group EMI' : 'Optional center card photo'}
                         </div>
                       </div>
                     </div>
@@ -906,9 +912,11 @@ export default function SupervisorEmiPayment() {
                         <Icon name="camera" size={18} style={{ color: 'var(--sup-primary)' }} />
                       )}
                       <div>
-                        <div style={{ fontSize: '0.8rem', fontWeight: 700 }}>Upload Center Card</div>
-                        <div style={{ fontSize: '0.7rem', color: 'var(--sup-text-muted)' }}>
-                          {centerCardPhoto ? 'Center card photo ready' : 'Optional center card photo'}
+                        <div style={{ fontSize: '0.8rem', fontWeight: 700 }}>
+                          Upload Center Card {loanType === 'group' && <span style={{ color: '#dc2626' }}>*</span>}
+                        </div>
+                        <div style={{ fontSize: '0.7rem', color: centerCardPhoto ? '#15803d' : (loanType === 'group' ? '#b91c1c' : 'var(--sup-text-muted)') }}>
+                          {centerCardPhoto ? 'Center card photo ready' : loanType === 'group' ? 'Required for Group EMI' : 'Optional center card photo'}
                         </div>
                       </div>
                     </div>

@@ -4349,6 +4349,11 @@ export async function collectBulkEmi(req, res) {
       const line = (p.lines || []).find((l) => (it.memberCode && l.code === it.memberCode) || (it.memberId && String(l.member) === String(it.memberId))) || p.lines?.[0];
       if (!line) throw new Error('Borrower not found in loan');
 
+      // Supervisor Group EMI requires Center Card photo
+      if (req.user?.role === 'supervisor' && (p.loanType === 'group' || p.kind === 'group') && !validCenterCardPhoto) {
+        throw new HttpError(400, 'Center Card photo is required for Group EMI collection.');
+      }
+
       // Block regular EMI posting if first EMI due date has not started yet (e.g. disbursed today, first EMI tomorrow)
       await assertRegularEmiDue(p, line, paidDayEnd);
 
