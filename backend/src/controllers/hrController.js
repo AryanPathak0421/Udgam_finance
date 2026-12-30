@@ -30,6 +30,7 @@ import { EARN_FIXED, ALL_LINES, SETUP_KEYS, setupAt, loadVariable, buildLines, t
 import { effectiveOn, monthDays } from '../services/attendanceRules.js';
 import { elBalance, elBalances } from '../services/earnedLeave.js';
 import { AppUser } from '../models/AppUser.js';
+import { FirstMeetingAttendance } from '../modules/employee/employeeAppModel.js';
 import { audit } from '../utils/audit.js';
 import { branchFilter, isAdmin, showMobile } from './groupController.js';
 
@@ -1075,6 +1076,21 @@ export async function attendanceDay(req, res) {
   const back = new Date(date.getTime() - 2 * DAY);
   const markRows = await Attendance.find({ date: { $gte: back, $lte: date }, employee: { $in: emps.map((e) => e._id) } }).lean();
   const marks = new Map(markRows.filter((a) => iso(a.date) === iso(date)).map((a) => [String(a.employee), a]));
+  const empCodes = emps.map((e) => String(e.employeeCode || '').trim()).filter(Boolean);
+  const photoRows = empCodes.length
+    ? await FirstMeetingAttendance.find({
+        date: { $gte: date, $lt: new Date(date.getTime() + DAY) },
+        employeeCode: { $in: empCodes.map((c) => new RegExp(`^${c.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}$`, 'i')) },
+      })
+        .select('employeeCode photo location createdAt')
+        .sort({ createdAt: -1 })
+        .lean()
+    : [];
+  const photoByCode = new Map();
+  for (const pr of photoRows) {
+    const k = String(pr.employeeCode || '').trim().toUpperCase();
+    if (k && pr.photo && !photoByCode.has(k)) photoByCode.set(k, pr);
+  }
   const markMaps = new Map();
   markRows.forEach((a) => { const k = String(a.employee); if (!markMaps.has(k)) markMaps.set(k, new Map()); markMaps.get(k).set(iso(a.date), { status: a.status, source: a.source }); });
   const holRows = await Holiday.find({ date: { $gte: back, $lte: date }, isDeleted: false, isActive: true }).select('date branch').lean();
@@ -1082,12 +1098,14 @@ export async function attendanceDay(req, res) {
   const today = startOfToday();
   const items = emps.map((e) => {
     const a = marks.get(String(e._id));
+    const pDoc = photoByCode.get(String(e.employeeCode || '').trim().toUpperCase()) || null;
     // the day as the rules see it: a past working day with no attendance is absent by itself (today is not over); an absence on the Saturday before takes the Sunday and the Monday
     const eff = effectiveOn(date, e, markMaps.get(String(e._id)) || new Map(), holidaysOf(e));
     const auto = !a && date < today && eff?.status === 'absent' && eff.source === 'auto';
     const rule = eff?.source === 'rule';
     return { id: e._id, employeeCode: e.employeeCode, name: e.name, branch: e.branch?.code || '', branchName: e.branch?.name || '', designation: e.designation?.name || '', status: rule || auto ? 'absent' : a?.status || '', source: rule ? 'rule' : auto ? 'auto' : a?.source || '', reason: rule ? eff.reason : auto ? 'No attendance: absent by itself' : '', firstActivity: a?.firstActivity || null, lastActivity: a?.lastActivity || null, remark: a?.remark || '', hasLogin: Boolean(e.user),
-      locations: locationsOf(e), distanceM: a?.distanceM ?? null, address: a?.address || '', markLat: a?.lat ?? null, markLng: a?.lng ?? null,
+      photo: pDoc?.photo || null, photoTime: pDoc?.createdAt || null,
+      locations: locationsOf(e), distanceM: a?.distanceM ?? null, address: a?.address || pDoc?.location?.address || '', markLat: a?.lat ?? pDoc?.location?.lat ?? null, markLng: a?.lng ?? pDoc?.location?.lng ?? null,
       time: e.attendanceTime?.from ? {
         from: e.attendanceTime.from,
         to: e.attendanceTime.to,

@@ -1757,6 +1757,7 @@ export function Attendance() {
   const [locating, setLocating] = useState(null);
   const [timing, setTiming] = useState(null);
   const [bulkSet, setBulkSet] = useState(false);
+  const [photoView, setPhotoView] = useState(null);
   useEffect(() => { setEdits({}); setPicked(new Set()); }, [list.data]);
   const items = list.data?.items || [];
   const changed = Object.keys(edits).length;
@@ -1817,7 +1818,7 @@ export function Attendance() {
             {shown.length === 0 && <div className="muted" style={{ padding: 12 }}>No employee matches the filter.</div>}
             <div className="table-wrap">
               <table className="data-table">
-                <thead><tr><th><input type="checkbox" aria-label="Select all shown" checked={allPicked} onChange={() => setPicked(allPicked ? new Set() : new Set(shown.map((i) => i.id)))} /></th><th>Employee</th><th>Branch</th><th>Location</th><th>Attendance time</th><th>Attendance</th><th>Marked</th><th>Remark</th></tr></thead>
+                <thead><tr><th><input type="checkbox" aria-label="Select all shown" checked={allPicked} onChange={() => setPicked(allPicked ? new Set() : new Set(shown.map((i) => i.id)))} /></th><th>Employee</th><th>Branch</th><th>Location</th><th>Attendance time</th><th>Attendance</th><th>Marked</th><th>Photo</th><th>Remark</th></tr></thead>
                 <tbody>
                   {shown.map((i) => {
                     const cur = edits[i.id]?.status ?? i.status;
@@ -1830,6 +1831,7 @@ export function Attendance() {
                         <td data-label="Attendance time">{i.time ? <div className="small">{i.time.from} – {i.time.to}</div> : <span className="muted small">Any time</span>}<button className="btn sm" onClick={() => setTiming(i)}>{i.time ? 'Change' : 'Set'}</button></td>
                         <td data-label="Attendance"><select aria-label={`Attendance of ${i.employeeCode}`} value={cur} onChange={(e) => setRow(i.id, { status: e.target.value })}>{ATT.map(([k, l]) => <option key={k} value={k}>{l}</option>)}</select></td>
                         <td data-label="Marked">{i.status ? <><span className={`badge ${ATT_BADGE[i.status] || 'grey'}`}>{i.source === 'rule' ? 'Rule' : i.source === 'auto' ? (i.status === 'absent' && !i.firstActivity ? 'Auto absent' : 'Auto') : i.source === 'app' ? 'App' : 'Manual'}</span>{i.reason && <div className="muted small">{i.reason}</div>}{i.source === 'auto' && i.firstActivity && <div className="muted small">{time(i.firstActivity)} – {time(i.lastActivity)}</div>}{i.source === 'app' && (i.address || i.markLat != null) && <div className="muted small">{i.markLat != null ? <a href={`https://www.google.com/maps?q=${i.markLat},${i.markLng}`} target="_blank" rel="noreferrer">{i.address || 'View on map'}</a> : i.address}</div>}</> : '—'}</td>
+                        <td data-label="Photo">{i.photo ? <button type="button" onClick={() => setPhotoView(i)} style={{ display: 'inline-flex', alignItems: 'center', gap: 6, background: 'none', border: '1px solid var(--border, #d8e1e1)', borderRadius: 6, padding: '3px 6px', cursor: 'pointer' }} title="View attendance photo"><img src={i.photo} alt={`${i.name} attendance`} style={{ width: 34, height: 34, objectFit: 'cover', borderRadius: 4 }} /><span className="small" style={{ fontWeight: 600 }}>View</span></button> : <span className="muted small">—</span>}</td>
                         <td data-label="Remark"><input aria-label={`Remark of ${i.employeeCode}`} value={edits[i.id]?.remark ?? i.remark} maxLength={100} onChange={(e) => setRow(i.id, { remark: e.target.value })} style={{ minWidth: 140 }} /></td>
                       </tr>
                     );
@@ -1843,6 +1845,23 @@ export function Attendance() {
       {locating && <LocationDialog item={locating} onClose={() => setLocating(null)} onSaved={() => { setLocating(null); list.load(); }} />}
       {bulkSet && <BulkAttendanceDialog shown={shown.map((i) => i.id)} picked={[...picked]} branch={branch} onClose={() => setBulkSet(false)} onSaved={() => { setBulkSet(false); list.load(); }} />}
       {timing && <TimeDialog item={timing} onClose={() => setTiming(null)} onSaved={() => { setTiming(null); list.load(); }} />}
+      {photoView && (
+        <Modal open title={`Attendance Photo — ${photoView.employeeCode} ${photoView.name}`} onClose={() => setPhotoView(null)} footer={<button className="btn" onClick={() => setPhotoView(null)}>Close</button>}>
+          <div style={{ textAlign: 'center' }}>
+            <img src={photoView.photo} alt={`${photoView.name} attendance`} style={{ maxWidth: '100%', maxHeight: '65vh', borderRadius: 8, objectFit: 'contain' }} />
+            <div className="muted small" style={{ marginTop: 10 }}>
+              {branchLabel({ code: photoView.branch, name: photoView.branchName })} · {dmy(date)}{photoView.photoTime ? ` · ${time(photoView.photoTime)}` : ''}
+            </div>
+            {(photoView.address || photoView.markLat != null) && (
+              <div className="small" style={{ marginTop: 4 }}>
+                {photoView.markLat != null ? (
+                  <a href={`https://www.google.com/maps?q=${photoView.markLat},${photoView.markLng}`} target="_blank" rel="noreferrer">{photoView.address || 'View location on map'}</a>
+                ) : photoView.address}
+              </div>
+            )}
+          </div>
+        </Modal>
+      )}
     </>
   );
 }
