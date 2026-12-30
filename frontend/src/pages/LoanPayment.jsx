@@ -320,7 +320,9 @@ function printReceipt(p, only) {
         <td><b>Disbursement Date:</b> ${dmy(p.paidOn)}</td>
       </tr>
       <tr>
-        <td colspan="3"><b>Member OTP:</b> ${chk(Boolean(vv.otpVerifiedAt || ver.otpVerifiedAt))} Verified</td>
+        <td><b>Member OTP:</b> ${chk(Boolean(vv.otpVerifiedAt || ver.otpVerifiedAt))} Verified</td>
+        <td><b>Requisition Date:</b> ${dmy(rm.loanDate || p.requisitionDate)}</td>
+        <td><b>Form ID:</b> ${esc(l.formId || p.formId || '—')}</td>
       </tr>
     </table>
 

@@ -499,11 +499,12 @@ export async function getPaymentReceiptData(req, res) {
   if (!p) throw new HttpError(404, 'Payment not found');
 
   const groupCode = String(p.group?.code || '').trim().toUpperCase();
-  const [company, reqDoc, branchStaff, bmUser, groupDoc] = await Promise.all([
+  const [company, reqDoc, branchStaff, bmUser, directGroupDoc] = await Promise.all([
     Company.findOne().select('name cin').lean(),
     p.requisition
       ? LoanRequisition.findById(p.requisition)
           .populate('decidedBy', 'name employeeCode')
+          .populate('group', 'code name leaderName leaderMobile')
           .lean()
       : null,
     p.branch?._id
@@ -531,6 +532,13 @@ export async function getPaymentReceiptData(req, res) {
   ]);
 
   const memberIds = [...new Set((p.lines || []).map((l) => l.member).filter(Boolean).map(String))];
+  let groupDoc = directGroupDoc || (reqDoc?.group && typeof reqDoc.group === 'object' ? reqDoc.group : null);
+  if (!groupDoc && reqDoc?.groupInfo?.code) {
+    groupDoc = await Group.findOne({ code: String(reqDoc.groupInfo.code).trim().toUpperCase(), isDeleted: false }).select('leaderName leaderMobile').lean();
+  }
+  if (!groupDoc && memberIds.length && (p.kind === 'group' || p.loanType === 'group' || reqDoc?.kind === 'group')) {
+    groupDoc = await Group.findOne({ 'members.member': { $in: memberIds }, isDeleted: false }).select('leaderName leaderMobile').lean();
+  }
   const [members, civilRows, prevPayments] = await Promise.all([
     memberIds.length
       ? Member.find({ _id: { $in: memberIds } })
@@ -589,9 +597,14 @@ export async function getPaymentReceiptData(req, res) {
     return e.isSupervisor || (Array.isArray(e.supervisedBranches) && e.supervisedBranches.some((b) => String(b) === String(p.branch?._id))) || /supervisor|area manager|zonal/i.test(d);
   });
 
-  const resolvedLeaderName = reqDoc?.groupInfo?.leaderName || groupDoc?.leaderName || '';
+  const cleanLeader = (s) => {
+    const t = String(s || '').trim();
+    return t && t.toLowerCase() !== 'not recorded' ? t : '';
+  };
+  const resolvedLeaderName = cleanLeader(reqDoc?.groupInfo?.leaderName) || cleanLeader(groupDoc?.leaderName) || '';
   const base = present(p);
   base.groupLeaderName = resolvedLeaderName;
+  base.requisitionDate = iso(reqDoc?.loanDate || reqDoc?.createdAt || p.paidOn);
   base.employeeCode = empCode;
   base.employeeName = empRec?.name || empUser?.name || empUser?.username || '';
   base.bmName = bmEmp
@@ -607,7 +620,7 @@ export async function getPaymentReceiptData(req, res) {
   base.requisitionMeta = reqDoc ? {
     formId: reqDoc.formId,
     kind: reqDoc.kind,
-    loanDate: iso(reqDoc.loanDate),
+    loanDate: iso(reqDoc.loanDate || reqDoc.createdAt),
     approvedAmount: money(reqDoc.amountPaise),
     requestedAmount: money(reqDoc.requestedAmountPaise ?? reqDoc.amountPaise),
     approvalDate: iso(reqDoc.approvalDate || reqDoc.decidedAt),
@@ -677,7 +690,10 @@ export async function getPaymentReceiptData(req, res) {
         pincode: m.pincode || '',
         aadhaar: m.aadhaar ? `XXXX-XXXX-${String(m.aadhaar).slice(-4)}` : '',
         pan: m.pan || '',
-        voterId: m.voterId || m.voterDetails?.epic_no || m.voterDetails?.epicNo || m.voterDetails?.voterId || m.voterDetails?.id_number || reqDoc?.business?.voterCardNumber || '',
+        voterId: (() => {
+          const vd = m.voterDetails || {};
+          return m.voterId || vd.epic_no || vd.epicNo || vd.epic_number || vd.epicNumber || vd.voterId || vd.voter_id || vd.id_number || vd.voterNumber || vd.data?.epic_no || vd.data?.epicNo || vd.data?.voterId || reqDoc?.business?.voterCardNumber || '';
+        })(),
         bankName: m.bankName || '',
         accountHolderName: m.accountHolderName || m.name || '',
         ifsc: m.ifsc || '',
