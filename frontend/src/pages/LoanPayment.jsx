@@ -36,18 +36,8 @@ function printReceipt(p, only) {
   const val = (v) => (v !== null && v !== undefined && v !== '' ? esc(v) : '—');
   const numRs = (n) => (n !== null && n !== undefined && !Number.isNaN(n) ? `₹${Number(n).toLocaleString('en-IN', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}` : '—');
   const logoUrl = `${window.location.origin}/logo.png`;
-
-  const revenueStampSvg = `
-    <svg width="64" height="64" viewBox="0 0 80 80" xmlns="http://www.w3.org/2000/svg" style="display:block;margin:0 auto;">
-      <rect x="2" y="2" width="76" height="76" fill="#fff5f5" stroke="#b91c1c" stroke-width="1.5" stroke-dasharray="3,2"/>
-      <rect x="6" y="6" width="68" height="68" fill="none" stroke="#b91c1c" stroke-width="1"/>
-      <text x="40" y="16" text-anchor="middle" font-size="7" font-weight="bold" fill="#b91c1c">भारत राजस्व 100प.</text>
-      <circle cx="40" cy="40" r="18" fill="#fee2e2" stroke="#b91c1c" stroke-width="1.2"/>
-      <text x="40" y="38" text-anchor="middle" font-size="7" font-weight="bold" fill="#b91c1c">REVENUE</text>
-      <text x="40" y="47" text-anchor="middle" font-size="6.5" font-weight="bold" fill="#b91c1c">STAMP</text>
-      <text x="15" y="70" text-anchor="start" font-size="7.5" font-weight="bold" fill="#b91c1c">100P.</text>
-      <text x="65" y="70" text-anchor="end" font-size="7.5" font-weight="bold" fill="#b91c1c">INDIA</text>
-    </svg>`;
+  const stampUrl = `${window.location.origin}/revenue-stamp.jpg`;
+  const revenueStampImg = `<img src="${stampUrl}" alt="Revenue Stamp" style="width:68px;height:68px;object-fit:contain;display:block;margin:0 auto;" />`;
 
   const pages = lines.map((l) => {
     const receiptNo = l.receiptNo || p.receiptNo;
@@ -79,8 +69,8 @@ function printReceipt(p, only) {
     const prodAmt = Number(l.product || 0);
     const netCashPay = Math.max(0, approvalAmt - totalDeductions - prodAmt);
 
-    const prevLoanAmt = Number(rm.previousLoanAmount || 0);
-    const prevSecAmt = Number(rm.previousSecurityAmount || 0);
+    const prevLoanAmt = Number(l.previousLoanAmount ?? rm.previousLoanAmount ?? 0);
+    const prevSecAmt = Number(l.previousSecurityAmount ?? rm.previousSecurityAmount ?? 0);
     const totalSecAmt = prevSecAmt + secAmt;
 
     const meetingDayName = scheme.emiStartDate
@@ -90,9 +80,11 @@ function printReceipt(p, only) {
       ? `${meetingDayName} (${esc(scheme.modeLabel || 'Weekly')})`
       : esc(scheme.modeLabel || '—');
 
-    const productRows = [0, 1, 2].map((idx) => {
+    const productRowCount = Math.max(3, prods.length);
+    const productRows = Array.from({ length: productRowCount }, (_, idx) => {
       const pr = prods[idx];
-      const lineAmt = pr ? Number(pr.amount ?? (Number(pr.price || 0) * Number(pr.quantity || 1))) : 0;
+      const unitAmt = pr ? Number(pr.unitPrice ?? pr.price ?? 0) : 0;
+      const lineAmt = pr ? Number(pr.amount ?? (unitAmt * Number(pr.quantity || 1))) : 0;
       const lineLabel = pr ? `${esc(pr.name)}${pr.quantity > 1 ? ` × ${pr.quantity}` : ''}` : '';
       return `
         <tr>
@@ -194,7 +186,7 @@ function printReceipt(p, only) {
       <tr>
         <td><b>Guarantor Name:</b> ${val(g.name)}</td>
         <td><b>Phone:</b> ${val(g.mobile)}</td>
-        <td><b>Relationship:</b> ${val(g.relation)}</td>
+        <td><b>Relationship:</b> ${val(g.relation || (nom.sameAsGuarantor ? nom.relation : ''))}</td>
       </tr>
       <tr>
         <td><b>Occupation:</b> ${val(g.occupation)}</td>
@@ -204,7 +196,7 @@ function printReceipt(p, only) {
       <tr>
         <td><b>Nominee Name:</b> ${val(nom.name)}</td>
         <td><b>Phone / Age:</b> ${esc([nom.mobile, nom.age ? `${nom.age} yrs` : ''].filter(Boolean).join(' / ') || '—')}</td>
-        <td><b>Relation / Same as Guarantor:</b> ${val(nom.relation)} (${chk(nom.sameAsGuarantor)} Yes ${chk(!nom.sameAsGuarantor)} No)</td>
+        <td><b>Relation / Same as Guarantor:</b> ${val(nom.sameAsGuarantor ? (g.relation || nom.relation || 'Same as Guarantor') : nom.relation)} (${chk(nom.sameAsGuarantor)} Yes ${chk(!nom.sameAsGuarantor)} No)</td>
       </tr>
     </table>
 
@@ -218,7 +210,7 @@ function printReceipt(p, only) {
       <tr>
         <td><b>Product (if any):</b> ${val(prodNames)}</td>
         <td><b>Product Amount:</b> ${numRs(prodAmt)}</td>
-        <td><b>Current Security Amt:</b> ${numRs(secAmt)}</td>
+        <td><b>Prev / Current Security Amt:</b> ${numRs(prevSecAmt)} / ${numRs(secAmt)}</td>
       </tr>
       <tr>
         <td><b>EMI Amount:</b> <b>${numRs(p.merged ? l.emi : (l.emi ?? p.emi))}</b></td>
@@ -280,18 +272,19 @@ function printReceipt(p, only) {
       <tr>
         <td><b>Status:</b> ${chk(verStatus === 'verified')} Verified ${chk(verStatus !== 'verified')} Pending</td>
         <td><b>Visit Type:</b> ${chk(visitType === 'customer_home')} Home ${chk(visitType === 'customer_business')} Business</td>
-        <td><b>Verified On:</b> ${sv.verifiedAt ? new Date(sv.verifiedAt).toLocaleString('en-IN') : '—'}</td>
+        <td><b>Verified On:</b> ${sv.verifiedAt ? new Date(sv.verifiedAt).toLocaleString('en-IN') : (vv.otpVerifiedAt ? new Date(vv.otpVerifiedAt).toLocaleString('en-IN') : '—')}</td>
       </tr>
       <tr>
-        <td><b>Verifier Name / ID:</b> ${esc(sv.verifiedByName ? `${sv.verifiedByName} (${sv.verifiedByCode})` : (sv.verifiedByCode || '—'))}</td>
+        <td><b>Verifier Name / ID:</b> ${esc(sv.verifiedByName ? `${sv.verifiedByName}${sv.verifiedByCode ? ` (${sv.verifiedByCode})` : ''}` : (sv.verifiedByCode || '—'))}</td>
         <td><b>Value Amount:</b> ${sv.valueAmount != null ? numRs(sv.valueAmount) : numRs(valueAmt)}</td>
         <td><b>Remarks:</b> ${val(sv.remarks)}</td>
       </tr>
+      ${(biz || rm.kind === 'business' || p.kind === 'business') ? `
       <tr>
         <td><b>Business Name:</b> ${val(biz?.businessName)}</td>
         <td><b>GST Number:</b> ${val(biz?.gstNumber)}</td>
         <td><b>Udyam Number:</b> ${val(biz?.udgamNumber)}</td>
-      </tr>
+      </tr>` : ''}
     </table>
 
     <div class="sec-hdr">10. REVENUE TICKET, SIGNATURES &amp; DECLARATION</div>
@@ -304,7 +297,7 @@ function printReceipt(p, only) {
         <div class="g-line"></div>
       </div>
       <div class="rev-stamp">
-        ${revenueStampSvg}
+        ${revenueStampImg}
       </div>
       <div class="rev-member">
         <div class="m-pill">
@@ -317,7 +310,7 @@ function printReceipt(p, only) {
     <div class="sec-hdr">11. APPROVAL &amp; DISBURSEMENT DETAILS</div>
     <table class="grid">
       <tr>
-        <td><b>Group Leader:</b> ${val(rm.groupLeaderName || 'Not recorded')}</td>
+        <td><b>Group Leader:</b> ${val(rm.groupLeaderName || p.groupLeaderName || 'Not recorded')}</td>
         <td><b>Approved By:</b> ${val(rm.decidedByName || rm.decidedByCode)}</td>
         <td><b>Approval Date:</b> ${approvalDateText}</td>
       </tr>

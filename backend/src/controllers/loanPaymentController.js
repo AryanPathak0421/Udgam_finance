@@ -498,7 +498,8 @@ export async function getPaymentReceiptData(req, res) {
     .lean();
   if (!p) throw new HttpError(404, 'Payment not found');
 
-  const [company, reqDoc, branchStaff] = await Promise.all([
+  const groupCode = String(p.group?.code || '').trim().toUpperCase();
+  const [company, reqDoc, branchStaff, bmUser, groupDoc] = await Promise.all([
     Company.findOne().select('name cin').lean(),
     p.requisition
       ? LoanRequisition.findById(p.requisition)
@@ -515,21 +516,57 @@ export async function getPaymentReceiptData(req, res) {
           .select('name employeeCode branch supervisedBranches isSupervisor')
           .lean()
       : [],
+    p.branch?._id
+      ? User.findOne({
+          role: 'branch_manager',
+          isActive: true,
+          $or: [{ branch: p.branch._id }, { branches: p.branch._id }],
+        })
+          .select('name employeeCode username')
+          .lean()
+      : null,
+    groupCode
+      ? Group.findOne({ code: groupCode, isDeleted: false }).select('leaderName leaderMobile').lean()
+      : null,
   ]);
 
   const memberIds = [...new Set((p.lines || []).map((l) => l.member).filter(Boolean).map(String))];
-  const [members, civilRows] = await Promise.all([
+  const [members, civilRows, prevPayments] = await Promise.all([
     memberIds.length
       ? Member.find({ _id: { $in: memberIds } })
-          .select('joiningDate code name dob husbandName gender occupation education mobile email maritalStatus monthlyIncome address area district state pincode aadhaar pan voterId bankName accountHolderName ifsc accountNumber kycDocs +memberPhoto +passbookPhoto guarantor.name guarantor.mobile guarantor.relation guarantor.occupation guarantor.address guarantor.aadhaar guarantor.pan guarantor.voterId +guarantor.jointPhoto +guarantor.photo nominee')
+          .select('joiningDate code name dob husbandName gender occupation education mobile email maritalStatus monthlyIncome previousLoanAmount address area district state pincode aadhaar pan voterId voterDetails bankName accountHolderName ifsc accountNumber kycDocs +memberPhoto +passbookPhoto guarantor.name guarantor.mobile guarantor.relation guarantor.occupation guarantor.address guarantor.aadhaar guarantor.aadhaarDetails guarantor.pan guarantor.voterId guarantor.voterDetails +guarantor.jointPhoto +guarantor.photo nominee')
           .lean()
       : [],
     memberIds.length
       ? CivilCheck.find({ member: { $in: memberIds }, isDeleted: false }).sort({ reportDate: -1, createdAt: -1 }).lean()
       : [],
+    memberIds.length
+      ? LoanPayment.find({
+          'lines.member': { $in: memberIds },
+          _id: { $ne: p._id },
+          status: 'paid',
+          ...(p.paidOn ? { $or: [{ paidOn: { $lte: p.paidOn } }, { createdAt: { $lte: p.createdAt } }] } : {}),
+        })
+          .sort({ paidOn: -1, createdAt: -1 })
+          .select('lines paidOn createdAt')
+          .lean()
+      : [],
   ]);
 
   const memberMap = new Map(members.map((m) => [String(m._id), m]));
+  const prevLoanByMember = new Map();
+  const prevSecByMember = new Map();
+  const memberIdSet = new Set(memberIds);
+  for (const pp of prevPayments) {
+    for (const pl of pp.lines || []) {
+      const mid = pl.member ? String(pl.member) : '';
+      if (!mid || !memberIdSet.has(mid)) continue;
+      if (!prevLoanByMember.has(mid) && Number(pl.amountPaise || 0) > 0) {
+        prevLoanByMember.set(mid, Number(pl.amountPaise || 0));
+      }
+      prevSecByMember.set(mid, (prevSecByMember.get(mid) || 0) + Number(pl.securityPaise || pl.originalSecurityPaise || 0));
+    }
+  }
   const civilMap = new Map();
   for (const c of civilRows) {
     if (!civilMap.has(String(c.member))) civilMap.set(String(c.member), c);
@@ -542,19 +579,24 @@ export async function getPaymentReceiptData(req, res) {
     reqDoc?.decidedByCode ? Employee.findOne({ employeeCode: reqDoc.decidedByCode.toUpperCase() }).select('name').lean() : null,
   ]);
 
-  const bmEmp = (branchStaff || []).find((e) => {
-    const d = String(e.designation?.name || '').toLowerCase();
-    return String(e.branch) === String(p.branch?._id) && /\b(branch manager|bm)\b/i.test(d) && !/assistant/i.test(d);
-  });
+  const isBmDesig = (d) => /\b(branch manager|bm|sbm|b\.m\.)\b/i.test(d) && !/assistant|\babm\b/i.test(d);
+  const bmEmp =
+    (branchStaff || []).find((e) => String(e.branch) === String(p.branch?._id) && isBmDesig(String(e.designation?.name || ''))) ||
+    (branchStaff || []).find((e) => isBmDesig(String(e.designation?.name || ''))) ||
+    (branchStaff || []).find((e) => String(e.branch) === String(p.branch?._id) && /\b(abm|assistant branch manager)\b/i.test(String(e.designation?.name || '')));
   const supEmp = (branchStaff || []).find((e) => {
     const d = String(e.designation?.name || '').toLowerCase();
     return e.isSupervisor || (Array.isArray(e.supervisedBranches) && e.supervisedBranches.some((b) => String(b) === String(p.branch?._id))) || /supervisor|area manager|zonal/i.test(d);
   });
 
+  const resolvedLeaderName = reqDoc?.groupInfo?.leaderName || groupDoc?.leaderName || '';
   const base = present(p);
+  base.groupLeaderName = resolvedLeaderName;
   base.employeeCode = empCode;
   base.employeeName = empRec?.name || empUser?.name || empUser?.username || '';
-  base.bmName = bmEmp ? `${bmEmp.name} (${bmEmp.employeeCode})` : '';
+  base.bmName = bmEmp
+    ? `${bmEmp.name} (${bmEmp.employeeCode})`
+    : (bmUser ? `${bmUser.name || bmUser.username}${bmUser.employeeCode ? ` (${bmUser.employeeCode})` : ''}` : '');
   base.supervisorName = reqDoc?.supervisorVerification?.verifiedByName
     ? `${reqDoc.supervisorVerification.verifiedByName}${reqDoc.supervisorVerification.verifiedByCode ? ` (${reqDoc.supervisorVerification.verifiedByCode})` : ''}`
     : (supEmp ? `${supEmp.name} (${supEmp.employeeCode})` : '');
@@ -572,7 +614,7 @@ export async function getPaymentReceiptData(req, res) {
     decidedByCode: reqDoc.decidedByCode || reqDoc.decidedBy?.employeeCode || '',
     decidedByName: deciderEmp?.name || reqDoc.decidedBy?.name || '',
     previousLoanAmount: money(reqDoc.previousLoanPaise || 0),
-    groupLeaderName: reqDoc.groupInfo?.leaderName || '',
+    groupLeaderName: resolvedLeaderName,
     visitVerification: reqDoc.visitVerification ? {
       visitType: reqDoc.visitVerification.visitType || '',
       otpVerifiedAt: reqDoc.visitVerification.otpVerifiedAt || null,
@@ -603,10 +645,18 @@ export async function getPaymentReceiptData(req, res) {
 
   base.lines = (base.lines || []).map((l, idx) => {
     const rawLine = p.lines[idx];
-    const m = rawLine?.member ? memberMap.get(String(rawLine.member)) : null;
-    const cv = rawLine?.member ? civilMap.get(String(rawLine.member)) : null;
+    const mid = rawLine?.member ? String(rawLine.member) : '';
+    const m = mid ? memberMap.get(mid) : null;
+    const cv = mid ? civilMap.get(mid) : null;
+    const prevPaise = mid ? (prevLoanByMember.get(mid) || 0) : 0;
+    const prevSecPaise = mid ? (prevSecByMember.get(mid) || 0) : 0;
+    const linePrevLoanAmt = prevPaise > 0
+      ? money(prevPaise)
+      : (Number(m?.previousLoanAmount || 0) > 0 ? Number(m.previousLoanAmount) : money(reqDoc?.previousLoanPaise || 0));
     return {
       ...l,
+      previousLoanAmount: linePrevLoanAmt,
+      previousSecurityAmount: money(prevSecPaise),
       memberInfo: m ? {
         joiningDate: iso(m.joiningDate),
         code: m.code || '',
@@ -627,7 +677,7 @@ export async function getPaymentReceiptData(req, res) {
         pincode: m.pincode || '',
         aadhaar: m.aadhaar ? `XXXX-XXXX-${String(m.aadhaar).slice(-4)}` : '',
         pan: m.pan || '',
-        voterId: m.voterId || '',
+        voterId: m.voterId || m.voterDetails?.epic_no || m.voterDetails?.epicNo || m.voterDetails?.voterId || m.voterDetails?.id_number || reqDoc?.business?.voterCardNumber || '',
         bankName: m.bankName || '',
         accountHolderName: m.accountHolderName || m.name || '',
         ifsc: m.ifsc || '',
@@ -636,19 +686,34 @@ export async function getPaymentReceiptData(req, res) {
         civilScore: cv?.score ?? reqDoc?.civilCheck?.score ?? null,
         civilStatus: cv ? (cv.score >= 700 ? 'Good' : cv.score >= 650 ? 'Fair' : 'Low') : (reqDoc?.civilCheck?.score ? 'Checked' : 'N/A'),
         jointPhoto: m.guarantor?.jointPhoto || m.memberPhoto || m.guarantor?.photo || null,
-        guarantor: {
-          name: m.guarantor?.name || reqDoc?.guarantor?.name || '',
-          mobile: m.guarantor?.mobile || reqDoc?.guarantor?.mobile || '',
-          relation: m.guarantor?.relation || reqDoc?.guarantor?.relation || '',
-          occupation: m.guarantor?.occupation || '',
-          address: m.guarantor?.address || '',
-          idText: [m.guarantor?.aadhaar ? `Aadhaar: XXXX-${String(m.guarantor.aadhaar).slice(-4)}` : '', m.guarantor?.pan ? `PAN: ${m.guarantor.pan}` : '', m.guarantor?.voterId ? `Voter: ${m.guarantor.voterId}` : ''].filter(Boolean).join(' | '),
-        },
+        guarantor: (() => {
+          const ad = m.guarantor?.aadhaarDetails || {};
+          const splitAd = ad.address && typeof ad.address === 'object'
+            ? [ad.address.house, ad.address.street, ad.address.loc, ad.address.vtc, ad.address.po, ad.address.dist, ad.address.state, ad.address.pc].filter(Boolean).join(', ')
+            : (typeof ad.address === 'string' ? ad.address : '');
+          const aadhaarAddr = ad.full_address || splitAd || [ad.house, ad.street, ad.loc, ad.vtc, ad.po, ad.dist, ad.state, ad.pc].filter(Boolean).join(', ');
+          const memberAddr = [m.address, m.area, m.district, m.state, m.pincode].filter(Boolean).join(', ');
+          const gRelation = m.guarantor?.relation || reqDoc?.guarantor?.relation || (m.nominee?.sameAsGuarantor ? m.nominee?.relation : '') || '';
+          return {
+            name: m.guarantor?.name || reqDoc?.guarantor?.name || '',
+            mobile: m.guarantor?.mobile || reqDoc?.guarantor?.mobile || '',
+            relation: gRelation,
+            occupation: m.guarantor?.occupation || '',
+            address: m.guarantor?.address || aadhaarAddr || (m.nominee?.sameAsGuarantor ? memberAddr : ''),
+            idText: [
+              m.guarantor?.aadhaar ? `Aadhaar: XXXX-${String(m.guarantor.aadhaar).slice(-4)}` : '',
+              m.guarantor?.pan ? `PAN: ${m.guarantor.pan}` : '',
+              (m.guarantor?.voterId || m.guarantor?.voterDetails?.epic_no || m.guarantor?.voterDetails?.epicNo || m.guarantor?.voterDetails?.voterId || reqDoc?.guarantor?.voterId)
+                ? `Voter: ${m.guarantor?.voterId || m.guarantor?.voterDetails?.epic_no || m.guarantor?.voterDetails?.epicNo || m.guarantor?.voterDetails?.voterId || reqDoc?.guarantor?.voterId}`
+                : '',
+            ].filter(Boolean).join(' | '),
+          };
+        })(),
         nominee: {
           name: m.nominee?.sameAsGuarantor ? (m.guarantor?.name || '') : (m.nominee?.name || ''),
           mobile: m.nominee?.sameAsGuarantor ? (m.guarantor?.mobile || '') : (m.nominee?.mobile || ''),
           age: m.nominee?.sameAsGuarantor ? (m.guarantor?.age || '') : (m.nominee?.age || ''),
-          relation: m.nominee?.sameAsGuarantor ? (m.guarantor?.relation || '') : (m.nominee?.relation || ''),
+          relation: m.nominee?.sameAsGuarantor ? (m.guarantor?.relation || m.nominee?.relation || reqDoc?.guarantor?.relation || '') : (m.nominee?.relation || ''),
           idText: m.nominee?.sameAsGuarantor ? 'Same as Guarantor' : [m.nominee?.aadhaar ? `Aadhaar: XXXX-${String(m.nominee.aadhaar).slice(-4)}` : '', m.nominee?.pan ? `PAN: ${m.nominee.pan}` : ''].filter(Boolean).join(' | '),
           sameAsGuarantor: Boolean(m.nominee?.sameAsGuarantor),
         },

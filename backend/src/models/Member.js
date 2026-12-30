@@ -10,6 +10,9 @@ const neededInPerson = function neededInPerson() { return !this.ownerDocument().
 const personSchema = new mongoose.Schema(
   {
     name: { type: String, required: true, trim: true },
+    relation: { type: String, trim: true },
+    occupation: { type: String, trim: true },
+    address: { type: String, trim: true },
     // The phone number is optional; when given it has to be verified with an OTP.
     mobile: { type: String, trim: true },
     mobileVerifiedAt: { type: Date },
