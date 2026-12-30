@@ -401,7 +401,7 @@ export async function runningLoansForMember(memberId) {
   const payments = await LoanPayment.find({
     status: 'paid',
     $or: [{ 'lines.member': memberId }, { 'lines.code': memberId }],
-  }).select('receiptNo loanId schemeName mode totalAmountPaise lines requisition').lean();
+  }).select('receiptNo loanId schemeName mode totalAmountPaise lines requisition schedule installmentPaise paidOn emiStartDate emiEndDate installments').lean();
 
   const asOf = startOfToday();
   const paymentLoans = [];

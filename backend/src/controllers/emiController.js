@@ -81,7 +81,8 @@ async function loadLoan(req, id) {
 function stateFrom(p, line, received, asOf) {
   const extra = line.extraEmiPaise || 0;
   const day = iso(asOf);
-  const schedule = p.schedule.map((s) => {
+  const sched = Array.isArray(p.schedule) ? p.schedule : [];
+  const schedule = sched.map((s) => {
     const amountPaise = s.installmentPaise + extra;
     const paidPaise = Math.min(received.get(s.no)?.paid || 0, amountPaise);
     const remainingPaise = amountPaise - paidPaise;
@@ -109,6 +110,7 @@ function dueSummary(p, line, received, asOf) {
   const isAllDates = !asOf;
   const day = asOf ? iso(asOf) : '9999-12-31';
   const todayStr = iso(startOfToday());
+  const sched = Array.isArray(p.schedule) ? p.schedule : [];
   const out = {
     dueCount: 0,
     duePaise: 0,
@@ -116,10 +118,10 @@ function dueSummary(p, line, received, asOf) {
     leftCount: 0,
     overdueDays: 0,
     nextDue: '',
-    onDatePaise: (p.schedule[0]?.installmentPaise || 0) + extra,
+    onDatePaise: (sched[0]?.installmentPaise || 0) + extra,
     onDate: isAllDates,
   };
-  for (const s of p.schedule) {
+  for (const s of sched) {
     const amountPaise = s.installmentPaise + extra;
     const sDay = iso(s.dueDate);
     if (asOf && sDay === day) {
