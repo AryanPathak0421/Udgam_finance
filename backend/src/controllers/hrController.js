@@ -1070,8 +1070,9 @@ export async function attendanceDay(req, res) {
       };
     }
   }
-  // a blocked employee is not on the attendance
-  const emps = (await Employee.find({ isDeleted: false, isBlocked: { $ne: true }, ...branchFilterQuery }).sort({ employeeCode: 1 }).populate(EMP_POPULATE)).filter((e) => activeOn(e, date) && (!e.joiningDate || e.joiningDate <= date));
+  // a blocked employee is not on the attendance; exclude Admin/Branch system login IDs (EMP0001-EMP0009)
+  const SYSTEM_LOGIN_CODES = ['EMP0001', 'EMP0002', 'EMP0003', 'EMP0004', 'EMP0005', 'EMP0006', 'EMP0007', 'EMP0008', 'EMP0009'];
+  const emps = (await Employee.find({ isDeleted: false, isBlocked: { $ne: true }, employeeCode: { $nin: SYSTEM_LOGIN_CODES }, ...branchFilterQuery }).sort({ employeeCode: 1 }).populate(EMP_POPULATE)).filter((e) => activeOn(e, date) && (!e.joiningDate || e.joiningDate <= date));
   // the days before it as well: the Sunday and the Monday after an absence on a Saturday are absent too
   const back = new Date(date.getTime() - 2 * DAY);
   const markRows = await Attendance.find({ date: { $gte: back, $lte: date }, employee: { $in: emps.map((e) => e._id) } }).lean();

@@ -2,6 +2,7 @@ import { Employee } from '../models/Hr.js';
 import { User } from '../models/User.js';
 
 const MOBILE_RE = /^[6-9]\d{9}$/;
+const SYSTEM_LOGIN_CODES = ['EMP0001', 'EMP0002', 'EMP0003', 'EMP0004', 'EMP0005', 'EMP0006', 'EMP0007', 'EMP0008', 'EMP0009'];
 let running = null;
 
 /**
@@ -12,7 +13,7 @@ let running = null;
 export async function syncEmployeesFromUsers() {
   const linked = new Set((await Employee.find({ isDeleted: false, user: { $exists: true } }).select('user').lean()).map((e) => String(e.user)));
   const codes = new Set((await Employee.find({ isDeleted: false }).select('employeeCode').lean()).map((e) => e.employeeCode));
-  const users = await User.find({ employeeCode: { $exists: true, $ne: '' } }).select('name employeeCode mobile branches isActive legacyImport joinedOn').lean();
+  const users = await User.find({ employeeCode: { $exists: true, $ne: '', $nin: SYSTEM_LOGIN_CODES }, role: { $ne: 'super_admin' } }).select('name employeeCode mobile branches isActive legacyImport joinedOn').lean();
   let made = 0;
   // the staff of the old system have their login switched off only because no password is known; they work, so they are active employees
   const legacy = users.filter((u) => u.legacyImport).map((u) => u._id);
@@ -31,7 +32,10 @@ export async function ensureEmployees() {
   if (running) return running;
   running = (async () => {
     try {
-      const [users, linked] = await Promise.all([User.countDocuments({ employeeCode: { $exists: true, $ne: '' } }), Employee.countDocuments({ isDeleted: false, user: { $exists: true } })]);
+      const [users, linked] = await Promise.all([
+        User.countDocuments({ employeeCode: { $exists: true, $ne: '', $nin: SYSTEM_LOGIN_CODES }, role: { $ne: 'super_admin' } }),
+        Employee.countDocuments({ isDeleted: false, user: { $exists: true }, employeeCode: { $nin: SYSTEM_LOGIN_CODES } }),
+      ]);
       return linked >= users ? 0 : await syncEmployeesFromUsers();
     } catch (err) {
       console.error('employee sync failed', err.message);
