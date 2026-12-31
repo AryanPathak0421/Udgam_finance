@@ -480,13 +480,6 @@ export default function MemberHome() {
           <span>Passbook</span>
         </Link>
 
-        <Link to="/member/civil-check" className="mem-quick-item">
-          <div className="mem-quick-icon" style={{ background: '#f0fdf4', color: '#059669' }}>
-            <Icon name="shield" size={20} />
-          </div>
-          <span>Civil Score</span>
-        </Link>
-
         <Link to="/member/product-booking" className="mem-quick-item">
           <div className="mem-quick-icon" style={{ background: '#fff7ed', color: '#ea580c' }}>
             <Icon name="product" size={20} />
