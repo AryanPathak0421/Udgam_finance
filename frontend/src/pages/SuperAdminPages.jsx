@@ -73,7 +73,7 @@ export function BulkNotification() {
         <div className="muted small" style={{ marginBottom: 8 }}>
           {preview ? `${preview.people} ${staff ? 'staff' : 'members'} will get it${f.sms ? `; ${preview.withMobile} have a mobile number for SMS${preview.withMobile > preview.smsLimit ? ` (more than ${preview.smsLimit}: choose a branch or a role)` : ''}` : ''}${f.email ? `; ${preview.withEmail || 0} have an email address` : ''}.` : 'Choose who gets it to see how many people that is.'}
         </div>
-        <button className="btn primary" disabled={busy || !f.title || !f.message || !preview} onClick={() => setConfirm(true)}>{busy ? 'Sending…' : 'Send'}</button>
+        <button className="btn primary" disabled={busy || f.title.trim().length < 3 || f.message.trim().length < 5} onClick={() => setConfirm(true)}>{busy ? 'Sending…' : 'Send'}</button>
       </div>
       <div className="panel">
         <h3 className="section-title">Sent so far</h3>

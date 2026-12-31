@@ -293,6 +293,7 @@ export default function AccountEntries({ kind }) {
   const [ledgers, setLedgers] = useState({ credit: [], debit: [] });
   const [allBranches, setAllBranches] = useState([]);
   const [branch, setBranch] = useState('');
+  const [bankFilter, setBankFilter] = useState('');
   const [from, setFrom] = useState('');
   const [to, setTo] = useState('');
   useEffect(() => {
@@ -354,6 +355,21 @@ export default function AccountEntries({ kind }) {
     }
   }
 
+  const items = data?.items || [];
+  const bankTotals = cfg.bank
+    ? Object.entries(
+        items.reduce((acc, e) => {
+          const key = e.bankAccount || 'Unspecified';
+          if (!acc[key]) acc[key] = { count: 0, amount: 0 };
+          acc[key].count += 1;
+          acc[key].amount += Number(e.amount || 0);
+          return acc;
+        }, {})
+      )
+    : [];
+  const visibleItems = cfg.bank && bankFilter ? items.filter((e) => (e.bankAccount || 'Unspecified') === bankFilter) : items;
+  const visibleSum = visibleItems.reduce((s, e) => s + Number(e.amount || 0), 0);
+
   return (
     <>
       <PageHeader title={cfg.title} description={cfg.description} />
@@ -366,13 +382,45 @@ export default function AccountEntries({ kind }) {
               {branches.map((b) => <option key={b.id} value={b.id}>{b.code} — {b.name}</option>)}
             </select>
           )}
+          {cfg.bank && bankTotals.length > 0 && (
+            <select value={bankFilter} onChange={(e) => setBankFilter(e.target.value)} aria-label="Bank account">
+              <option value="">All bank accounts ({bankTotals.length})</option>
+              {bankTotals.map(([bank]) => <option key={bank} value={bank}>{bank}</option>)}
+            </select>
+          )}
           <label className="small muted" style={{ display: 'flex', alignItems: 'center', gap: 6 }}>From <input type="date" value={from} max={to || undefined} onChange={(e) => setFrom(e.target.value)} aria-label="From date" /></label>
           <label className="small muted" style={{ display: 'flex', alignItems: 'center', gap: 6 }}>To <input type="date" value={to} min={from || undefined} onChange={(e) => setTo(e.target.value)} aria-label="To date" /></label>
-          {(from || to) && <button className="btn sm" type="button" onClick={() => { setFrom(''); setTo(''); }}>Clear dates</button>}
+          {(from || to || bankFilter) && <button className="btn sm" type="button" onClick={() => { setFrom(''); setTo(''); setBankFilter(''); }}>Clear filters</button>}
           <button className="btn" onClick={load} disabled={loading}>{loading ? 'Refreshing…' : 'Refresh'}</button>
           <button className="btn primary" onClick={() => setAdding(true)}>{cfg.button}</button>
         </div>
-        {loading && !data ? <Spinner label="Loading…" /> : error ? <ErrorState message={error} onRetry={load} /> : !data || data.items.length === 0 ? (
+        {cfg.bank && bankTotals.length > 0 && (
+          <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(210px, 1fr))', gap: 10, marginBottom: 14 }}>
+            {bankTotals.map(([bank, info]) => {
+              const active = bankFilter === bank;
+              return (
+                <button
+                  key={bank}
+                  type="button"
+                  onClick={() => setBankFilter(active ? '' : bank)}
+                  style={{
+                    textAlign: 'left',
+                    padding: '10px 12px',
+                    borderRadius: 8,
+                    border: active ? '2px solid var(--primary, #0f766e)' : '1px solid var(--border, #cbd5e1)',
+                    background: active ? '#f0fdfa' : '#f8fafc',
+                    cursor: 'pointer',
+                  }}
+                >
+                  <div className="small muted" style={{ fontWeight: 600 }}>{bank}</div>
+                  <div style={{ fontSize: '1.05rem', fontWeight: 800, color: '#0f172a', marginTop: 2 }}>{inr(info.amount)}</div>
+                  <div className="small muted">{info.count} {kind === 'bank_deposit' ? 'deposit' : 'withdrawal'}{info.count === 1 ? '' : 's'}</div>
+                </button>
+              );
+            })}
+          </div>
+        )}
+        {loading && !data ? <Spinner label="Loading…" /> : error ? <ErrorState message={error} onRetry={load} /> : !data || visibleItems.length === 0 ? (
           <EmptyState title="No entries" description="Nothing was entered for these dates." />
         ) : (
           <div className="table-wrap">
@@ -383,7 +431,7 @@ export default function AccountEntries({ kind }) {
                 </tr>
               </thead>
               <tbody>
-                {data.items.map((e) => (
+                {visibleItems.map((e) => (
                   <tr key={e.id}>
                     <td data-label="Voucher no."><strong>{e.voucherNo}</strong>{e.voucherMonth && <div className="muted small">{e.voucherMonth}</div>}</td>
                     <td data-label="Date">{dmy(e.date)}</td>
@@ -399,8 +447,8 @@ export default function AccountEntries({ kind }) {
                   </tr>
                 ))}
                 <tr style={{ borderTop: '2px solid currentColor' }}>
-                  <td colSpan={3 + (cfg.ledger ? 1 : 0) + (cfg.bank || cfg.mode ? 1 : 0) + (cfg.mode ? 1 : 0)}><strong>Total ({data.items.length})</strong></td>
-                  <td className="num"><strong>{inr(data.sum)}</strong></td><td colSpan={isAdmin ? 3 : 2} />
+                  <td colSpan={3 + (cfg.ledger ? 1 : 0) + (cfg.bank || cfg.mode ? 1 : 0) + (cfg.mode ? 1 : 0)}><strong>Total ({visibleItems.length})</strong></td>
+                  <td className="num"><strong>{inr(visibleSum)}</strong></td><td colSpan={isAdmin ? 3 : 2} />
                 </tr>
               </tbody>
             </table>

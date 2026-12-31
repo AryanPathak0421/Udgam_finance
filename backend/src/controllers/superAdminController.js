@@ -110,7 +110,7 @@ export async function sendNotification(req, res) {
     for (let i = 0; i < a.mobiles.length; i += 5) {
       // eslint-disable-next-line no-await-in-loop
       const results = await Promise.allSettled(a.mobiles.slice(i, i + 5).map((to) => sendSms({ to, type: 'bulk', text: `Udgam Microfinance: ${title}. ${message}` })));
-      results.forEach((r) => { if (r.status === 'fulfilled') n.smsSent += 1; else n.smsFailed += 1; });
+      results.forEach((r) => { if (r.status === 'fulfilled' && r.value?.sent) n.smsSent += 1; else n.smsFailed += 1; });
     }
   }
   if (email) {

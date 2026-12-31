@@ -20,7 +20,7 @@ import { AppEmiCollection } from '../../models/AppEmiCollection.js';
 import { LoanSettlement } from '../../models/LoanSettlement.js';
 import { Group } from '../../models/Group.js';
 import { Task, Complaint, Leave, Resignation, Requirement, EmployeeChange, SupervisorVisit, TASK_CATEGORIES } from '../../models/HrExtra.js';
-import { Holiday } from '../../models/SuperAdmin.js';
+import { Holiday, UserNotification } from '../../models/SuperAdmin.js';
 import { Company } from '../../models/Company.js';
 import { BankAccount } from '../../models/BankAccount.js';
 import { generateCode } from '../../services/codeSequence.js';
@@ -2516,6 +2516,23 @@ export async function getSupervisorNotifications(req, res) {
   const staffCodes = staff.map((s) => s.employeeCode);
 
   const notifications = [];
+
+  // 0. Broadcast / Admin Bulk Notifications for this Supervisor
+  const userIds = [req.user?._id, emp.user].filter(Boolean);
+  if (userIds.length) {
+    const broadcasts = await UserNotification.find({ user: { $in: userIds } }).sort({ createdAt: -1 }).limit(10).lean();
+    broadcasts.forEach((b) => {
+      notifications.push({
+        id: `broadcast_${b._id}`,
+        type: 'broadcast',
+        title: b.title || 'Announcement',
+        message: b.message || '',
+        link: '/supervisor',
+        priority: b.readAt ? 'low' : 'high',
+        createdAt: b.createdAt,
+      });
+    });
+  }
 
   // 1. Pending Leaves from supervised staff
   const pendingLeaves = await Leave.find({

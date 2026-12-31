@@ -280,11 +280,29 @@ function EmployeeForm({ item, onClose, onSaved }) {
       setVBusy((b) => ({ ...b, [key]: false }));
     }
   }
-  const Sec = ({ children }) => <h4 className="span-2" style={{ margin: '10px 0 0', paddingBottom: 4, borderBottom: '1px solid var(--border)' }}>{children}</h4>;
+  const Sec = ({ children }) => (
+    <h4
+      className="span-2"
+      style={{
+        margin: '16px 0 4px',
+        padding: '8px 12px',
+        background: 'linear-gradient(90deg, #f0fdfa 0%, #f8fafc 100%)',
+        borderLeft: '4px solid #0f766e',
+        borderRadius: '0 6px 6px 0',
+        color: '#0f172a',
+        fontSize: '0.92rem',
+        fontWeight: 800,
+        letterSpacing: '0.02em',
+      }}
+    >
+      {children}
+    </h4>
+  );
   return (
-    <Modal open title={item ? `Edit ${item.employeeCode}` : 'Register an employee'} onClose={onClose} busy={busy} size="lg"
-      footer={<><button className="btn" onClick={onClose} disabled={busy}>Close</button><button className="btn primary" onClick={save} disabled={busy || loadingDetail}>{busy ? 'Saving…' : 'Save'}</button></>}>
-      <div className="form-grid">
+    <Modal open title={item ? `Edit Employee — ${item.employeeCode}` : 'Register New Employee'} onClose={onClose} busy={busy} size="lg"
+      footer={<><button className="btn" onClick={onClose} disabled={busy}>Close</button><button className="btn primary" onClick={save} disabled={busy || loadingDetail}>{busy ? 'Saving…' : 'Save Employee'}</button></>}>
+      <div className="form-grid" style={{ gap: '12px 16px' }}>
+        <Sec>Basic Information &amp; Role</Sec>
         {!item && (
           <FormField id="eluser" label="Staff login" className="span-2" error={errors.user} hint="Optional. Link the employee to an existing staff login (User Master): the employee code is taken from it, and the attendance is marked automatically from the work done in the system. Without a login the employee code is made automatically.">
             <select id="eluser" value={f.user} onChange={(e) => pickUser(e.target.value)}><option value="">No login (new employee code)</option>{staff.map((s) => <option key={s.id} value={s.id}>{s.employeeCode} — {s.name} ({s.role.replace(/_/g, ' ')}{s.branches ? `, ${s.branches}` : ''})</option>)}</select>
