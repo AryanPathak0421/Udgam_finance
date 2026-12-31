@@ -350,7 +350,7 @@ export default function BorrowerBlock() {
                       <td data-label="Actions" className="actions-col">
                         <div className="row-actions">
                           <button className="btn sm" onClick={() => setDialog({ type: 'history', member: m })}>History</button>
-                          {m.blockRequest?.status === 'awaiting_branch' && (isAdminUser || !m.blockRequest.requestedBranch || (user?.branches || []).some((b) => String(b?.id || b?._id || b) === m.blockRequest.requestedBranch)) && (
+                          {m.blockRequest?.status === 'awaiting_branch' && m.blockRequest.canAct !== false && (
                             <>
                               <button
                                 className="btn sm primary"

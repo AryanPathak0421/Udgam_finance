@@ -117,6 +117,10 @@ const present = (m, user, { detail = false } = {}) => {
           securityAmount: (m.blockRequest.securityAmountPaise || 0) / 100,
           adminDecidedByCode: m.blockRequest.adminDecidedByCode || '',
           adminDecidedAt: m.blockRequest.adminDecidedAt || null,
+          canAct:
+            isAdmin(req.user) ||
+            !m.blockRequest.requestedBranch ||
+            (req.user?.branches || []).map(String).includes(String(m.blockRequest.requestedBranch)),
         }
       : m.blockRequest?.status === 'rejected' && m.blockRequest?.rejectReason
         ? {
