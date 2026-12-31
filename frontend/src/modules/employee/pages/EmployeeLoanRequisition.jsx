@@ -2855,7 +2855,7 @@ export default function EmployeeLoanRequisition({ initialKind }) {
                   />
                   <EmpPhotoField
                     id="guarantorBizHome1"
-                    label="Guarantor Biz / Home 1"
+                    label="Guarantor Shop / Home 1"
                     required
                     cameraOnly
                     value={biz.guarantorBusinessHomePhotos[0]}
@@ -2864,7 +2864,7 @@ export default function EmployeeLoanRequisition({ initialKind }) {
                   />
                   <EmpPhotoField
                     id="guarantorBizHome2"
-                    label="Guarantor Biz / Home 2"
+                    label="Guarantor Shop / Home 2"
                     required
                     cameraOnly
                     value={biz.guarantorBusinessHomePhotos[1]}

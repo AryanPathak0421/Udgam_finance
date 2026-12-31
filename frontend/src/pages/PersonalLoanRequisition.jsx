@@ -1380,7 +1380,7 @@ function RequisitionForm({ kind }) {
                 <h4 className="section-title" style={{ fontSize: 14, marginBottom: 10 }}>Guarantor Photos</h4>
                 <div className="form-grid" style={{ gap: 14 }}>
                   {[0, 1].map((i) => (
-                    <PhotoField key={`gbh-${i}`} id={`guarantorBizHome${i + 1}`} label={`Guarantor Business / Home photo ${i + 1}`} cameraOnly required value={biz.guarantorBusinessHomePhotos[i]} error={i === 0 ? errors['business.guarantorBusinessHomePhotos'] : undefined}
+                    <PhotoField key={`gbh-${i}`} id={`guarantorBizHome${i + 1}`} label={`Guarantor Shop / Home photo ${i + 1}`} cameraOnly required value={biz.guarantorBusinessHomePhotos[i]} error={i === 0 ? errors['business.guarantorBusinessHomePhotos'] : undefined}
                       onChange={(v) => { setBiz((x) => ({ ...x, guarantorBusinessHomePhotos: x.guarantorBusinessHomePhotos.map((p, j) => (j === i ? v : p)) })); setErrors((er) => ({ ...er, 'business.guarantorBusinessHomePhotos': undefined })); }} />
                   ))}
                   <PhotoField id="guarantorStandingPhoto" label="Guarantor standing photo" cameraOnly required value={biz.guarantorStandingPhoto} error={errors['business.guarantorStandingPhoto']}
