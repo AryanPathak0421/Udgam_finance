@@ -59,6 +59,9 @@ function makeHelpers(cfg) {
     rules: (c) => {
       if (c.commissionFor === 'group_leader') return null;
       const parts = [];
+      if (['loan_disbursement', 'group_loan_disbursement', 'personal_loan_disbursement', 'business_loan_disbursement', 'msme_loan_disbursement'].includes(c.commissionFor)) {
+        parts.push(c.excludeNewMemberFirstLoan === false ? 'All loans (incl. new member 1st loan)' : 'Old member loans only');
+      }
       if (c.minEligibility !== null) parts.push(`Eligible from ${fmtMeasure(c.targetUnit, c.minEligibility)}`);
       if (c.maxCommission !== null) parts.push(`Max ${formatINR(c.maxCommission)}`);
       parts.push(FREQ_LABEL[c.frequency]);
@@ -327,6 +330,18 @@ function RuleFields({ rule, setRule, helpers, errors, idPrefix = '' }) {
           {Object.entries(APPLIES_LABEL).map(([k, l]) => <option key={k} value={k}>{l}</option>)}
         </select>
       </FormField>
+      {['loan_disbursement', 'group_loan_disbursement', 'personal_loan_disbursement', 'business_loan_disbursement', 'msme_loan_disbursement'].includes(rule.commissionFor) && (
+        <div className="span-3" style={{ paddingTop: 4 }}>
+          <label className="checkbox-row" style={{ display: 'flex', alignItems: 'center', gap: 8, cursor: 'pointer', fontSize: 13 }}>
+            <input
+              type="checkbox"
+              checked={rule.excludeNewMemberFirstLoan !== false}
+              onChange={(e) => setRule((r) => ({ ...r, excludeNewMemberFirstLoan: e.target.checked }))}
+            />
+            <span>Only Old Member loans (exclude New Member&apos;s 1st loan from loan commission; untick to include all loans)</span>
+          </label>
+        </div>
+      )}
     </div>
   );
 }
@@ -340,6 +355,7 @@ const ruleDefaults = (helpers, type = 'collection') => {
     scope: 'own',
     frequency: 'monthly',
     rateAppliesTo: 'all',
+    excludeNewMemberFirstLoan: true,
     minEligibility: '',
     maxCommission: '',
     commissionType: helpers.bases[basis]?.fixedOnly ? 'fixed' : 'percentage',
@@ -415,6 +431,7 @@ function CommissionForm({ item, helpers, years, ranks, onClose, onSaved }) {
           scope: item.scope,
           frequency: item.frequency,
           rateAppliesTo: item.rateAppliesTo,
+          excludeNewMemberFirstLoan: item.excludeNewMemberFirstLoan !== false,
           minEligibility: blankToStr(item.minEligibility),
           maxCommission: blankToStr(item.maxCommission),
           commissionType: item.commissionType,
@@ -480,6 +497,7 @@ function CommissionForm({ item, helpers, years, ranks, onClose, onSaved }) {
           scope: first.scope || 'own',
           frequency: first.frequency || 'monthly',
           rateAppliesTo: first.rateAppliesTo || 'all',
+          excludeNewMemberFirstLoan: first.excludeNewMemberFirstLoan !== false,
           minEligibility: blankToStr(first.minEligibility),
           maxCommission: blankToStr(first.maxCommission),
           commissionType: first.commissionType || (helpers.bases[first.basis]?.fixedOnly ? 'fixed' : 'percentage'),
@@ -578,6 +596,7 @@ function CommissionForm({ item, helpers, years, ranks, onClose, onSaved }) {
               scope: rule.scope,
               frequency: rule.frequency,
               rateAppliesTo: rule.rateAppliesTo,
+              excludeNewMemberFirstLoan: rule.excludeNewMemberFirstLoan !== false,
               minEligibility: rule.minEligibility.trim(),
               maxCommission: rule.maxCommission.trim(),
               commissionType: fixedOnly ? 'fixed' : s0.commissionType || rule.commissionType,
@@ -604,6 +623,7 @@ function CommissionForm({ item, helpers, years, ranks, onClose, onSaved }) {
                 scope: rule.scope,
                 frequency: rule.frequency,
                 rateAppliesTo: rule.rateAppliesTo,
+                excludeNewMemberFirstLoan: rule.excludeNewMemberFirstLoan !== false,
                 minEligibility: rule.minEligibility.trim(),
                 maxCommission: rule.maxCommission.trim(),
                 commissionType: fixedOnly ? 'fixed' : s.commissionType || rule.commissionType,
@@ -854,6 +874,7 @@ function ScopeEditor({ initial, helpers, years, ranks, onClose, onSaved }) {
           scope: initial.scope,
           frequency: initial.frequency,
           rateAppliesTo: initial.rateAppliesTo,
+          excludeNewMemberFirstLoan: initial.excludeNewMemberFirstLoan !== false,
           minEligibility: blankToStr(initial.minEligibility),
           maxCommission: blankToStr(initial.maxCommission),
           commissionType: initial.commissionType,
@@ -963,6 +984,7 @@ function ScopeEditor({ initial, helpers, years, ranks, onClose, onSaved }) {
         scope: rule.scope,
         frequency: rule.frequency,
         rateAppliesTo: rule.rateAppliesTo,
+        excludeNewMemberFirstLoan: rule.excludeNewMemberFirstLoan !== false,
         minEligibility: rule.minEligibility.trim(),
         maxCommission: rule.maxCommission.trim(),
         slabs: rows.map((r) =>

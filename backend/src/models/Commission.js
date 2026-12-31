@@ -19,6 +19,8 @@ const commissionSchema = new mongoose.Schema(
     scope: { type: String, enum: LOAN_SCOPES, default: 'own' },
     // Reached a slab: its rate applies to all units counted, or only to the units inside it.
     rateAppliesTo: { type: String, enum: RATE_APPLIES, default: 'all' },
+    // Loan disbursement rules: when true, a member's 1st loan gets ₹0 loan commission (only Old Member repeat loans count).
+    excludeNewMemberFirstLoan: { type: Boolean, default: true },
 
     // Target range, inclusive; either end may be empty (empty "from" = 0, empty "to" = no limit).
     // Amount unit: paise. Other units: a plain count. (Field names kept from the first version.)

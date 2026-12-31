@@ -99,7 +99,7 @@ const COUNTED = ['collection', 'new_group_opening', 'new_member_joining', 'produ
  * [{ code, branch, count, amount }] for one commission type in one period (amount in paise). Loans, groups and members of the old system count on
  * their real dates; only the collections that were assumed (not really in the file) are left out.
  */
-async function activity(type, p) {
+async function activity(type, p, { excludeNewMemberFirstLoan = true } = {}) {
   const range = { $gte: p.from, $lt: p.to };
   let rows;
   if (type === 'collection') {
@@ -195,7 +195,7 @@ async function activity(type, p) {
         const hasPrevLegacy = mId ? (prevLoanAmtById.get(mId) || 0) > 0 : false;
         const firstId = (mId && firstLoanByMemberKey.get(`id:${mId}`)) || (mCode && firstLoanByMemberKey.get(`code:${mCode}`)) || '';
         // New Member First Loan Rule: exclude the very first disbursed loan on a member code (unless legacy prior loan exists)
-        if (!hasPrevLegacy && (!firstId || firstId === String(lp._id))) {
+        if (excludeNewMemberFirstLoan !== false && !hasPrevLegacy && (!firstId || firstId === String(lp._id))) {
           continue;
         }
         if (!grouped.has(key)) grouped.set(key, { code: empCode, branch: br ? String(br) : '', count: 0, amount: 0 });
@@ -394,6 +394,7 @@ async function loadRules(fyId) {
     if (!map.has(key)) {
       map.set(key, {
         commissionFor: d.commissionFor, rank: d.rank ? String(d.rank) : '', ...e,
+        excludeNewMemberFirstLoan: d.excludeNewMemberFirstLoan !== false,
         minEligibility: d.minEligibilityValue, maxCommissionPaise: d.maxCommissionPaise, slabs: [],
       });
     }
@@ -556,9 +557,10 @@ export async function generateEmployeeCommission(month, by) {
   const stats = new Map(); // per rule: how many employees had activity for it, the best measure reached, how many were paid
   for (const rule of usable) {
     for (const p of periodsFor(month, rule.frequency, fy)) {
-      const key = `${rule.commissionFor}|${p.from.getTime()}`;
+      const excl = rule.excludeNewMemberFirstLoan !== false;
+      const key = `${rule.commissionFor}|${p.from.getTime()}|${excl}`;
       // eslint-disable-next-line no-await-in-loop
-      if (!cache.has(key)) cache.set(key, await activity(rule.commissionFor, p));
+      if (!cache.has(key)) cache.set(key, await activity(rule.commissionFor, p, { excludeNewMemberFirstLoan: excl }));
       const rows = cache.get(key) || [];
       // Also register any old staff codes that had activity in this period
       for (const row of rows) {

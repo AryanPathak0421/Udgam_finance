@@ -40,6 +40,7 @@ const effective = (c) => ({
   scope: c.scope || 'own',
   frequency: c.frequency || 'monthly',
   appliesTo: c.rateAppliesTo || 'all',
+  excludeNewMemberFirstLoan: c.excludeNewMemberFirstLoan !== false,
 });
 
 // Stored value -> API value (rupees for the amount unit, the plain count otherwise).
@@ -55,6 +56,7 @@ const present = (c) => {
     scope: e.scope,
     frequency: e.frequency,
     rateAppliesTo: e.appliesTo,
+    excludeNewMemberFirstLoan: e.excludeNewMemberFirstLoan,
     financialYear: c.financialYear?._id
       ? { id: c.financialYear._id, name: c.financialYear.name, financialYearId: c.financialYear.financialYearId }
       : null,
@@ -157,6 +159,7 @@ async function readRule(b, v, { multi }) {
   if (!FREQUENCIES.includes(out.frequency)) v.add('frequency', 'Select daily, weekly, monthly or yearly');
   out.appliesTo = String(b.rateAppliesTo || 'all');
   if (!RATE_APPLIES.includes(out.appliesTo)) v.add('rateAppliesTo', 'Select how the rate applies');
+  out.excludeNewMemberFirstLoan = b.excludeNewMemberFirstLoan !== false && b.excludeNewMemberFirstLoan !== 'false';
 
   if (!isBlank(b.minEligibility)) {
     const n = parseByUnit(b.minEligibility, out.unit);
@@ -232,6 +235,7 @@ const scopeFields = (rule) => ({
   scope: rule.scope,
   frequency: rule.frequency,
   rateAppliesTo: rule.appliesTo,
+  excludeNewMemberFirstLoan: rule.excludeNewMemberFirstLoan !== false,
   minEligibilityValue: rule.minEligibilityValue,
   maxCommissionPaise: rule.maxCommissionPaise,
 });
