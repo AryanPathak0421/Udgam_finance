@@ -141,64 +141,6 @@ export async function verifyPanDetailedWithCgpay(pan) {
 }
 
 /**
- * Fetch PAN linked to Aadhaar via CGPey
- * POST /api/v1/verify/aadhaar-to-pan
- * @param {string} aadhaarNumber
- */
-export async function aadhaarToPanWithCgpay(aadhaarNumber) {
-  const cleanAadhaar = String(aadhaarNumber || '').replace(/\D/g, '');
-  if (cleanAadhaar.length !== 12) {
-    throw new Error('Valid 12-digit Aadhaar number is required');
-  }
-
-  try {
-    const res = await postJson('/api/v1/verify/aadhaar-to-pan', { aadhaarNumber: cleanAadhaar });
-    const d = res?.data && typeof res.data === 'object' ? res.data : res || {};
-    const pan = String(d.pan || '').trim().toUpperCase();
-    const panFound = Boolean((d.panFound ?? Boolean(pan)) && pan);
-    return {
-      success: true,
-      panFound,
-      pan,
-      status: panFound ? 'FOUND' : 'NOT_FOUND',
-      data: { ...d, aadhaar: d.aadhaar || cleanAadhaar, pan, panFound },
-      message: res?.message || d.message || (panFound ? 'PAN fetched from Aadhaar successfully' : 'No PAN linked to this Aadhaar'),
-    };
-  } catch (error) {
-    console.error('CGPey Aadhaar to PAN Error:', error.message);
-
-    if (
-      error.status === 400
-      && (error.data?.data?.panFound === false
-        || /no\s*pan|not\s*linked|pan\s*not\s*found|record\s*not\s*found/i.test(error.message || ''))
-    ) {
-      return {
-        success: true,
-        panFound: false,
-        pan: '',
-        status: 'NOT_FOUND',
-        data: { ...(error.data?.data || {}), aadhaar: cleanAadhaar, pan: '', panFound: false },
-        message: error.message || 'No PAN linked with this Aadhaar',
-      };
-    }
-
-    if (isBypassEnabled()) {
-      console.warn(`⚠️ [CGPEY BYPASS] Aadhaar-to-PAN for "${cleanAadhaar}" using dev bypass.`);
-      return {
-        success: true,
-        panFound: true,
-        pan: 'ABCPD1234F',
-        status: 'FOUND',
-        data: { aadhaar: cleanAadhaar, pan: 'ABCPD1234F', panFound: true },
-        message: 'PAN fetched from Aadhaar successfully (dev bypass active)',
-      };
-    }
-
-    throw error;
-  }
-}
-
-/**
  * Verify Voter ID via CGPey
  * POST /api/v1/verify/voter-id
  * @param {string} voterId

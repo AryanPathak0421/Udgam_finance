@@ -135,7 +135,7 @@ export function useCgpayKyc({
 } = {}) {
   const [aadhaarBusy, setAadhaarBusy] = useState(false);
   const [aadhaarPanMsg, setAadhaarPanMsg] = useState('');
-  const [panFromAadhaar, setPanFromAadhaar] = useState(Boolean(initialPanFromAadhaar));
+  const [panFromAadhaar, setPanFromAadhaar] = useState(false);
 
   const [panBusy, setPanBusy] = useState(false);
   const [panHolderName, setPanHolderName] = useState(initialPanHolderName || '');
@@ -174,45 +174,7 @@ export function useCgpayKyc({
   const onBankHolderFoundRef = useRef(onBankHolderFound);
   onBankHolderFoundRef.current = onBankHolderFound;
 
-  const verifyAadhaarPan = useCallback(async (numOverride) => {
-    if (cgpayEnabled === false) return null;
-    const num = String(numOverride ?? cleanAadhaar).replace(/\D/g, '');
-    if (!isValidAadhaar(num)) {
-      if (numOverride !== undefined) {
-        setAadhaarPanMsg('Enter a valid 12-digit Aadhaar number (Verhoeff check).');
-      }
-      return null;
-    }
-    if (numOverride === undefined && lastAadhaarRef.current === num) return null;
-    lastAadhaarRef.current = num;
-    setAadhaarBusy(true);
-    setAadhaarPanMsg('');
-    try {
-      const res = await api.verify.aadhaarToPan(num, { checkDuplicate, fetchPanDetails: true });
-      if (res?.panFound && res?.pan) {
-        setPanFromAadhaar(true);
-        const holder = res.panDetails?.fullName || res.panDetails?.name || '';
-        if (holder) {
-          setPanHolderName(holder);
-          setPanVerified(true);
-        }
-        if (res.panDetails) setPanDetails(res.panDetails);
-        lastPanRef.current = res.pan;
-        setPanError('');
-        setAadhaarPanMsg(`PAN fetched & locked from Aadhaar: ${res.pan}`);
-        onPanFromAadhaarRef.current?.(res.pan, holder, res.panDetails);
-      } else {
-        setPanFromAadhaar(false);
-        setAadhaarPanMsg('No PAN linked with this Aadhaar — enter PAN manually.');
-      }
-      return res;
-    } catch (err) {
-      setAadhaarPanMsg(err.message || 'Aadhaar-to-PAN lookup unavailable; enter PAN manually.');
-      return null;
-    } finally {
-      setAadhaarBusy(false);
-    }
-  }, [cleanAadhaar, checkDuplicate, cgpayEnabled]);
+  const verifyAadhaarPan = useCallback(async () => null, []);
 
   const verifyPanNumber = useCallback(async (panOverride, force = false) => {
     if (cgpayEnabled === false) return null;
@@ -304,22 +266,6 @@ export function useCgpayKyc({
       setBankBusy(false);
     }
   }, [cleanAccount, cleanIfsc, cgpayEnabled]);
-
-  // Reset locked PAN if user edits Aadhaar away from matched number
-  useEffect(() => {
-    if (!autoLookup || cgpayEnabled !== true) return;
-    if (cleanAadhaar.length === 12 && isValidAadhaar(cleanAadhaar)) {
-      if (lastAadhaarRef.current !== cleanAadhaar) {
-        verifyAadhaarPan(cleanAadhaar);
-      }
-    } else if (lastAadhaarRef.current && cleanAadhaar !== lastAadhaarRef.current) {
-      lastAadhaarRef.current = '';
-      if (panFromAadhaar) {
-        setPanFromAadhaar(false);
-        setAadhaarPanMsg('');
-      }
-    }
-  }, [cleanAadhaar, autoLookup, cgpayEnabled, panFromAadhaar, verifyAadhaarPan]);
 
   // Auto-verify manual PAN when valid 10-char PAN entered
   useEffect(() => {

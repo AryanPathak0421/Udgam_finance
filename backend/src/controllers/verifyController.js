@@ -4,7 +4,6 @@ import {
   isCgpayConfigured,
   verifyPanWithCgpay,
   verifyPanDetailedWithCgpay,
-  aadhaarToPanWithCgpay,
   verifyVoterIdWithCgpay,
   verifyBankPennylessWithCgpay,
   verifyDrivingLicenceWithCgpay,
@@ -82,44 +81,6 @@ export async function verifyPanDetailedController(req, res) {
     res.status(err.status || 500).json({
       success: false,
       message: err.message || 'PAN detailed verification failed',
-    });
-  }
-}
-
-/**
- * Fetch PAN from Aadhaar via CGPey
- * POST /api/verify/aadhaar-to-pan
- */
-export async function aadhaarToPanController(req, res) {
-  const cleanAadhaar = String(req.body?.aadhaarNumber || '').replace(/\D/g, '');
-  if (cleanAadhaar.length !== 12) {
-    return res.status(400).json({ success: false, message: 'Valid 12-digit Aadhaar number is required' });
-  }
-  if (req.body?.checkDuplicate) {
-    const existing = await Member.findOne({ aadhaar: cleanAadhaar, isDeleted: false }).select('code name');
-    if (existing) {
-      return res.status(400).json({
-        success: false,
-        message: `This Aadhaar is already registered with member ${existing.name} (${existing.code})`,
-      });
-    }
-  }
-
-  try {
-    const result = await aadhaarToPanWithCgpay(cleanAadhaar);
-    if (result.panFound && result.pan && req.body?.fetchPanDetails !== false) {
-      try {
-        const panRes = await verifyPanDetailedWithCgpay(result.pan);
-        result.panDetails = panRes?.data || null;
-      } catch {
-        result.panDetails = null;
-      }
-    }
-    res.json(result);
-  } catch (err) {
-    res.status(err.status || 500).json({
-      success: false,
-      message: err.message || 'Aadhaar to PAN lookup failed',
     });
   }
 }

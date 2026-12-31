@@ -557,21 +557,8 @@ export function BorrowerForm({ branches, options, onCancel, onSaved, member = nu
         <h3 className="section-title">KYC &amp; bank</h3>
         <div className="form-grid">
           <FormField id="aadhaar" label="Aadhaar number" required error={errors.aadhaar}
-            hint={cgpay.aadhaarBusy ? 'Checking Aadhaar-linked PAN…' : (cgpay.aadhaarPanMsg || (cgpay.enabled ? '12 digits. Linked PAN is auto-fetched & locked.' : '12 digits'))}>
-            <div style={{ display: 'flex', gap: 6, alignItems: 'center' }}>
-              <input id="aadhaar" value={form.aadhaar} onChange={setDigits('aadhaar', 12)} inputMode="numeric" maxLength={12} style={{ flex: 1 }} />
-              {cgpay.enabled && form.aadhaar.length === 12 && (
-                <button
-                  type="button"
-                  className={`btn sm ${cgpay.panFromAadhaar ? 'success' : 'secondary'}`}
-                  onClick={() => cgpay.verifyAadhaarPan(form.aadhaar)}
-                  disabled={cgpay.aadhaarBusy}
-                  style={{ whiteSpace: 'nowrap' }}
-                >
-                  {cgpay.aadhaarBusy ? 'Fetching PAN…' : cgpay.panFromAadhaar ? '✓ PAN Fetched' : 'Fetch PAN'}
-                </button>
-              )}
-            </div>
+            hint="12 digits">
+            <input id="aadhaar" value={form.aadhaar} onChange={setDigits('aadhaar', 12)} inputMode="numeric" maxLength={12} />
           </FormField>
           <FormField id="pan" label="PAN number" required={!isEdit} error={errors.pan}
             hint={cgpay.panFromAadhaar ? 'Auto-fetched from Aadhaar (locked).' : (panVerified || cgpay.panVerified ? '✓ Verified with CGPey PAN Service' : form.pan && panValid && form.pan[3] === 'P' ? '✓ Format valid.' : 'Required. Format: ABCDE1234F')}>

@@ -800,8 +800,6 @@ export const api = {
     status: () => request('/verify/status'),
     pan: (pan, checkDuplicate = false, detailed = false) => request('/verify/pan', { method: 'POST', body: { pan, checkDuplicate, detailed } }),
     panDetailed: (pan) => request('/verify/pan-detailed', { method: 'POST', body: { pan } }),
-    aadhaarToPan: (aadhaarNumber, { checkDuplicate = false, fetchPanDetails = true } = {}) =>
-      request('/verify/aadhaar-to-pan', { method: 'POST', body: { aadhaarNumber, checkDuplicate, fetchPanDetails } }),
     voterId: (voterId) => request('/verify/voter-id', { method: 'POST', body: { voterId } }),
     bankPennyless: (accountNumber, ifscCode) => request('/verify/bank-pennyless', { method: 'POST', body: { accountNumber, ifscCode } }),
     drivingLicence: (licenceNumber, dob) => request('/verify/driving-licence', { method: 'POST', body: { licenceNumber, dob } }),

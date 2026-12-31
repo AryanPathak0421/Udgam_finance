@@ -6,7 +6,6 @@ import {
   verifyStatusController,
   verifyPanController,
   verifyPanDetailedController,
-  aadhaarToPanController,
   verifyVoterIdController,
   verifyBankPennylessController,
   verifyDrivingLicenceController,
@@ -32,7 +31,6 @@ const limiter = rateLimit({
 router.get('/verify/status', requireStaffOrMemberAuth, limiter, h(verifyStatusController));
 router.post('/verify/pan', requireStaffOrMemberAuth, limiter, h(verifyPanController));
 router.post('/verify/pan-detailed', requireStaffOrMemberAuth, limiter, h(verifyPanDetailedController));
-router.post('/verify/aadhaar-to-pan', requireStaffOrMemberAuth, limiter, h(aadhaarToPanController));
 router.post('/verify/voter-id', requireStaffOrMemberAuth, limiter, h(verifyVoterIdController));
 router.post('/verify/bank-pennyless', requireStaffOrMemberAuth, limiter, h(verifyBankPennylessController));
 router.post('/verify/driving-licence', requireStaffOrMemberAuth, limiter, h(verifyDrivingLicenceController));
