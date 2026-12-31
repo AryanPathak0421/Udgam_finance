@@ -234,7 +234,7 @@ export async function sendLoginOtp(req, res) {
   if (!mem.isActive || mem.isBlocked) throw new HttpError(403, 'Account is inactive or blocked');
 
   const { otp, challengeId } = await issueOtp(`member_login_${mem._id}`, { ttlSec: 300 });
-  await sendSms({ to: mem.mobile, text: `Your Udgam Member App login OTP is ${otp}. Valid for 5 minutes.` }).catch((err) => console.warn('[member login otp] SMS failed:', err.message));
+  await sendSms({ to: mem.mobile, type: 'otp', otp, text: `Dear customer your OTP is ${otp} for mobile number verification. UDGAM URBAN and GRAMIN MICROFINANCE` }).catch((err) => console.warn('[member login otp] SMS failed:', err.message));
   res.json({
     status: 'ok',
     message: `OTP sent successfully to registered mobile ${maskPhone(mem.mobile)}`,

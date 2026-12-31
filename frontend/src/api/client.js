@@ -762,6 +762,7 @@ export const api = {
   memberApp: {
     lookup: (identifier) => request('/member/auth/lookup', { method: 'POST', body: { identifier } }),
     register: (data) => request('/member/auth/register', { method: 'POST', body: data }),
+    createMpin: (data) => request('/member/auth/register', { method: 'POST', body: data }),
     login: (data) => request('/member/auth/login', { method: 'POST', body: data }),
     logout: () => request('/member/auth/logout', { method: 'POST' }).catch(() => ({})),
     sendLoginOtp: (identifier) => request('/member/auth/login-otp/send', { method: 'POST', body: { identifier } }),
