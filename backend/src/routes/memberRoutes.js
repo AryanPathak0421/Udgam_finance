@@ -35,7 +35,7 @@ router.post('/members/:id/kyc/reupload', requireAuth, requireRole(...CREATE), h(
 // guarantor change: admins, and the ranks that have the Guarantor Change menu ticked in Menu Permission
 router.put('/members/:id/guarantor/change', requireAuth, requireMenu('/members/guarantor-change', 'view'), h(changeGuarantor));
 router.get('/members/:id/synopsis', requireAuth, requireRole(...READ), h(synopsis));
-router.post('/members/:id/block', requireAuth, requireRole(...APPROVERS), h(setBlocked));
+router.post('/members/:id/block', requireAuth, requireRole(...READ), h(setBlocked));
 router.post('/members/:id/phone-update/send-otp', requireAuth, requireRole(...CREATE), otpLimiter, h(sendPhoneUpdateOtp));
 router.post('/members/:id/phone-update/request', requireAuth, requireRole(...CREATE), h(requestPhoneUpdate));
 router.put('/members/:id/complete', requireAuth, requireRole(...CREATE), h(completeMember));

@@ -9,10 +9,10 @@ import { useToast } from '../components/ui/Toast.jsx';
 import useDebounce from '../hooks/useDebounce.js';
 
 const LIMIT = 25;
-const DECIDERS = ['super_admin', 'admin', 'branch_manager'];
+const ADMINS = ['super_admin', 'admin'];
 const fmtTime = (d) => (d ? new Date(d).toLocaleString('en-IN') : '—');
 
-function ReasonDialog({ member, action, onClose, onDone }) {
+function ReasonDialog({ member, action, isRequest, onClose, onDone }) {
   const toast = useToast();
   const [reason, setReason] = useState('');
   const [error, setError] = useState('');
@@ -24,8 +24,8 @@ function ReasonDialog({ member, action, onClose, onDone }) {
     if (reason.trim().length < 3) return setError('Enter the reason (at least 3 characters)');
     setBusy(true);
     try {
-      await api.members.setBlocked(member.id, { action, reason: reason.trim() });
-      toast.success(blocking ? 'Member blocked' : 'Member unblocked');
+      const res = await api.members.setBlocked(member.id, { action, reason: reason.trim(), ...(isRequest ? { request: true } : {}) });
+      toast.success(res.message || (isRequest ? 'Request sent to Admin' : blocking ? 'Member blocked' : 'Member unblocked'));
       onDone();
     } catch (err) {
       setError(err.errors?.reason || err.message);
@@ -37,14 +37,14 @@ function ReasonDialog({ member, action, onClose, onDone }) {
   return (
     <Modal
       open
-      title={`${blocking ? 'Block' : 'Unblock'} ${member.name} (${member.code})`}
+      title={`${isRequest ? `Request ${blocking ? 'Block' : 'Unblock'}` : (blocking ? 'Block' : 'Unblock')} — ${member.name} (${member.code})`}
       onClose={onClose}
       busy={busy}
       footer={
         <>
           <button className="btn" onClick={onClose} disabled={busy}>Cancel</button>
           <button className={`btn ${blocking ? 'danger-outline' : 'primary'}`} type="submit" form="block-form" disabled={busy}>
-            {busy ? 'Saving…' : blocking ? 'Block member' : 'Unblock member'}
+            {busy ? 'Saving…' : isRequest ? 'Send Request to Admin' : (blocking ? 'Block member' : 'Unblock member')}
           </button>
         </>
       }
@@ -99,8 +99,10 @@ function HistoryDialog({ member, onClose }) {
 }
 
 export default function BorrowerBlock() {
+  const toast = useToast();
   const { user } = useAuth();
-  const canDecide = DECIDERS.includes(user?.role);
+  const isAdminUser = ADMINS.includes(user?.role);
+  const [decidingId, setDecidingId] = useState('');
 
   const [data, setData] = useState({ items: [], total: 0, totalPages: 1 });
   const [loading, setLoading] = useState(true);
@@ -159,15 +161,66 @@ export default function BorrowerBlock() {
                       <td data-label="Branch">{m.branch?.name || '—'}</td>
                       <td data-label="Mobile">{m.mobile}</td>
                       <td data-label="Status"><span className={`badge ${m.isBlocked ? 'danger' : 'green'}`}>{m.isBlocked ? 'Blocked' : 'Active'}</span></td>
-                      <td data-label="Reason">{m.blockReason || '—'}</td>
+                      <td data-label="Reason">
+                        {m.blockReason || '—'}
+                        {m.blockRequest?.status === 'pending' && (
+                          <div className="small" style={{ marginTop: 4, color: '#b45309', fontWeight: 600 }}>
+                            Pending {m.blockRequest.action} request{m.blockRequest.requestedByCode ? ` by ${m.blockRequest.requestedByCode}` : ''}: {m.blockRequest.reason}
+                          </div>
+                        )}
+                      </td>
                       <td data-label="Actions" className="actions-col">
                         <div className="row-actions">
                           <button className="btn sm" onClick={() => setDialog({ type: 'history', member: m })}>History</button>
-                          {canDecide && (m.isBlocked ? (
-                            <button className="btn sm primary" onClick={() => setDialog({ type: 'unblock', member: m })}>Unblock</button>
+                          {isAdminUser ? (
+                            <>
+                              {m.blockRequest?.status === 'pending' && (
+                                <>
+                                  <button
+                                    className="btn sm primary"
+                                    disabled={decidingId === m.id}
+                                    onClick={async () => {
+                                      setDecidingId(m.id);
+                                      try {
+                                        const r = await api.members.setBlocked(m.id, { decision: 'approve' });
+                                        toast.success(r.message || 'Request approved');
+                                        load();
+                                      } catch (err) { toast.error(err.message); }
+                                      finally { setDecidingId(''); }
+                                    }}
+                                  >
+                                    Approve {m.blockRequest.action}
+                                  </button>
+                                  <button
+                                    className="btn sm danger-outline"
+                                    disabled={decidingId === m.id}
+                                    onClick={async () => {
+                                      setDecidingId(m.id);
+                                      try {
+                                        const r = await api.members.setBlocked(m.id, { decision: 'reject' });
+                                        toast.success(r.message || 'Request rejected');
+                                        load();
+                                      } catch (err) { toast.error(err.message); }
+                                      finally { setDecidingId(''); }
+                                    }}
+                                  >
+                                    Reject
+                                  </button>
+                                </>
+                              )}
+                              {m.isBlocked ? (
+                                <button className="btn sm primary" onClick={() => setDialog({ type: 'unblock', member: m })}>Unblock</button>
+                              ) : (
+                                <button className="btn sm danger-outline" onClick={() => setDialog({ type: 'block', member: m })}>Block</button>
+                              )}
+                            </>
+                          ) : m.blockRequest?.status === 'pending' ? (
+                            <span className="badge amber">Request Pending</span>
+                          ) : m.isBlocked ? (
+                            <button className="btn sm primary" onClick={() => setDialog({ type: 'unblock', member: m, isRequest: true })}>Request Unblock</button>
                           ) : (
-                            <button className="btn sm danger-outline" onClick={() => setDialog({ type: 'block', member: m })}>Block</button>
-                          ))}
+                            <button className="btn sm danger-outline" onClick={() => setDialog({ type: 'block', member: m, isRequest: true })}>Request Block</button>
+                          )}
                         </div>
                       </td>
                     </tr>
@@ -181,7 +234,7 @@ export default function BorrowerBlock() {
       </div>
 
       {(dialog?.type === 'block' || dialog?.type === 'unblock') && (
-        <ReasonDialog member={dialog.member} action={dialog.type} onClose={() => setDialog(null)} onDone={() => { setDialog(null); load(); }} />
+        <ReasonDialog member={dialog.member} action={dialog.type} isRequest={Boolean(dialog.isRequest)} onClose={() => setDialog(null)} onDone={() => { setDialog(null); load(); }} />
       )}
       {dialog?.type === 'history' && <HistoryDialog member={dialog.member} onClose={() => setDialog(null)} />}
     </>

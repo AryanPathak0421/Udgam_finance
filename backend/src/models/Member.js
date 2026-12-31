@@ -189,6 +189,14 @@ const memberSchema = new mongoose.Schema(
     // A member registered in the mobile app waits for approval (App Section → Member Joining Approval) before a loan can be made. Others have no such record.
     joiningApproval: { source: String, status: { type: String, enum: ['pending', 'approved', 'rejected'] }, byCode: String, at: Date, reason: String },
     blockHistory: { type: [blockSchema], default: [] },
+    blockRequest: {
+      action: { type: String, enum: ['block', 'unblock'] },
+      reason: String,
+      status: { type: String, enum: ['pending', 'approved', 'rejected'] },
+      requestedAt: Date,
+      requestedBy: { type: mongoose.Schema.Types.ObjectId, ref: 'User' },
+      requestedByCode: String,
+    },
     // The balance of NPA loans the company has written off (admin). The member stays blocked until the admin unblocks him; the balance can still be paid.
     writeOff: {
       totalPaise: { type: Number, default: 0 },

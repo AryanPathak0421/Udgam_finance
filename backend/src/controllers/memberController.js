@@ -103,6 +103,15 @@ const present = (m, user, { detail = false } = {}) => {
     isBlocked: Boolean(m.isBlocked),
     writeOff: m.writeOff?.totalPaise > 0 ? { total: m.writeOff.totalPaise / 100, paid: (m.writeOff.paidPaise || 0) / 100, due: (m.writeOff.totalPaise - (m.writeOff.paidPaise || 0)) / 100, at: m.writeOff.at, loans: (m.writeOff.loans || []).map((l) => ({ loanId: l.loanId, amount: (l.paise || 0) / 100, date: l.at, remark: l.remark || '' })), payments: (m.writeOff.payments || []).map((x) => ({ receiptNo: x.receiptNo, amount: (x.amountPaise || 0) / 100, date: x.paidOn, byCode: x.byCode || '' })) } : null,
     blockReason: m.isBlocked ? (m.blockHistory || []).filter((b) => b.action === 'block').slice(-1)[0]?.reason || '' : '',
+    blockRequest: m.blockRequest?.status === 'pending'
+      ? {
+          action: m.blockRequest.action,
+          reason: m.blockRequest.reason || '',
+          status: m.blockRequest.status,
+          requestedAt: m.blockRequest.requestedAt,
+          requestedByCode: m.blockRequest.requestedByCode || '',
+        }
+      : null,
     createdAt: m.createdAt,
   };
   if (detail) {
@@ -1473,6 +1482,38 @@ export async function reuploadKyc(req, res) {
 /** Blocks or unblocks a borrower. A reason is required and every change is kept in the member's history. */
 export async function setBlocked(req, res) {
   const m = await loadMemberFor(req);
+  const adminUser = isAdmin(req.user);
+  const decision = asString(req.body?.decision);
+
+  if (decision === 'approve' || decision === 'reject') {
+    if (!adminUser) throw new HttpError(403, 'Only Admin can approve or reject block/unblock requests');
+    if (m.blockRequest?.status !== 'pending') throw new HttpError(409, 'No pending block/unblock request for this member');
+    const reqAction = m.blockRequest.action;
+    const reqReason = m.blockRequest.reason || 'Approved request';
+    if (decision === 'reject') {
+      m.blockRequest.status = 'rejected';
+      m.updatedBy = req.user._id;
+      await m.save();
+      await audit(req, { action: 'member.blockRequestReject', entity: 'Member', entityId: m._id, after: { code: m.code, action: reqAction } });
+      return res.json({ message: 'Request rejected', isBlocked: m.isBlocked });
+    }
+    if (reqAction === 'block' && m.isBlocked) throw new HttpError(409, 'This member is already blocked');
+    if (reqAction === 'unblock' && !m.isBlocked) throw new HttpError(409, 'This member is not blocked');
+    m.isBlocked = reqAction === 'block';
+    m.blockHistory.push({
+      action: reqAction,
+      reason: `${reqReason}${m.blockRequest.requestedByCode ? ` (Requested by ${m.blockRequest.requestedByCode})` : ''}`,
+      at: new Date(),
+      by: req.user._id,
+      byCode: await staffId(req.user),
+    });
+    m.blockRequest = undefined;
+    m.updatedBy = req.user._id;
+    await m.save();
+    await audit(req, { action: `member.${reqAction}`, entity: 'Member', entityId: m._id, after: { code: m.code, reason: reqReason } });
+    return res.json({ message: reqAction === 'block' ? 'Member blocked' : 'Member unblocked', isBlocked: m.isBlocked });
+  }
+
   const action = asString(req.body?.action);
   const reason = asString(req.body?.reason);
   if (!['block', 'unblock'].includes(action)) throw new HttpError(422, 'Choose block or unblock');
@@ -1482,8 +1523,31 @@ export async function setBlocked(req, res) {
   if (action === 'block' && m.isBlocked) throw new HttpError(409, 'This member is already blocked');
   if (action === 'unblock' && !m.isBlocked) throw new HttpError(409, 'This member is not blocked');
 
+  // Non-admin branch users raise a request for Admin approval
+  if (!adminUser || req.body?.request === true) {
+    const byCode = await staffId(req.user);
+    m.blockRequest = {
+      action,
+      reason,
+      status: 'pending',
+      requestedAt: new Date(),
+      requestedBy: req.user._id,
+      requestedByCode: byCode,
+    };
+    m.updatedBy = req.user._id;
+    await m.save();
+    await audit(req, { action: `member.${action}Request`, entity: 'Member', entityId: m._id, after: { code: m.code, reason, byCode } });
+    return res.json({
+      requested: true,
+      message: `${action === 'block' ? 'Block' : 'Unblock'} request sent to Admin for approval`,
+      blockRequest: m.blockRequest,
+      isBlocked: m.isBlocked,
+    });
+  }
+
   m.isBlocked = action === 'block';
   m.blockHistory.push({ action, reason, at: new Date(), by: req.user._id, byCode: await staffId(req.user) });
+  m.blockRequest = undefined;
   m.updatedBy = req.user._id;
   await m.save();
   await audit(req, { action: `member.${action}`, entity: 'Member', entityId: m._id, after: { code: m.code, reason } });
