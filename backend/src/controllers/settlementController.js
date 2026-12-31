@@ -513,6 +513,9 @@ export async function listSettlements(req, res) {
   }
 
   const filter = { ...branchFilter(req.user), kind: req.query.kind === 'death' ? 'death' : req.query.kind === 'auto' ? 'auto' : req.query.kind === 'manual' ? 'loan' : { $in: ['loan', 'auto'] }, status };
+  if (req.query.kind === 'death') {
+    filter.$and = [...(filter.$and || []), { $nor: [{ outstandingPaise: { $lte: 0 }, waiverPaise: { $lte: 0 }, amountPaise: { $lte: 0 } }] }];
+  }
   if (mongoose.isValidObjectId(req.query.branch)) filter.branch = req.query.branch;
   const from = parseDateOnly(asString(req.query.from));
   const to = parseDateOnly(asString(req.query.to));

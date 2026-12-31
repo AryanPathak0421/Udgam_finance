@@ -51,7 +51,8 @@ function printSettlement(s) {
 function printNoc(s) {
   const html = `<!doctype html><html><head><meta charset="utf-8"><title>NOC - ${esc(s.loanId || s.formId)}</title>
   <style>
-    body { font-family: 'Times New Roman', Times, serif, Arial; max-width: 720px; margin: 30px auto; color: #111; line-height: 1.6; padding: 20px; }
+    * { box-sizing: border-box; }
+    body { font-family: 'Times New Roman', Times, serif, Arial; width: 100%; max-width: 720px; margin: 0 auto; color: #111; line-height: 1.55; padding: 16px; overflow-wrap: break-word; }
     .header { text-align: center; border-bottom: 2px solid #222; padding-bottom: 12px; margin-bottom: 20px; }
     .header h1 { margin: 0; font-size: 24px; text-transform: uppercase; letter-spacing: 1px; color: #003366; }
     .header .sub { font-size: 13px; color: #555; margin-top: 4px; }
@@ -67,7 +68,7 @@ function printNoc(s) {
     .signature-box { text-align: center; width: 42%; border-top: 1.5px solid #222; padding-top: 6px; }
     .seal-box { text-align: center; width: 30%; border: 1px dashed #aaa; padding: 20px 10px; font-size: 12px; color: #777; border-radius: 4px; margin-top: -15px; }
     @media print {
-      body { margin: 0; padding: 15mm; }
+      body { max-width: 100%; width: 100%; margin: 0; padding: 6mm; }
       @page { size: A4; margin: 10mm; }
     }
   </style>
