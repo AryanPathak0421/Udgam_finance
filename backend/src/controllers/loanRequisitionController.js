@@ -1125,9 +1125,8 @@ async function readBusiness(b, errors, member, req) {
   doc('agreement', '3-year shop / business agreement', true);
   doc('udyamCertificate', 'Udyam certificate', out.loanType === 'msme');
 
-  // Voter Card mandatory for Business / MSME
+  // Voter Card number is optional for Business / MSME (API verification remains active when entered)
   const voterNum = asString(x.voterCardNumber || member?.voterId || '').toUpperCase();
-  if (!voterNum) errors.voterCardNumber = 'Voter Card number is required';
   out.voterCardNumber = voterNum;
   out.voterCardPhoto = reqImg(x.voterCardPhoto, 'voterCardPhoto', 'Voter Card photo');
 

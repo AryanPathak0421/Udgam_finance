@@ -709,7 +709,6 @@ function RequisitionForm({ kind }) {
       if (!biz.shopOwnerPhoto) found['business.shopOwnerPhoto'] = 'Upload Shop + Owner photo';
       if (!biz.bankStatement) found['business.bankStatement'] = 'Upload the bank statement';
       if (!biz.agreement) found['business.agreement'] = 'Upload 3-year Shop / Business Agreement';
-      if (!biz.voterCardNumber.trim()) found['business.voterCardNumber'] = 'Voter Card number is required';
       if (!biz.voterCardPhoto) found['business.voterCardPhoto'] = 'Upload Voter Card photo';
       if (biz.guarantorBusinessHomePhotos.filter(Boolean).length < 2) found['business.guarantorBusinessHomePhotos'] = 'Upload 2 Guarantor Business / Home photos';
       if (!biz.guarantorStandingPhoto) found['business.guarantorStandingPhoto'] = 'Upload Guarantor standing photo';
@@ -1193,7 +1192,7 @@ function RequisitionForm({ kind }) {
                   <input id="gstNumber" value={biz.gstNumber} onChange={(e) => { setBiz((x) => ({ ...x, gstNumber: e.target.value.toUpperCase().slice(0, 15) })); setErrors((er) => ({ ...er, 'business.gstNumber': undefined })); }} maxLength={15} />
                   {gstInfo?.ok && <GstDetailsCard details={gstInfo.details || gstInfo} />}
                 </FormField>
-                <FormField id="voterCardNumber" label="Voter Card number" required error={errors['business.voterCardNumber']}>
+                <FormField id="voterCardNumber" label="Voter Card number (Optional)" error={errors['business.voterCardNumber']}>
                   <div style={{ display: 'flex', gap: 6, alignItems: 'center' }}>
                     <input
                       id="voterCardNumber"

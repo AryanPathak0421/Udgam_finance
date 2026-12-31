@@ -1392,7 +1392,6 @@ export default function EmployeeLoanRequisition({ initialKind }) {
       if (!biz.shopOwnerPhoto) found['business.shopOwnerPhoto'] = 'Upload Shop + Owner photo';
       if (!biz.bankStatement) found['business.bank'] = 'Upload bank statement';
       if (!biz.agreement) found['business.agreement'] = 'Upload 3-year Shop / Business Agreement';
-      if (!biz.voterCardNumber.trim()) found['business.voterCardNumber'] = 'Voter Card number is required';
       if (!biz.voterCardPhoto) found['business.voterCardPhoto'] = 'Upload Voter Card photo';
       if (!biz.guarantorBusinessHomePhotos[0] || !biz.guarantorBusinessHomePhotos[1]) found['business.guarantorBusinessHomePhotos'] = 'Upload 2 Guarantor Business / Home photos';
       if (!biz.guarantorStandingPhoto) found['business.guarantorStandingPhoto'] = 'Upload Guarantor standing photo';
@@ -2772,7 +2771,7 @@ export default function EmployeeLoanRequisition({ initialKind }) {
                 </div>
                 <div style={{ marginBottom: 10 }}>
                   <label style={{ fontSize: '0.78rem', fontWeight: 600, display: 'block', marginBottom: 4 }}>
-                    Voter Card Number <span style={{ color: '#dc2626' }}>*</span>
+                    Voter Card Number (Optional)
                   </label>
                   <div style={{ display: 'flex', gap: 6, alignItems: 'center' }}>
                     <input
