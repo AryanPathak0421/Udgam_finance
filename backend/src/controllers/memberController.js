@@ -2240,31 +2240,47 @@ export async function synopsis(req, res) {
         changes: Array.isArray(l.after?.changes) ? l.after.changes : (l.after?.changed || []).map((f) => ({ field: f, from: '', to: '' })),
       })),
     npaVisitPhotos: await (async () => {
-      const npaRows = await NpaVisitPhoto.find({ $or: [{ member: m._id }, { memberCode: m.code }] })
+      const npaRows = await NpaVisitPhoto.find({
+        $or: [
+          { memberCode: new RegExp(`^${String(m.code || '').replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}$`, 'i') },
+          { member: m._id },
+        ],
+      })
         .sort({ createdAt: -1 })
         .limit(50)
         .lean();
-      const missingNameCodes = [...new Set(npaRows.filter((p) => !p.employeeName && p.employeeCode).map((p) => String(p.employeeCode).trim().toUpperCase()))];
+      const missingNameCodes = [
+        ...new Set(
+          npaRows
+            .filter((p) => !(p.capturedByName || p.employeeName) && (p.capturedByCode || p.employeeCode))
+            .map((p) => String(p.capturedByCode || p.employeeCode).trim().toUpperCase())
+        ),
+      ];
       const staffNameMap = new Map();
       if (missingNameCodes.length) {
+        const codeRx = missingNameCodes.map((c) => new RegExp(`^${c.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}$`, 'i'));
         const [emps, users] = await Promise.all([
-          Employee.find({ employeeCode: { $in: missingNameCodes }, isDeleted: false }).select('employeeCode name').lean(),
-          User.find({ employeeCode: { $in: missingNameCodes } }).select('employeeCode name').lean(),
+          Employee.find({ employeeCode: { $in: codeRx }, isDeleted: false }).select('employeeCode name').lean(),
+          User.find({ employeeCode: { $in: codeRx } }).select('employeeCode name').lean(),
         ]);
         users.forEach((u) => u.employeeCode && u.name && staffNameMap.set(String(u.employeeCode).toUpperCase(), u.name));
         emps.forEach((e) => e.employeeCode && e.name && staffNameMap.set(String(e.employeeCode).toUpperCase(), e.name));
       }
-      return npaRows.map((p) => ({
-        id: p._id,
-        loanId: p.loanId || '',
-        photo: p.photo || '',
-        visitDate: p.visitDate || '',
-        visitTime: p.visitTime || '',
-        employeeCode: p.employeeCode || '',
-        employeeName: p.employeeName || staffNameMap.get(String(p.employeeCode || '').trim().toUpperCase()) || '',
-        remark: p.remark || '',
-        createdAt: p.createdAt,
-      }));
+      return npaRows.map((p) => {
+        const code = p.capturedByCode || p.employeeCode || '';
+        const name = p.capturedByName || p.employeeName || staffNameMap.get(String(code).trim().toUpperCase()) || '';
+        return {
+          id: p._id,
+          loanId: p.loanId || '',
+          photo: p.photo || '',
+          visitDate: p.visitDate || '',
+          visitTime: p.visitTime || (p.createdAt ? new Date(p.createdAt).toLocaleTimeString('en-IN', { hour: '2-digit', minute: '2-digit', hour12: false }) : ''),
+          employeeCode: code,
+          employeeName: name,
+          remark: p.notes || p.remark || '',
+          createdAt: p.createdAt,
+        };
+      });
     })(),
   });
 }
