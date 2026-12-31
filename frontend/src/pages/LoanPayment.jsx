@@ -214,7 +214,7 @@ export function printReceipt(p, only) {
       </tr>
       <tr>
         <td><b>EMI Amount:</b> <b>${numRs(p.merged ? l.emi : (l.emi ?? p.emi))}</b></td>
-        <td><b>Installments / Rate:</b> ${esc(scheme.installments)} (${esc(scheme.modeLabel)}) @ ${esc(l.rate ?? p.rate)}% p.a.</td>
+        <td><b>Installments:</b> ${esc(scheme.installments)} (${esc(scheme.modeLabel)})</td>
         <td class="red-hl"><b>Total Security Amt. (Prev + Current):</b> <b>${numRs(totalSecAmt)}</b></td>
       </tr>
       <tr>
