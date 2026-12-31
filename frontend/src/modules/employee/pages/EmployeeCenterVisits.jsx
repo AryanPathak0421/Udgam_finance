@@ -20,6 +20,15 @@ export default function EmployeeCenterVisits() {
   const [locLoading, setLocLoading] = useState(false);
   const [submitting, setSubmitting] = useState(false);
   const [msg, setMsg] = useState({ text: '', type: '' });
+  const [myVisits, setMyVisits] = useState([]);
+
+  const loadMyVisits = () => {
+    api.employeeApp.centerVisits().then((r) => setMyVisits(r.items || [])).catch(() => {});
+  };
+
+  useEffect(() => {
+    loadMyVisits();
+  }, []);
 
   // CGT Visit state
   const [cgtVisits, setCgtVisits] = useState([]);
@@ -205,6 +214,7 @@ export default function EmployeeCenterVisits() {
 
       {/* Tab 1: New Center Visit */}
       {tab === 'new' && (
+        <>
         <div className="emp-card">
           <h2 style={{ fontSize: '1.2rem', fontWeight: 800, margin: '0 0 6px 0', color: 'var(--emp-text)', display: 'flex', alignItems: 'center', gap: 8 }}>
             <Icon name="building" size={20} style={{ color: 'var(--emp-primary)' }} />
@@ -299,6 +309,39 @@ export default function EmployeeCenterVisits() {
             </button>
           </form>
         </div>
+
+        {myVisits.length > 0 && (
+          <div className="emp-card" style={{ marginTop: 12 }}>
+            <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: 10 }}>
+              <h3 style={{ fontSize: '0.95rem', fontWeight: 800, margin: 0, color: 'var(--emp-text)' }}>
+                My Submitted Center Visits ({myVisits.length})
+              </h3>
+              <button type="button" className="emp-btn-secondary" style={{ padding: '4px 10px', fontSize: '0.72rem' }} onClick={loadMyVisits}>
+                Refresh
+              </button>
+            </div>
+            <div style={{ display: 'flex', flexDirection: 'column', gap: 8 }}>
+              {myVisits.map((v) => {
+                const st = v.status || 'pending';
+                const badgeCls = st === 'done' ? 'emp-badge-success' : st === 'cancelled' ? 'emp-badge-danger' : 'emp-badge-warning';
+                const stLabel = st === 'done' ? '✓ Visit Done' : st === 'not_done' ? '× NOT Done' : st === 'cancelled' ? '⊘ Cancelled' : 'Pending Supervisor';
+                return (
+                  <div key={v._id} style={{ padding: 10, borderRadius: 8, background: '#f8fafc', border: '1px solid var(--emp-border)' }}>
+                    <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 8 }}>
+                      <strong style={{ fontSize: '0.88rem' }}>{v.centerName}</strong>
+                      <span className={`emp-badge ${badgeCls}`} style={{ fontSize: '0.7rem' }}>{stLabel}</span>
+                    </div>
+                    <div style={{ fontSize: '0.74rem', color: 'var(--emp-text-muted)', marginTop: 2 }}>
+                      {v.visitDate ? new Date(v.visitDate).toLocaleDateString('en-IN') : ''} {v.contactName ? `· ${v.contactName}` : ''}
+                    </div>
+                    {v.notes && <div style={{ fontSize: '0.74rem', color: '#334155', marginTop: 4 }}>{v.notes}</div>}
+                  </div>
+                );
+              })}
+            </div>
+          </div>
+        )}
+        </>
       )}
 
       {/* Tab 2: CGT Visit (Day 1, 2, 3 Click & Photo Update) */}

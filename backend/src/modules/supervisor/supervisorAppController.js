@@ -1759,6 +1759,27 @@ export async function updateCenterVisitStatus(req, res) {
   }
   await visit.save();
 
+  // Sync status to Admin's CenterSurvey so Admin New Center Survey Report updates immediately
+  try {
+    const surveyStatus = status === 'done' ? 'approved' : status === 'cancelled' ? 'rejected' : 'under_review';
+    const byCode = req.user?.employeeCode || 'SUP';
+    const statusLabel = status === 'not_done' ? 'NOT Done' : status === 'cancelled' ? 'Cancelled' : 'Done';
+    const noteText = `[Supervisor ${statusLabel}]${remark ? ` ${remark}` : ''}`;
+    const survey = await CenterSurvey.findOne({
+      isDeleted: false,
+      centerName: new RegExp(`^${String(visit.centerName || '').trim().replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}$`, 'i'),
+      ...(visit.employeeCode ? { surveyedByCode: new RegExp(`^${String(visit.employeeCode).trim().replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}$`, 'i') } : {}),
+    });
+    if (survey) {
+      survey.status = surveyStatus;
+      survey.remark = visit.notes || noteText;
+      survey.statusHistory.push({ status: surveyStatus, remark: noteText, byCode, at: new Date() });
+      await survey.save();
+    }
+  } catch (syncErr) {
+    console.warn('Failed to sync CenterVisit status to CenterSurvey:', syncErr.message);
+  }
+
   res.json({
     status: 'ok',
     visitId: visit._id,

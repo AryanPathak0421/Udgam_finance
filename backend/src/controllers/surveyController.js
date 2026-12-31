@@ -122,7 +122,7 @@ export async function listSurveys(req, res) {
         leaderName: cv.contactName || '',
         leaderMobile: cv.contactNumber || '',
         remark: cv.notes || (cv.image ? 'Visit with photo from App' : 'App Center Visit'),
-        status: cv.status === 'done' ? 'surveyed' : cv.status || 'surveyed',
+        status: cv.status === 'done' ? 'approved' : cv.status === 'cancelled' ? 'rejected' : cv.status === 'not_done' ? 'under_review' : cv.status || 'surveyed',
         statusHistory: [{ status: 'surveyed', remark: cv.notes || 'Recorded via Mobile App', byCode: cv.employeeCode || '', at: cv.visitDate || cv.createdAt }],
         surveyedByCode: cv.employeeCode || cv.employeeName || '',
         location: cv.location,
