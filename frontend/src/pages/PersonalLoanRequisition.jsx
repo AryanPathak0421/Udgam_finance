@@ -1017,212 +1017,246 @@ function RequisitionForm({ kind }) {
         )}
 
         {isBusiness && (
-          <div className="panel" style={{ padding: 18, marginBottom: 14 }}>
-            <h3 className="section-title">Verification</h3>
-            {!picked ? (
-              <div className="muted" style={{ marginBottom: 12 }}>Select the borrower to see the PAN and Aadhaar verification.</div>
-            ) : !verif ? (
-              <div className="muted" style={{ marginBottom: 12 }}>Checking…</div>
-            ) : (
-              <div className="table-wrap" style={{ marginBottom: 14, maxWidth: 680 }}>
-                <table className="data-table">
-                  <tbody>
-                    <tr>
-                      <td>PAN</td>
-                      <td>
-                        {!verif.pan.present ? <span className="badge danger">PAN missing — add it to the member first</span>
-                          : verif.pan.verified ? <span className="badge green">Verified{verif.pan.holderName ? ` — ${verif.pan.holderName}` : ''}</span>
-                            : verif.pan.formatOk ? <span className="badge grey">Format valid</span>
-                              : <span className="badge danger">PAN is not valid</span>}
-                        {verif.pan.details && !verif.pan.details.error && <PanDetailsCard details={verif.pan.details} />}
-                      </td>
-                    </tr>
-                    <tr>
-                      <td>Aadhaar number</td>
-                      <td>
-                        <strong>{verif.aadhaar.masked || '—'}</strong> <span className="muted small">(from the registration)</span>
-                        {errors['business.aadhaarNumber'] && <div className="field-error" role="alert">{errors['business.aadhaarNumber']}</div>}
-                      </td>
-                    </tr>
-                    <tr>
-                      <td>Aadhaar Link OTP (CGPey OKYC)</td>
-                      <td>
-                        <InlineAadhaarOkyc
-                          memberId={picked.id}
-                          buttonLabel="Verify Aadhaar OTP"
-                          onVerified={(aData) => {
-                            setOkycVerified(true);
-                            setOkycData(aData);
-                            setErrors((er) => ({ ...er, 'business.otp': undefined }));
-                          }}
-                        />
-                        {errors['business.otp'] && <div className="field-error" role="alert">{errors['business.otp']}</div>}
-                      </td>
-                    </tr>
-                    <tr>
-                      <td>Mobile OTP (Optional fallback)</td>
-                      <td>
-                        <BorrowerOtp member={picked.id} verified={Boolean(otpId)} onVerified={setOtpId} onReset={() => setOtpId('')} />
-                      </td>
-                    </tr>
-                  </tbody>
-                </table>
+          <div style={{ display: 'grid', gap: 16, marginBottom: 16 }}>
+            {/* 1. Borrower KYC & OTP Verification */}
+            <div className="panel" style={{ padding: 18, borderRadius: 12 }}>
+              <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', flexWrap: 'wrap', gap: 8, marginBottom: 12 }}>
+                <h3 className="section-title" style={{ margin: 0 }}>1. Borrower KYC &amp; OTP Verification</h3>
+                {picked && verif && (
+                  <span className={`badge ${okycVerified || otpId ? 'green' : 'amber'}`}>
+                    {okycVerified ? 'Aadhaar OTP Verified' : otpId ? 'Mobile OTP Verified' : 'OTP Pending'}
+                  </span>
+                )}
               </div>
-            )}
-            <h3 className="section-title">Business details</h3>
-            <div className="form-grid">
-              <FormField id="businessName" label="Business name" required error={errors['business.businessName']}>
-                <input id="businessName" value={biz.businessName} onChange={setB('businessName')} maxLength={100} />
-              </FormField>
-              <FormField id="civilScore" label="Civil score" required error={errors['business.civilScore']}
-                hint={detail?.borrower?.civilCheck ? `Actual check score: ${detail.borrower.civilCheck.score} (${detail.borrower.civilCheck.reportDate})` : 'No civil check on record. Complete Civil Check first.'}>
-                <input id="civilScore" value={biz.civilScore || ''} readOnly disabled placeholder="No civil check on record" />
-              </FormField>
-              {['msme', 'business'].includes(biz.loanType) && (
-                <FormField id="udgamNumber" label="Udyam number" required error={errors['business.udgamNumber']}>
-                  <input id="udgamNumber" value={biz.udgamNumber} onChange={(e) => { setBiz((x) => ({ ...x, udgamNumber: e.target.value.toUpperCase() })); setErrors((er) => ({ ...er, 'business.udgamNumber': undefined })); }} maxLength={30} />
-                </FormField>
+              {!picked ? (
+                <div className="muted" style={{ padding: '8px 0' }}>Select the borrower above to see PAN and Aadhaar verification.</div>
+              ) : !verif ? (
+                <div className="muted" style={{ padding: '8px 0' }}>Checking verification status…</div>
+              ) : (
+                <div style={{ display: 'grid', gap: 12 }}>
+                  <div style={{ padding: 12, background: '#f8fafc', borderRadius: 10, border: '1px solid #e2e8f0' }}>
+                    <div className="detail-label" style={{ marginBottom: 6 }}>PAN Verification</div>
+                    <div>
+                      {!verif.pan.present ? <span className="badge danger">PAN missing — add it to the member first</span>
+                        : verif.pan.verified ? <span className="badge green">Verified{verif.pan.holderName ? ` — ${verif.pan.holderName}` : ''}</span>
+                          : verif.pan.formatOk ? <span className="badge grey">Format valid</span>
+                            : <span className="badge danger">PAN is not valid</span>}
+                    </div>
+                    {verif.pan.details && !verif.pan.details.error && <div style={{ marginTop: 8 }}><PanDetailsCard details={verif.pan.details} /></div>}
+                  </div>
+
+                  <div style={{ padding: 12, background: '#f8fafc', borderRadius: 10, border: '1px solid #e2e8f0' }}>
+                    <div className="detail-label" style={{ marginBottom: 4 }}>Aadhaar Number</div>
+                    <div>
+                      <strong>{verif.aadhaar.masked || '—'}</strong> <span className="muted small">(from registration)</span>
+                    </div>
+                    {errors['business.aadhaarNumber'] && <div className="field-error" role="alert">{errors['business.aadhaarNumber']}</div>}
+                  </div>
+
+                  <div style={{ padding: 12, background: '#f8fafc', borderRadius: 10, border: '1px solid #e2e8f0' }}>
+                    <div className="detail-label" style={{ marginBottom: 6 }}>Aadhaar Link OTP (CGPey OKYC)</div>
+                    <InlineAadhaarOkyc
+                      memberId={picked.id}
+                      buttonLabel="Verify Aadhaar OTP"
+                      onVerified={(aData) => {
+                        setOkycVerified(true);
+                        setOkycData(aData);
+                        setErrors((er) => ({ ...er, 'business.otp': undefined }));
+                      }}
+                    />
+                    {errors['business.otp'] && <div className="field-error" role="alert">{errors['business.otp']}</div>}
+                  </div>
+
+                  <div style={{ padding: 12, background: '#f8fafc', borderRadius: 10, border: '1px solid #e2e8f0' }}>
+                    <div className="detail-label" style={{ marginBottom: 6 }}>Mobile OTP (Optional fallback)</div>
+                    <BorrowerOtp member={picked.id} verified={Boolean(otpId)} onVerified={setOtpId} onReset={() => setOtpId('')} />
+                  </div>
+                </div>
               )}
-              <FormField id="gstNumber" label="GST number" required error={errors['business.gstNumber'] || (gstInfo && gstInfo.ok === false ? gstInfo.message : '')}
-                hint={gstInfo?.ok ? `✓ Valid GST number (${gstInfo.gstStatus || 'Active'})${gstInfo.businessName ? ` — ${gstInfo.businessName}` : ''}${gstInfo.panMatched ? ', PAN matches the borrower' : ''}` : 'Required: 15 characters, e.g. 27ABCPD1234F1ZC'}>
-                <input id="gstNumber" value={biz.gstNumber} onChange={(e) => { setBiz((x) => ({ ...x, gstNumber: e.target.value.toUpperCase().slice(0, 15) })); setErrors((er) => ({ ...er, 'business.gstNumber': undefined })); }} maxLength={15} />
-                {gstInfo?.ok && <GstDetailsCard details={gstInfo.details || gstInfo} />}
-              </FormField>
-              {[0, 1, 2].map((i) => (
-                <PhotoField key={i} id={`shopPhoto${i + 1}`} label={i === 2 ? 'Staff + shop photo' : `Shop photo ${i + 1}`} cameraOnly required value={biz.shopPhotos[i]} error={i === 0 ? errors['business.shopPhoto'] : undefined}
-                  onChange={(v) => { setBiz((x) => ({ ...x, shopPhotos: x.shopPhotos.map((p, j) => (j === i ? v : p)) })); setErrors((er) => ({ ...er, 'business.shopPhoto': undefined })); }} />
-              ))}
-              <PhotoField id="shopOwnerPhoto" label="Shop + Owner photo" cameraOnly required value={biz.shopOwnerPhoto} error={errors['business.shopOwnerPhoto']}
-                onChange={(v) => { setBiz((x) => ({ ...x, shopOwnerPhoto: v })); setErrors((er) => ({ ...er, 'business.shopOwnerPhoto': undefined })); }} />
-              <DocumentField id="bankStatement" label="Bank statement" required value={biz.bankStatement} name={biz.bankStatementName} error={errors['business.bankStatement']}
-                onChange={(v, n) => { setBiz((x) => ({ ...x, bankStatement: v, bankStatementName: n })); setErrors((er) => ({ ...er, 'business.bankStatement': undefined })); }} />
-              <DocumentField id="itr" label="ITR (income tax return)" value={biz.itr} name={biz.itrName} error={errors['business.itr']}
-                onChange={(v, n) => { setBiz((x) => ({ ...x, itr: v, itrName: n })); setErrors((er) => ({ ...er, 'business.itr': undefined })); }} />
-              <DocumentField id="agreement" label="Shop / business agreement (3-year old)" required value={biz.agreement} name={biz.agreementName} error={errors['business.agreement']}
-                onChange={(v, n) => { setBiz((x) => ({ ...x, agreement: v, agreementName: n })); setErrors((er) => ({ ...er, 'business.agreement': undefined })); }} />
-              <DocumentField id="udyamCertificate" label="Udyam certificate" required={biz.loanType === 'msme'} value={biz.udyamCertificate} name={biz.udyamCertificateName} error={errors['business.udyamCertificate']}
-                onChange={(v, n) => { setBiz((x) => ({ ...x, udyamCertificate: v, udyamCertificateName: n })); setErrors((er) => ({ ...er, 'business.udyamCertificate': undefined })); }} />
-              <FormField id="voterCardNumber" label="Voter Card number" required error={errors['business.voterCardNumber']}>
-                <div style={{ display: 'flex', gap: 6, alignItems: 'center' }}>
-                  <input
-                    id="voterCardNumber"
-                    value={biz.voterCardNumber}
-                    style={{ flex: 1 }}
-                    onChange={(e) => {
-                      setBiz((x) => ({ ...x, voterCardNumber: e.target.value.toUpperCase() }));
-                      setErrors((er) => ({ ...er, 'business.voterCardNumber': undefined }));
-                      setVoterCheck({ busy: false, details: null, error: '' });
-                    }}
-                    maxLength={20}
-                  />
-                  {biz.voterCardNumber.trim().length >= 6 && (
-                    <button
-                      type="button"
-                      className={`btn sm ${voterCheck.details ? 'success' : 'secondary'}`}
-                      disabled={voterCheck.busy}
-                      onClick={async () => {
-                        setVoterCheck({ busy: true, details: null, error: '' });
-                        try {
-                          const res = await api.verify.voterId(biz.voterCardNumber.trim().toUpperCase());
-                          setVoterCheck({ busy: false, details: res?.data || res, error: '' });
-                        } catch (err) {
-                          setVoterCheck({ busy: false, details: null, error: err.message || 'Voter ID verification failed' });
-                        }
+            </div>
+
+            {/* 2. Business Details & Voter ID */}
+            <div className="panel" style={{ padding: 18, borderRadius: 12 }}>
+              <h3 className="section-title" style={{ marginBottom: 14 }}>2. Business Details &amp; Registration</h3>
+              <div className="form-grid" style={{ gap: 14 }}>
+                <FormField id="businessName" label="Business name" required error={errors['business.businessName']}>
+                  <input id="businessName" value={biz.businessName} onChange={setB('businessName')} maxLength={100} />
+                </FormField>
+                <FormField id="civilScore" label="Civil score" required error={errors['business.civilScore']}
+                  hint={detail?.borrower?.civilCheck ? `Actual check score: ${detail.borrower.civilCheck.score} (${detail.borrower.civilCheck.reportDate})` : 'No civil check on record. Complete Civil Check first.'}>
+                  <input id="civilScore" value={biz.civilScore || ''} readOnly disabled placeholder="No civil check on record" />
+                </FormField>
+                {['msme', 'business'].includes(biz.loanType) && (
+                  <FormField id="udgamNumber" label="Udyam number" required error={errors['business.udgamNumber']}>
+                    <input id="udgamNumber" value={biz.udgamNumber} onChange={(e) => { setBiz((x) => ({ ...x, udgamNumber: e.target.value.toUpperCase() })); setErrors((er) => ({ ...er, 'business.udgamNumber': undefined })); }} maxLength={30} />
+                  </FormField>
+                )}
+                <FormField id="gstNumber" label="GST number" required error={errors['business.gstNumber'] || (gstInfo && gstInfo.ok === false ? gstInfo.message : '')}
+                  hint={gstInfo?.ok ? `✓ Valid GST number (${gstInfo.gstStatus || 'Active'})${gstInfo.businessName ? ` — ${gstInfo.businessName}` : ''}${gstInfo.panMatched ? ', PAN matches the borrower' : ''}` : 'Required: 15 characters, e.g. 27ABCPD1234F1ZC'}>
+                  <input id="gstNumber" value={biz.gstNumber} onChange={(e) => { setBiz((x) => ({ ...x, gstNumber: e.target.value.toUpperCase().slice(0, 15) })); setErrors((er) => ({ ...er, 'business.gstNumber': undefined })); }} maxLength={15} />
+                  {gstInfo?.ok && <GstDetailsCard details={gstInfo.details || gstInfo} />}
+                </FormField>
+                <FormField id="voterCardNumber" label="Voter Card number" required error={errors['business.voterCardNumber']}>
+                  <div style={{ display: 'flex', gap: 6, alignItems: 'center' }}>
+                    <input
+                      id="voterCardNumber"
+                      value={biz.voterCardNumber}
+                      style={{ flex: 1 }}
+                      onChange={(e) => {
+                        setBiz((x) => ({ ...x, voterCardNumber: e.target.value.toUpperCase() }));
+                        setErrors((er) => ({ ...er, 'business.voterCardNumber': undefined }));
+                        setVoterCheck({ busy: false, details: null, error: '' });
                       }}
-                      style={{ whiteSpace: 'nowrap' }}
-                    >
-                      {voterCheck.busy ? 'Checking…' : voterCheck.details ? '✓ Verified' : 'Verify Voter ID'}
-                    </button>
-                  )}
+                      maxLength={20}
+                    />
+                    {biz.voterCardNumber.trim().length >= 6 && (
+                      <button
+                        type="button"
+                        className={`btn sm ${voterCheck.details ? 'success' : 'secondary'}`}
+                        disabled={voterCheck.busy}
+                        onClick={async () => {
+                          setVoterCheck({ busy: true, details: null, error: '' });
+                          try {
+                            const res = await api.verify.voterId(biz.voterCardNumber.trim().toUpperCase());
+                            setVoterCheck({ busy: false, details: res?.data || res, error: '' });
+                          } catch (err) {
+                            setVoterCheck({ busy: false, details: null, error: err.message || 'Voter ID verification failed' });
+                          }
+                        }}
+                        style={{ whiteSpace: 'nowrap' }}
+                      >
+                        {voterCheck.busy ? 'Checking…' : voterCheck.details ? '✓ Verified' : 'Verify Voter ID'}
+                      </button>
+                    )}
+                  </div>
+                  <VoterDetailsCard details={voterCheck.details} busy={voterCheck.busy} error={voterCheck.error} />
+                </FormField>
+                <PhotoField id="voterCardPhoto" label="Voter Card photo" cameraOnly required value={biz.voterCardPhoto} error={errors['business.voterCardPhoto']}
+                  onChange={(v) => { setBiz((x) => ({ ...x, voterCardPhoto: v })); setErrors((er) => ({ ...er, 'business.voterCardPhoto': undefined })); }} />
+              </div>
+
+              <div style={{ marginTop: 18, paddingTop: 14, borderTop: '1px solid #e2e8f0' }}>
+                <h4 className="section-title" style={{ fontSize: 14, marginBottom: 10 }}>Business Documents</h4>
+                <div className="form-grid" style={{ gap: 14 }}>
+                  <DocumentField id="bankStatement" label="Bank statement" required value={biz.bankStatement} name={biz.bankStatementName} error={errors['business.bankStatement']}
+                    onChange={(v, n) => { setBiz((x) => ({ ...x, bankStatement: v, bankStatementName: n })); setErrors((er) => ({ ...er, 'business.bankStatement': undefined })); }} />
+                  <DocumentField id="itr" label="ITR (income tax return)" value={biz.itr} name={biz.itrName} error={errors['business.itr']}
+                    onChange={(v, n) => { setBiz((x) => ({ ...x, itr: v, itrName: n })); setErrors((er) => ({ ...er, 'business.itr': undefined })); }} />
+                  <DocumentField id="agreement" label="Shop / business agreement (3-year old)" required value={biz.agreement} name={biz.agreementName} error={errors['business.agreement']}
+                    onChange={(v, n) => { setBiz((x) => ({ ...x, agreement: v, agreementName: n })); setErrors((er) => ({ ...er, 'business.agreement': undefined })); }} />
+                  <DocumentField id="udyamCertificate" label="Udyam certificate" required={biz.loanType === 'msme'} value={biz.udyamCertificate} name={biz.udyamCertificateName} error={errors['business.udyamCertificate']}
+                    onChange={(v, n) => { setBiz((x) => ({ ...x, udyamCertificate: v, udyamCertificateName: n })); setErrors((er) => ({ ...er, 'business.udyamCertificate': undefined })); }} />
                 </div>
-                <VoterDetailsCard details={voterCheck.details} busy={voterCheck.busy} error={voterCheck.error} />
-              </FormField>
-              <PhotoField id="voterCardPhoto" label="Voter Card photo" cameraOnly required value={biz.voterCardPhoto} error={errors['business.voterCardPhoto']}
-                onChange={(v) => { setBiz((x) => ({ ...x, voterCardPhoto: v })); setErrors((er) => ({ ...er, 'business.voterCardPhoto': undefined })); }} />
-              {[0, 1].map((i) => (
-                <PhotoField key={`gbh-${i}`} id={`guarantorBizHome${i + 1}`} label={`Guarantor Business / Home photo ${i + 1}`} cameraOnly required value={biz.guarantorBusinessHomePhotos[i]} error={i === 0 ? errors['business.guarantorBusinessHomePhotos'] : undefined}
-                  onChange={(v) => { setBiz((x) => ({ ...x, guarantorBusinessHomePhotos: x.guarantorBusinessHomePhotos.map((p, j) => (j === i ? v : p)) })); setErrors((er) => ({ ...er, 'business.guarantorBusinessHomePhotos': undefined })); }} />
-              ))}
-              <PhotoField id="guarantorStandingPhoto" label="Guarantor standing photo" cameraOnly required value={biz.guarantorStandingPhoto} error={errors['business.guarantorStandingPhoto']}
-                onChange={(v) => { setBiz((x) => ({ ...x, guarantorStandingPhoto: v })); setErrors((er) => ({ ...er, 'business.guarantorStandingPhoto': undefined })); }} />
-              <PhotoField id="guarantorStaffSelfie" label="Staff selfie (with Guarantor)" cameraOnly required value={biz.guarantorStaffSelfie} error={errors['business.guarantorStaffSelfie']}
-                onChange={(v) => { setBiz((x) => ({ ...x, guarantorStaffSelfie: v })); setErrors((er) => ({ ...er, 'business.guarantorStaffSelfie': undefined })); }} />
-              <FormField id="guarantorAadhaar" label="Guarantor Aadhaar number" required error={errors['business.guarantorAadhaar']} hint="12-digit Aadhaar number of Guarantor">
-                <input
-                  id="guarantorAadhaar"
-                  inputMode="numeric"
-                  maxLength={12}
-                  value={biz.guarantorAadhaar}
-                  onChange={(e) => {
-                    const v = e.target.value.replace(/\D/g, '').slice(0, 12);
-                    setBiz((x) => ({ ...x, guarantorAadhaar: v }));
-                    setErrors((er) => ({ ...er, 'business.guarantorAadhaar': undefined }));
-                  }}
-                />
-              </FormField>
-              <FormField id="guarantorPan" label="Guarantor PAN number" required error={errors['business.guarantorPan']} hint="10-character PAN of Guarantor">
-                <div style={{ display: 'flex', gap: 6, alignItems: 'center' }}>
-                  <input
-                    id="guarantorPan"
-                    maxLength={10}
-                    style={{ flex: 1 }}
-                    value={biz.guarantorPan}
-                    onChange={(e) => {
-                      const v = e.target.value.toUpperCase().replace(/[^A-Z0-9]/g, '').slice(0, 10);
-                      setBiz((x) => ({ ...x, guarantorPan: v }));
-                      setErrors((er) => ({ ...er, 'business.guarantorPan': undefined }));
-                      setGPanCheck({ busy: false, details: null, error: '' });
-                    }}
-                  />
-                  {/^[A-Z]{5}\d{4}[A-Z]$/.test(biz.guarantorPan) && (
-                    <button
-                      type="button"
-                      className={`btn sm ${gPanCheck.details ? 'success' : 'secondary'}`}
-                      disabled={gPanCheck.busy}
-                      onClick={async () => {
-                        setGPanCheck({ busy: true, details: null, error: '' });
-                        try {
-                          const res = await api.verify.panDetailed(biz.guarantorPan);
-                          setGPanCheck({ busy: false, details: res?.data || res, error: '' });
-                        } catch (err) {
-                          setGPanCheck({ busy: false, details: null, error: err.message || 'PAN verification failed' });
-                        }
-                      }}
-                      style={{ whiteSpace: 'nowrap' }}
-                    >
-                      {gPanCheck.busy ? 'Checking…' : gPanCheck.details ? '✓ Verified' : 'Verify PAN'}
-                    </button>
-                  )}
+              </div>
+
+              <div style={{ marginTop: 18, paddingTop: 14, borderTop: '1px solid #e2e8f0' }}>
+                <h4 className="section-title" style={{ fontSize: 14, marginBottom: 10 }}>Shop &amp; Owner Photos</h4>
+                <div className="form-grid" style={{ gap: 14 }}>
+                  {[0, 1, 2].map((i) => (
+                    <PhotoField key={i} id={`shopPhoto${i + 1}`} label={i === 2 ? 'Staff + shop photo' : `Shop photo ${i + 1}`} cameraOnly required value={biz.shopPhotos[i]} error={i === 0 ? errors['business.shopPhoto'] : undefined}
+                      onChange={(v) => { setBiz((x) => ({ ...x, shopPhotos: x.shopPhotos.map((p, j) => (j === i ? v : p)) })); setErrors((er) => ({ ...er, 'business.shopPhoto': undefined })); }} />
+                  ))}
+                  <PhotoField id="shopOwnerPhoto" label="Shop + Owner photo" cameraOnly required value={biz.shopOwnerPhoto} error={errors['business.shopOwnerPhoto']}
+                    onChange={(v) => { setBiz((x) => ({ ...x, shopOwnerPhoto: v })); setErrors((er) => ({ ...er, 'business.shopOwnerPhoto': undefined })); }} />
                 </div>
-                {gPanCheck.error && <div className="field-error" role="alert">{gPanCheck.error}</div>}
-                {gPanCheck.details && <PanDetailsCard details={gPanCheck.details} title="Guarantor PAN Detailed" />}
-              </FormField>
-              <FormField id="guarantorMobile" label="Guarantor Mobile &amp; OTP (Mandatory)" required error={errors['business.guarantorMobile'] || errors['business.guarantorOtp']} className="span-2">
-                <div style={{ display: 'flex', gap: 10, flexWrap: 'wrap', alignItems: 'center', marginBottom: 6 }}>
+              </div>
+            </div>
+
+            {/* 3. Guarantor Verification & Photos */}
+            <div className="panel" style={{ padding: 18, borderRadius: 12 }}>
+              <h3 className="section-title" style={{ marginBottom: 14 }}>3. Guarantor Verification &amp; Photos</h3>
+              <div className="form-grid" style={{ gap: 14 }}>
+                <FormField id="guarantorAadhaar" label="Guarantor Aadhaar number" required error={errors['business.guarantorAadhaar']} hint="12-digit Aadhaar number of Guarantor">
                   <input
-                    id="guarantorMobile"
+                    id="guarantorAadhaar"
                     inputMode="numeric"
-                    maxLength={10}
-                    style={{ width: 170 }}
-                    placeholder="10-digit Guarantor mobile"
-                    value={biz.guarantorMobile}
+                    maxLength={12}
+                    value={biz.guarantorAadhaar}
                     onChange={(e) => {
-                      const v = e.target.value.replace(/\D/g, '').slice(0, 10);
-                      setBiz((x) => ({ ...x, guarantorMobile: v, guarantorOtpId: '' }));
-                      setErrors((er) => ({ ...er, 'business.guarantorMobile': undefined, 'business.guarantorOtp': undefined }));
+                      const v = e.target.value.replace(/\D/g, '').slice(0, 12);
+                      setBiz((x) => ({ ...x, guarantorAadhaar: v }));
+                      setErrors((er) => ({ ...er, 'business.guarantorAadhaar': undefined }));
                     }}
                   />
-                  <GuarantorPhoneOtp
-                    mobile={biz.guarantorMobile}
-                    verified={Boolean(biz.guarantorOtpId)}
-                    onVerified={(id) => {
-                      setBiz((x) => ({ ...x, guarantorOtpId: id }));
-                      setErrors((er) => ({ ...er, 'business.guarantorOtp': undefined }));
-                    }}
-                    onReset={() => setBiz((x) => ({ ...x, guarantorOtpId: '' }))}
-                  />
+                </FormField>
+                <FormField id="guarantorPan" label="Guarantor PAN number" required error={errors['business.guarantorPan']} hint="10-character PAN of Guarantor">
+                  <div style={{ display: 'flex', gap: 6, alignItems: 'center' }}>
+                    <input
+                      id="guarantorPan"
+                      maxLength={10}
+                      style={{ flex: 1 }}
+                      value={biz.guarantorPan}
+                      onChange={(e) => {
+                        const v = e.target.value.toUpperCase().replace(/[^A-Z0-9]/g, '').slice(0, 10);
+                        setBiz((x) => ({ ...x, guarantorPan: v }));
+                        setErrors((er) => ({ ...er, 'business.guarantorPan': undefined }));
+                        setGPanCheck({ busy: false, details: null, error: '' });
+                      }}
+                    />
+                    {/^[A-Z]{5}\d{4}[A-Z]$/.test(biz.guarantorPan) && (
+                      <button
+                        type="button"
+                        className={`btn sm ${gPanCheck.details ? 'success' : 'secondary'}`}
+                        disabled={gPanCheck.busy}
+                        onClick={async () => {
+                          setGPanCheck({ busy: true, details: null, error: '' });
+                          try {
+                            const res = await api.verify.panDetailed(biz.guarantorPan);
+                            setGPanCheck({ busy: false, details: res?.data || res, error: '' });
+                          } catch (err) {
+                            setGPanCheck({ busy: false, details: null, error: err.message || 'PAN verification failed' });
+                          }
+                        }}
+                        style={{ whiteSpace: 'nowrap' }}
+                      >
+                        {gPanCheck.busy ? 'Checking…' : gPanCheck.details ? '✓ Verified' : 'Verify PAN'}
+                      </button>
+                    )}
+                  </div>
+                  {gPanCheck.error && <div className="field-error" role="alert">{gPanCheck.error}</div>}
+                  {gPanCheck.details && <PanDetailsCard details={gPanCheck.details} title="Guarantor PAN Detailed" />}
+                </FormField>
+                <FormField id="guarantorMobile" label="Guarantor Mobile &amp; OTP (Mandatory)" required error={errors['business.guarantorMobile'] || errors['business.guarantorOtp']} className="span-2">
+                  <div style={{ display: 'flex', gap: 10, flexWrap: 'wrap', alignItems: 'center', marginBottom: 6 }}>
+                    <input
+                      id="guarantorMobile"
+                      inputMode="numeric"
+                      maxLength={10}
+                      style={{ flex: '1 1 180px', maxWidth: 240 }}
+                      placeholder="10-digit Guarantor mobile"
+                      value={biz.guarantorMobile}
+                      onChange={(e) => {
+                        const v = e.target.value.replace(/\D/g, '').slice(0, 10);
+                        setBiz((x) => ({ ...x, guarantorMobile: v, guarantorOtpId: '' }));
+                        setErrors((er) => ({ ...er, 'business.guarantorMobile': undefined, 'business.guarantorOtp': undefined }));
+                      }}
+                    />
+                    <GuarantorPhoneOtp
+                      mobile={biz.guarantorMobile}
+                      verified={Boolean(biz.guarantorOtpId)}
+                      onVerified={(id) => {
+                        setBiz((x) => ({ ...x, guarantorOtpId: id }));
+                        setErrors((er) => ({ ...er, 'business.guarantorOtp': undefined }));
+                      }}
+                      onReset={() => setBiz((x) => ({ ...x, guarantorOtpId: '' }))}
+                    />
+                  </div>
+                </FormField>
+              </div>
+
+              <div style={{ marginTop: 18, paddingTop: 14, borderTop: '1px solid #e2e8f0' }}>
+                <h4 className="section-title" style={{ fontSize: 14, marginBottom: 10 }}>Guarantor Photos</h4>
+                <div className="form-grid" style={{ gap: 14 }}>
+                  {[0, 1].map((i) => (
+                    <PhotoField key={`gbh-${i}`} id={`guarantorBizHome${i + 1}`} label={`Guarantor Business / Home photo ${i + 1}`} cameraOnly required value={biz.guarantorBusinessHomePhotos[i]} error={i === 0 ? errors['business.guarantorBusinessHomePhotos'] : undefined}
+                      onChange={(v) => { setBiz((x) => ({ ...x, guarantorBusinessHomePhotos: x.guarantorBusinessHomePhotos.map((p, j) => (j === i ? v : p)) })); setErrors((er) => ({ ...er, 'business.guarantorBusinessHomePhotos': undefined })); }} />
+                  ))}
+                  <PhotoField id="guarantorStandingPhoto" label="Guarantor standing photo" cameraOnly required value={biz.guarantorStandingPhoto} error={errors['business.guarantorStandingPhoto']}
+                    onChange={(v) => { setBiz((x) => ({ ...x, guarantorStandingPhoto: v })); setErrors((er) => ({ ...er, 'business.guarantorStandingPhoto': undefined })); }} />
+                  <PhotoField id="guarantorStaffSelfie" label="Staff selfie (with Guarantor)" cameraOnly required value={biz.guarantorStaffSelfie} error={errors['business.guarantorStaffSelfie']}
+                    onChange={(v) => { setBiz((x) => ({ ...x, guarantorStaffSelfie: v })); setErrors((er) => ({ ...er, 'business.guarantorStaffSelfie': undefined })); }} />
                 </div>
-              </FormField>
+              </div>
             </div>
           </div>
         )}
