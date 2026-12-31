@@ -698,7 +698,7 @@ function RequisitionForm({ kind }) {
       // the GST number is mandatory for a business loan and for an MSME loan; its format is checked here and again by the server
       if (!biz.gstNumber.trim()) found['business.gstNumber'] = 'GST number is required for a business / MSME loan';
       else if (!/^\d{2}[A-Z]{5}\d{4}[A-Z][1-9A-Z]Z[0-9A-Z]$/.test(biz.gstNumber.trim().toUpperCase())) found['business.gstNumber'] = 'Enter a valid 15-character GST number (e.g. 27ABCPD1234F1ZC)';
-      else if (gstInfo && gstInfo.ok === false) found['business.gstNumber'] = gstInfo.message;
+      else if (!gstInfo?.ok) found['business.gstNumber'] = gstInfo?.message || 'Verify GST number first (GST verification is mandatory)';
       const c = Number(biz.civilScore);
       if (!biz.civilScore || !Number.isInteger(c) || c < 300 || c > 900) {
         found['business.civilScore'] = 'No actual civil check on record. Complete Civil Check first.';
@@ -709,7 +709,6 @@ function RequisitionForm({ kind }) {
       if (!biz.shopOwnerPhoto) found['business.shopOwnerPhoto'] = 'Upload Shop + Owner photo';
       if (!biz.bankStatement) found['business.bankStatement'] = 'Upload the bank statement';
       if (!biz.agreement) found['business.agreement'] = 'Upload 3-year Shop / Business Agreement';
-      if (!biz.voterCardPhoto) found['business.voterCardPhoto'] = 'Upload Voter Card photo';
       if (biz.guarantorBusinessHomePhotos.filter(Boolean).length < 2) found['business.guarantorBusinessHomePhotos'] = 'Upload 2 Guarantor Business / Home photos';
       if (!biz.guarantorStandingPhoto) found['business.guarantorStandingPhoto'] = 'Upload Guarantor standing photo';
       if (!biz.guarantorStaffSelfie) found['business.guarantorStaffSelfie'] = 'Upload Staff selfie with guarantor';
@@ -1189,7 +1188,19 @@ function RequisitionForm({ kind }) {
                 )}
                 <FormField id="gstNumber" label="GST number" required error={errors['business.gstNumber'] || (gstInfo && gstInfo.ok === false ? gstInfo.message : '')}
                   hint={gstInfo?.ok ? `✓ Valid GST number (${gstInfo.gstStatus || 'Active'})${gstInfo.businessName ? ` — ${gstInfo.businessName}` : ''}${gstInfo.panMatched ? ', PAN matches the borrower' : ''}` : 'Required: 15 characters, e.g. 27ABCPD1234F1ZC'}>
-                  <input id="gstNumber" value={biz.gstNumber} onChange={(e) => { setBiz((x) => ({ ...x, gstNumber: e.target.value.toUpperCase().slice(0, 15) })); setErrors((er) => ({ ...er, 'business.gstNumber': undefined })); }} maxLength={15} />
+                  <div style={{ display: 'flex', gap: 6, alignItems: 'center' }}>
+                    <input id="gstNumber" style={{ flex: 1 }} value={biz.gstNumber} onChange={(e) => { setBiz((x) => ({ ...x, gstNumber: e.target.value.toUpperCase().replace(/[^A-Z0-9]/g, '').slice(0, 15) })); setErrors((er) => ({ ...er, 'business.gstNumber': undefined })); }} maxLength={15} />
+                    {biz.gstNumber.length === 15 && (
+                      <button
+                        type="button"
+                        className={`btn sm ${gstInfo?.ok ? 'success' : 'secondary'}`}
+                        onClick={() => api.loanRequisitions.gst(biz.gstNumber, picked?.id).then((r) => setGstInfo(r)).catch((err) => setGstInfo({ ok: false, message: err.message || 'GST verification failed' }))}
+                        style={{ whiteSpace: 'nowrap' }}
+                      >
+                        {gstInfo?.ok ? '✓ Verified' : 'Verify GST'}
+                      </button>
+                    )}
+                  </div>
                   {gstInfo?.ok && <GstDetailsCard details={gstInfo.details || gstInfo} />}
                 </FormField>
                 <FormField id="voterCardNumber" label="Voter Card number (Optional)" error={errors['business.voterCardNumber']}>
@@ -1227,7 +1238,7 @@ function RequisitionForm({ kind }) {
                   </div>
                   <VoterDetailsCard details={voterCheck.details} busy={voterCheck.busy} error={voterCheck.error} />
                 </FormField>
-                <PhotoField id="voterCardPhoto" label="Voter Card photo" cameraOnly required value={biz.voterCardPhoto} error={errors['business.voterCardPhoto']}
+                <PhotoField id="voterCardPhoto" label="Voter Card photo (Optional)" cameraOnly value={biz.voterCardPhoto} error={errors['business.voterCardPhoto']}
                   onChange={(v) => { setBiz((x) => ({ ...x, voterCardPhoto: v })); setErrors((er) => ({ ...er, 'business.voterCardPhoto': undefined })); }} />
               </div>
 

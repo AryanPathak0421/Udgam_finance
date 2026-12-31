@@ -1128,7 +1128,7 @@ async function readBusiness(b, errors, member, req) {
   // Voter Card number is optional for Business / MSME (API verification remains active when entered)
   const voterNum = asString(x.voterCardNumber || member?.voterId || '').toUpperCase();
   out.voterCardNumber = voterNum;
-  out.voterCardPhoto = reqImg(x.voterCardPhoto, 'voterCardPhoto', 'Voter Card photo');
+  out.voterCardPhoto = x.voterCardPhoto ? reqImg(x.voterCardPhoto, 'voterCardPhoto', 'Voter Card photo') : '';
 
   // Guarantor verification photos: 2 Guarantor Business/Home photos + 1 Guarantor standing photo + 1 Staff selfie
   const gPhotos = Array.isArray(x.guarantorBusinessHomePhotos) ? x.guarantorBusinessHomePhotos.map((p) => (typeof p === 'string' ? p : '')) : [];

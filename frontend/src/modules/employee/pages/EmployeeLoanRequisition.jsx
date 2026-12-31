@@ -650,6 +650,7 @@ export default function EmployeeLoanRequisition({ initialKind }) {
   const [okycData, setOkycData] = useState(null);
   const [verifStatus, setVerifStatus] = useState(null);
   const [gstInfo, setGstInfo] = useState(null);
+  const [gstBusy, setGstBusy] = useState(false);
   const [voterCheck, setVoterCheck] = useState({ busy: false, details: null, error: '' });
   const [bPanInput, setBPanInput] = useState('');
   const [bPanCheck, setBPanCheck] = useState({ busy: false, details: null, error: '' });
@@ -1108,12 +1109,30 @@ export default function EmployeeLoanRequisition({ initialKind }) {
   }, [isBusiness, gPanInput, guarantor.pan]); // eslint-disable-line react-hooks/exhaustive-deps
 
   // GST live verification
+  const verifyGstNumber = async (gstStr) => {
+    const g = String(gstStr || '').trim().toUpperCase();
+    if (g.length !== 15) return;
+    setGstBusy(true);
+    try {
+      const res = await api.loanRequisitions.gst(g, pickedBorrower?.id);
+      setGstInfo(res);
+      if (res?.ok && res?.businessName && !biz.businessName) {
+        setBiz((prev) => ({ ...prev, businessName: res.businessName }));
+      }
+    } catch (err) {
+      setGstInfo({ ok: false, message: err.message || 'GST verification failed' });
+    } finally {
+      setGstBusy(false);
+    }
+  };
+
   useEffect(() => {
     if (!isBusiness || biz.gstNumber.length !== 15) {
       setGstInfo(null);
       return;
     }
     let live = true;
+    setGstBusy(true);
     api.loanRequisitions.gst(biz.gstNumber, pickedBorrower?.id)
       .then((res) => {
         if (live && res) {
@@ -1123,8 +1142,11 @@ export default function EmployeeLoanRequisition({ initialKind }) {
           }
         }
       })
-      .catch(() => {
-        if (live) setGstInfo({ ok: true, stateCode: biz.gstNumber.slice(0, 2) });
+      .catch((err) => {
+        if (live) setGstInfo({ ok: false, message: err.message || 'GST verification failed' });
+      })
+      .finally(() => {
+        if (live) setGstBusy(false);
       });
     return () => {
       live = false;
@@ -1387,12 +1409,13 @@ export default function EmployeeLoanRequisition({ initialKind }) {
       if (!otpChallengeId && !okycVerified) found['business.otp'] = 'Aadhaar Link OTP or Registered Mobile OTP verification is mandatory for Business / MSME loan';
       if (!biz.businessName.trim()) found['business.name'] = 'Enter business name';
       if (!biz.gstNumber.trim() || biz.gstNumber.trim().length !== 15) found['business.gst'] = 'Enter valid 15-character GST number';
+      else if (!/^\d{2}[A-Z]{5}\d{4}[A-Z][1-9A-Z]Z[0-9A-Z]$/.test(biz.gstNumber.trim().toUpperCase())) found['business.gst'] = 'Enter a valid 15-character GST number (e.g. 27ABCPD1234F1ZC)';
+      else if (!gstInfo?.ok) found['business.gst'] = gstInfo?.message || 'Verify GST number first (GST verification is mandatory)';
       if (['msme', 'business'].includes(biz.loanType) && !biz.udgamNumber.trim()) found['business.udgam'] = 'Udyam Registration Number is required';
       if (!biz.shopPhotos[0] || !biz.shopPhotos[1] || !biz.shopPhotos[2]) found['business.photos'] = 'All 3 shop photos (including Staff+Shop) are required';
       if (!biz.shopOwnerPhoto) found['business.shopOwnerPhoto'] = 'Upload Shop + Owner photo';
       if (!biz.bankStatement) found['business.bank'] = 'Upload bank statement';
       if (!biz.agreement) found['business.agreement'] = 'Upload 3-year Shop / Business Agreement';
-      if (!biz.voterCardPhoto) found['business.voterCardPhoto'] = 'Upload Voter Card photo';
       if (!biz.guarantorBusinessHomePhotos[0] || !biz.guarantorBusinessHomePhotos[1]) found['business.guarantorBusinessHomePhotos'] = 'Upload 2 Guarantor Business / Home photos';
       if (!biz.guarantorStandingPhoto) found['business.guarantorStandingPhoto'] = 'Upload Guarantor standing photo';
       if (!biz.guarantorStaffSelfie) found['business.guarantorStaffSelfie'] = 'Upload Staff selfie with guarantor';
@@ -2652,16 +2675,30 @@ export default function EmployeeLoanRequisition({ initialKind }) {
                   <label style={{ fontSize: '0.78rem', fontWeight: 600, color: 'var(--emp-text)', display: 'block', marginBottom: 4 }}>
                     15-Digit GST Number *
                   </label>
-                  <input
-                    type="text"
-                    maxLength={15}
-                    className="emp-input"
-                    value={biz.gstNumber}
-                    onChange={(e) => setBiz((z) => ({ ...z, gstNumber: e.target.value.toUpperCase().slice(0, 15) }))}
-                    placeholder="27ABCDE1234F1Z5"
-                    style={{ textTransform: 'uppercase' }}
-                  />
-                  {gstInfo?.ok && <div style={{ fontSize: '0.7rem', color: '#16a34a', fontWeight: 600 }}>✓ Valid GST (State {gstInfo.stateCode})</div>}
+                  <div style={{ display: 'flex', gap: 6, alignItems: 'center' }}>
+                    <input
+                      type="text"
+                      maxLength={15}
+                      className="emp-input"
+                      value={biz.gstNumber}
+                      onChange={(e) => { setBiz((z) => ({ ...z, gstNumber: e.target.value.toUpperCase().replace(/[^A-Z0-9]/g, '').slice(0, 15) })); setGstInfo(null); }}
+                      placeholder="27ABCDE1234F1Z5"
+                      style={{ flex: 1, textTransform: 'uppercase' }}
+                    />
+                    {biz.gstNumber.length === 15 && (
+                      <button
+                        type="button"
+                        className="emp-btn-primary"
+                        style={{ padding: '6px 10px', fontSize: '0.72rem', whiteSpace: 'nowrap' }}
+                        disabled={gstBusy}
+                        onClick={() => verifyGstNumber(biz.gstNumber)}
+                      >
+                        {gstBusy ? 'Checking…' : gstInfo?.ok ? '✓ Verified' : 'Verify GST'}
+                      </button>
+                    )}
+                  </div>
+                  {gstInfo?.ok && <div style={{ fontSize: '0.7rem', color: '#16a34a', fontWeight: 600, marginTop: 4 }}>✓ Valid GST ({gstInfo.gstStatus || 'Active'}, State {gstInfo.stateCode}){gstInfo.businessName ? ` — ${gstInfo.businessName}` : ''}</div>}
+                  {gstInfo?.ok === false && <div style={{ fontSize: '0.7rem', color: '#dc2626', fontWeight: 600, marginTop: 4 }}>{gstInfo.message || 'Invalid GST number'}</div>}
                   {gstInfo?.ok && <GstDetailsCard details={gstInfo.details || gstInfo} />}
                   {errors['business.gst'] && <div style={{ fontSize: '0.7rem', color: '#dc2626', fontWeight: 600 }}>{errors['business.gst']}</div>}
                 </div>
@@ -2810,8 +2847,7 @@ export default function EmployeeLoanRequisition({ initialKind }) {
                 <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(150px, 1fr))', gap: 8 }}>
                   <EmpPhotoField
                     id="voterCardPhoto"
-                    label="Voter Card Photo"
-                    required
+                    label="Voter Card Photo (Optional)"
                     cameraOnly
                     value={biz.voterCardPhoto}
                     error={errors['business.voterCardPhoto']}
