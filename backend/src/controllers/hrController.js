@@ -181,12 +181,15 @@ const presentEmployee = (e, user) => ({
   ratings: e.ratings || [],
   monthlySalary: rupees(sum(Object.values(fixedOf(e, todayDateString().slice(0, 7))))) || rupees(e.monthlySalaryPaise),
   salarySetup: {
+    baseBasic: rupees(e.salaryStructure?.basic || 0),
     ...Object.fromEntries(EARN_FIXED.map(([k]) => [k, rupees(fixedOf(e, todayDateString().slice(0, 7))[k])])), pfPercent: e.pfPercent ?? 12, esiPercent: e.esiPercent ?? 0.75, professionalTax: rupees(e.professionalTaxPaise),
     advanceDeduction: rupees(e.advanceDeductionPaise), securityAmount: rupees(e.securityAmountPaise), securityMonths: e.securityMonths || 1, securityNeverEnds: Boolean(e.securityNeverEnds), yearlyIncrementPercent: e.yearlyIncrementPercent ?? 10,
     pfDeduction: Boolean(e.pfDeduction), esiDeduction: Boolean(e.esiDeduction),
   },
   salaryHistory: (e.salaryHistory || []).map((h) => ({
-    month: h.month, ...Object.fromEntries(EARN_FIXED.map(([k]) => [k, rupees(fixedOf({ ...h, joiningDate: e.joiningDate, yearlyIncrementPercent: h.yearlyIncrementPercent ?? e.yearlyIncrementPercent }, h.month)[k])])), pfPercent: h.pfPercent ?? 12, esiPercent: h.esiPercent ?? 0.75, professionalTax: rupees(h.professionalTaxPaise),
+    month: h.month,
+    baseBasic: rupees(h.salaryStructure?.basic || 0),
+    ...Object.fromEntries(EARN_FIXED.map(([k]) => [k, rupees(fixedOf({ ...h, joiningDate: e.joiningDate, yearlyIncrementPercent: h.yearlyIncrementPercent ?? e.yearlyIncrementPercent }, h.month)[k])])), pfPercent: h.pfPercent ?? 12, esiPercent: h.esiPercent ?? 0.75, professionalTax: rupees(h.professionalTaxPaise),
     advanceDeduction: rupees(h.advanceDeductionPaise), securityAmount: rupees(h.securityAmountPaise), securityMonths: h.securityMonths || 1, securityNeverEnds: Boolean(h.securityNeverEnds), yearlyIncrementPercent: h.yearlyIncrementPercent ?? 10, pfDeduction: Boolean(h.pfDeduction), esiDeduction: Boolean(h.esiDeduction),
   })).sort((a, b) => a.month.localeCompare(b.month)),
 });

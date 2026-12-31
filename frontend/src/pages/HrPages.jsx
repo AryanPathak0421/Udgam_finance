@@ -1161,26 +1161,7 @@ export function SetSalary() {
     setErrors({});
     setState('');
     const st = setupOf(e, m);
-    let basicVal = st.basic;
-    if (e.joiningDate && st.basic) {
-      const jDate = new Date(e.joiningDate);
-      if (!isNaN(jDate.getTime())) {
-        const jY = jDate.getUTCFullYear();
-        const jM = jDate.getUTCMonth() + 1;
-        const [tY, tM] = (m || '').split('-').map(Number);
-        if (tY && tM) {
-          let n = 0;
-          for (let y = jY + 1; y <= tY; y += 1) {
-            const ann = `${y}-${String(jM).padStart(2, '0')}`;
-            if (ann <= m) n += 1;
-          }
-          const pct = Number(st.yearlyIncrementPercent ?? 10);
-          if (n > 0 && pct > 0) {
-            basicVal = Math.round(Number(st.basic) * Math.pow(1 + pct / 100, n));
-          }
-        }
-      }
-    }
+    const basicVal = st.baseBasic ?? st.basic;
     const earnFields = Object.fromEntries(SETUP_EARN.map(([k]) => [k, k === 'basic' ? (basicVal ? String(basicVal) : '') : (st[k] ? String(st[k]) : '')]));
     setF({ ...earnFields, yearlyIncrementPercent: String(st.yearlyIncrementPercent ?? 10), pfPercent: String(st.pfPercent), esiPercent: String(st.esiPercent), professionalTax: st.professionalTax ? String(st.professionalTax) : '', advanceDeduction: st.advanceDeduction ? String(st.advanceDeduction) : '', securityAmount: st.securityAmount ? String(st.securityAmount) : '', securityMonths: st.securityNeverEnds ? 'never' : String(st.securityMonths || 1), pfDeduction: st.pfDeduction ?? e.pfDeduction, esiDeduction: st.esiDeduction ?? e.esiDeduction, pfNumber: e.pfNumber || '', uanNumber: e.uanNumber || '', esiNumber: e.esiNumber || '' });
   }
@@ -1242,7 +1223,7 @@ export function SetSalary() {
             <div>
               <h4>Receive side</h4>
               <div className="form-grid">
-                {SETUP_EARN.map(([k, label], i) => <FormField key={k} id={`ss${k}`} label={`${i + 1}. ${label} (₹)`} error={errors[k]} hint={k === 'basic' && picked.salarySetup?.basic ? `Current with annual 10% increment: ₹${picked.salarySetup.basic}` : undefined}><input id={`ss${k}`} inputMode="decimal" value={f[k]} onChange={setMoney(k)} /></FormField>)}
+                {SETUP_EARN.map(([k, label], i) => <FormField key={k} id={`ss${k}`} label={`${i + 1}. ${label} (₹)`} error={errors[k]} hint={k === 'basic' && picked.salarySetup?.basic ? `Current with annual ${f.yearlyIncrementPercent ?? 10}% increment: ₹${picked.salarySetup.basic}` : undefined}><input id={`ss${k}`} inputMode="decimal" value={f[k]} onChange={setMoney(k)} /></FormField>)}
               </div>
               <p className="muted small">Automatic when the salary is generated: loan incentive, product sell incentive, GRT commission (a new group opened with 5 new members, in the employee's name), senior commission (only for a supervisor) and 10% of the NPA recovery.</p>
               <FormField id="ssyi" label="Yearly increase of the Basic (%)" error={errors.yearlyIncrementPercent} hint="The Basic grows by this much every year from the joining date, by itself, on the salary slip. 0 = no increase"><input id="ssyi" inputMode="decimal" value={f.yearlyIncrementPercent} onChange={setMoney('yearlyIncrementPercent')} /></FormField>
