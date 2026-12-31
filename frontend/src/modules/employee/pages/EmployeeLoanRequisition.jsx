@@ -6,7 +6,7 @@ import { compressImage } from '../../../utils/image.js';
 import useDebounce from '../../../hooks/useDebounce.js';
 import Icon from '../../../components/Icon.jsx';
 import EmpLiveCameraModal from '../components/EmpLiveCameraModal.jsx';
-import { GstDetailsCard, InlineAadhaarOkyc, PanDetailsCard } from '../../../components/CgpayVerifyWidgets.jsx';
+import { AadhaarOkycCard, GstDetailsCard, InlineAadhaarOkyc, PanDetailsCard, VoterDetailsCard } from '../../../components/CgpayVerifyWidgets.jsx';
 
 const inr = (n) => (n === null || n === undefined || Number.isNaN(Number(n)) ? '—' : `₹${Number(n).toLocaleString('en-IN', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`);
 const cap = (s) => (s ? s[0].toUpperCase() + s.slice(1) : '');
@@ -650,6 +650,14 @@ export default function EmployeeLoanRequisition({ initialKind }) {
   const [okycData, setOkycData] = useState(null);
   const [verifStatus, setVerifStatus] = useState(null);
   const [gstInfo, setGstInfo] = useState(null);
+  const [voterCheck, setVoterCheck] = useState({ busy: false, details: null, error: '' });
+  const [bPanInput, setBPanInput] = useState('');
+  const [bPanCheck, setBPanCheck] = useState({ busy: false, details: null, error: '' });
+  const [gAadhaarInput, setGAadhaarInput] = useState('');
+  const [gPanInput, setGPanInput] = useState('');
+  const [gPanCheck, setGPanCheck] = useState({ busy: false, details: null, error: '' });
+  const [gOkycVerified, setGOkycVerified] = useState(false);
+  const [gOkycData, setGOkycData] = useState(null);
 
   // Scheme and Loan Calculation Inputs
   const [form, setForm] = useState({
@@ -1027,6 +1035,14 @@ export default function EmployeeLoanRequisition({ initialKind }) {
       setVerifStatus(null);
       setOkycVerified(false);
       setOkycData(null);
+      setVoterCheck({ busy: false, details: null, error: '' });
+      setBPanInput('');
+      setBPanCheck({ busy: false, details: null, error: '' });
+      setGAadhaarInput('');
+      setGPanInput('');
+      setGPanCheck({ busy: false, details: null, error: '' });
+      setGOkycVerified(false);
+      setGOkycData(null);
       return;
     }
     api.loanRequisitions.verification(pickedBorrower.id || pickedBorrower._id, isBusiness ? { verifyPan: 1 } : {})
@@ -1036,6 +1052,24 @@ export default function EmployeeLoanRequisition({ initialKind }) {
           setOkycVerified(true);
           setOkycData(res.aadhaar.details);
         }
+        if (res?.voter?.details) {
+          setVoterCheck({ busy: false, details: res.voter.details, error: '' });
+        }
+        if (res?.guarantor) {
+          if (res.guarantor.aadhaarNumber && /^\d{12}$/.test(res.guarantor.aadhaarNumber)) {
+            setGAadhaarInput((prev) => prev || res.guarantor.aadhaarNumber);
+          }
+          if (res.guarantor.panNumber) {
+            setGPanInput((prev) => prev || res.guarantor.panNumber);
+          }
+          if (res.guarantor.aadhaarVerified) {
+            setGOkycVerified(true);
+            setGOkycData(res.guarantor.aadhaarDetails || null);
+          }
+          if (res.guarantor.panDetails) {
+            setGPanCheck({ busy: false, details: res.guarantor.panDetails, error: '' });
+          }
+        }
       })
       .catch(() => {
         setVerifStatus({
@@ -1044,6 +1078,34 @@ export default function EmployeeLoanRequisition({ initialKind }) {
         });
       });
   }, [isBusiness, isPersonal, pickedBorrower]);
+
+  // Auto-verify Voter ID in Business / MSME
+  useEffect(() => {
+    if (!isBusiness) return undefined;
+    const v = biz.voterCardNumber.trim().toUpperCase();
+    if (v.length < 10 || voterCheck.details || voterCheck.busy) return undefined;
+    const t = setTimeout(() => {
+      setVoterCheck({ busy: true, details: null, error: '' });
+      api.verify.voterId(v)
+        .then((res) => setVoterCheck({ busy: false, details: res?.data || res, error: '' }))
+        .catch((err) => setVoterCheck({ busy: false, details: null, error: err.message || 'Voter ID verification failed' }));
+    }, 500);
+    return () => clearTimeout(t);
+  }, [isBusiness, biz.voterCardNumber]); // eslint-disable-line react-hooks/exhaustive-deps
+
+  // Auto-verify Guarantor PAN in Business / MSME
+  useEffect(() => {
+    if (!isBusiness) return undefined;
+    const p = (gPanInput || guarantor.pan || '').trim().toUpperCase();
+    if (!/^[A-Z]{5}\d{4}[A-Z]$/.test(p) || gPanCheck.details || gPanCheck.busy) return undefined;
+    const t = setTimeout(() => {
+      setGPanCheck({ busy: true, details: null, error: '' });
+      api.verify.panDetailed(p)
+        .then((res) => setGPanCheck({ busy: false, details: res?.data || res, error: '' }))
+        .catch((err) => setGPanCheck({ busy: false, details: null, error: err.message || 'PAN verification failed' }));
+    }, 500);
+    return () => clearTimeout(t);
+  }, [isBusiness, gPanInput, guarantor.pan]); // eslint-disable-line react-hooks/exhaustive-deps
 
   // GST live verification
   useEffect(() => {
@@ -1456,7 +1518,13 @@ export default function EmployeeLoanRequisition({ initialKind }) {
             otpChallengeId: otpChallengeId || undefined,
             aadhaarOkycVerified: okycVerified,
             aadhaarOkycData: okycData || undefined,
-            panDetails: verifStatus?.pan?.details || undefined,
+            panDetails: verifStatus?.pan?.details || bPanCheck.details || undefined,
+            borrowerPan: bPanInput.trim().toUpperCase() || undefined,
+            borrowerPanDetails: bPanCheck.details || undefined,
+            guarantorAadhaar: (gAadhaarInput || guarantor.aadhaar || '').replace(/\D/g, '') || undefined,
+            guarantorPan: (gPanInput || guarantor.pan || '').trim().toUpperCase() || undefined,
+            guarantorOkycVerified: gOkycVerified,
+            guarantorOkycData: gOkycData || undefined,
           },
           businessName: biz.businessName.trim(),
           businessType: biz.loanType,
@@ -2360,7 +2428,8 @@ export default function EmployeeLoanRequisition({ initialKind }) {
                     <div><span style={{ color: '#64748b' }}>Guarantor Name:</span> <strong>{guarantor.name}</strong></div>
                     <div><span style={{ color: '#64748b' }}>Relation:</span> <strong>{guarantor.relation || '—'}</strong></div>
                     <div><span style={{ color: '#64748b' }}>Mobile:</span> <strong>{guarantor.mobile || '—'}</strong></div>
-                    <div><span style={{ color: '#64748b' }}>Aadhaar:</span> <strong>{guarantor.aadhaar || '—'}</strong></div>
+                    <div><span style={{ color: '#64748b' }}>Aadhaar:</span> <strong>{guarantor.aadhaar || verifStatus?.guarantor?.aadhaarMasked || '—'}</strong></div>
+                    <div><span style={{ color: '#64748b' }}>PAN:</span> <strong>{guarantor.pan || verifStatus?.guarantor?.panNumber || gPanInput || 'Not on record'}</strong></div>
                   </div>
                   <div style={{ display: 'flex', gap: 12, marginTop: 10, alignItems: 'center' }}>
                     {guarantor.photo && (
@@ -2432,14 +2501,52 @@ export default function EmployeeLoanRequisition({ initialKind }) {
                 <div style={{ fontSize: '0.78rem', fontWeight: 700, color: '#0f172a', marginBottom: 6 }}>
                   Live KYC &amp; Verification Checks:
                 </div>
-                <div style={{ display: 'flex', flexDirection: 'column', gap: 8, fontSize: '0.75rem' }}>
+                <div style={{ display: 'flex', flexDirection: 'column', gap: 10, fontSize: '0.75rem' }}>
                   <div>
                     <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
                       <span>PAN Card Status:</span>
-                      <span style={{ fontWeight: 700, color: verifStatus?.pan?.verified ? '#16a34a' : '#b45309' }}>
-                        {verifStatus?.pan?.verified ? `✓ Verified${verifStatus?.pan?.holderName ? ` — ${verifStatus.pan.holderName}` : ''}` : verifStatus?.pan?.present ? '✓ Format Valid' : '⚠️ Missing'}
+                      <span style={{ fontWeight: 700, color: verifStatus?.pan?.verified || bPanCheck.details ? '#16a34a' : '#b45309' }}>
+                        {verifStatus?.pan?.verified ? `✓ Verified${verifStatus?.pan?.holderName ? ` — ${verifStatus.pan.holderName}` : ''}` : bPanCheck.details ? `✓ Verified${bPanCheck.details.fullName ? ` — ${bPanCheck.details.fullName}` : ''}` : verifStatus?.pan?.present ? '✓ Format Valid' : '⚠️ Missing'}
                       </span>
                     </div>
+                    {!verifStatus?.pan?.present && (
+                      <div style={{ marginTop: 6 }}>
+                        <div style={{ display: 'flex', gap: 6, alignItems: 'center' }}>
+                          <input
+                            className="emp-input"
+                            maxLength={10}
+                            placeholder="Enter Borrower 10-digit PAN"
+                            value={bPanInput}
+                            style={{ flex: 1 }}
+                            onChange={(e) => {
+                              setBPanInput(e.target.value.toUpperCase().replace(/[^A-Z0-9]/g, '').slice(0, 10));
+                              setBPanCheck({ busy: false, details: null, error: '' });
+                            }}
+                          />
+                          {/^[A-Z]{5}\d{4}[A-Z]$/.test(bPanInput) && (
+                            <button
+                              type="button"
+                              className="emp-btn-primary"
+                              style={{ padding: '6px 10px', fontSize: '0.72rem', whiteSpace: 'nowrap' }}
+                              disabled={bPanCheck.busy}
+                              onClick={async () => {
+                                setBPanCheck({ busy: true, details: null, error: '' });
+                                try {
+                                  const res = await api.verify.panDetailed(bPanInput);
+                                  setBPanCheck({ busy: false, details: res?.data || res, error: '' });
+                                } catch (err) {
+                                  setBPanCheck({ busy: false, details: null, error: err.message || 'PAN verification failed' });
+                                }
+                              }}
+                            >
+                              {bPanCheck.busy ? 'Checking…' : bPanCheck.details ? '✓ Verified' : 'Verify PAN'}
+                            </button>
+                          )}
+                        </div>
+                        {bPanCheck.error && <div style={{ color: '#dc2626', marginTop: 4 }}>{bPanCheck.error}</div>}
+                        {bPanCheck.details && <PanDetailsCard details={bPanCheck.details} />}
+                      </div>
+                    )}
                     {verifStatus?.pan?.details && !verifStatus.pan.details.error && <PanDetailsCard details={verifStatus.pan.details} />}
                   </div>
                   <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
@@ -2450,6 +2557,7 @@ export default function EmployeeLoanRequisition({ initialKind }) {
                     <div style={{ fontWeight: 600, marginBottom: 4 }}>Aadhaar Link OTP (CGPey OKYC):</div>
                     <InlineAadhaarOkyc
                       memberId={pickedBorrower?.id || pickedBorrower?._id}
+                      alwaysShow
                       buttonLabel="Verify Aadhaar OTP"
                       onVerified={(aData) => {
                         setOkycVerified(true);
@@ -2457,6 +2565,75 @@ export default function EmployeeLoanRequisition({ initialKind }) {
                         setErrors((er) => ({ ...er, 'business.otp': undefined }));
                       }}
                     />
+                  </div>
+                  <div style={{ borderTop: '1px dashed #cbd5e1', paddingTop: 8 }}>
+                    <div style={{ fontWeight: 700, marginBottom: 6, color: '#0f172a' }}>Guarantor Aadhaar &amp; PAN Verification:</div>
+                    <div style={{ marginBottom: 8 }}>
+                      <label style={{ fontSize: '0.72rem', fontWeight: 600, display: 'block', marginBottom: 4 }}>Guarantor Aadhaar Number &amp; OTP</label>
+                      <input
+                        className="emp-input"
+                        inputMode="numeric"
+                        maxLength={12}
+                        placeholder="12-digit Guarantor Aadhaar"
+                        value={gAadhaarInput || (/^\d{12}$/.test(guarantor.aadhaar || '') ? guarantor.aadhaar : '')}
+                        onChange={(e) => setGAadhaarInput(e.target.value.replace(/\D/g, '').slice(0, 12))}
+                      />
+                      {verifStatus?.guarantor?.aadhaarVerified ? (
+                        <div style={{ marginTop: 6 }}>
+                          <span style={{ color: '#16a34a', fontWeight: 700 }}>✓ Guarantor Aadhaar Verified ({verifStatus.guarantor.aadhaarMasked})</span>
+                          {verifStatus.guarantor.aadhaarDetails && <AadhaarOkycCard data={verifStatus.guarantor.aadhaarDetails} title="Guarantor Aadhaar OKYC" />}
+                        </div>
+                      ) : (
+                        <div style={{ marginTop: 6 }}>
+                          <InlineAadhaarOkyc
+                            aadhaarNumber={gAadhaarInput || (/^\d{12}$/.test(guarantor.aadhaar || '') ? guarantor.aadhaar : '')}
+                            alwaysShow
+                            buttonLabel="Send Guarantor Aadhaar OTP"
+                            onVerified={(aData) => {
+                              setGOkycVerified(true);
+                              setGOkycData(aData);
+                            }}
+                          />
+                        </div>
+                      )}
+                    </div>
+                    <div>
+                      <label style={{ fontSize: '0.72rem', fontWeight: 600, display: 'block', marginBottom: 4 }}>Guarantor PAN Number</label>
+                      <div style={{ display: 'flex', gap: 6, alignItems: 'center' }}>
+                        <input
+                          className="emp-input"
+                          maxLength={10}
+                          placeholder="10-digit Guarantor PAN"
+                          value={gPanInput}
+                          style={{ flex: 1 }}
+                          onChange={(e) => {
+                            setGPanInput(e.target.value.toUpperCase().replace(/[^A-Z0-9]/g, '').slice(0, 10));
+                            setGPanCheck({ busy: false, details: null, error: '' });
+                          }}
+                        />
+                        {/^[A-Z]{5}\d{4}[A-Z]$/.test(gPanInput) && (
+                          <button
+                            type="button"
+                            className="emp-btn-primary"
+                            style={{ padding: '6px 10px', fontSize: '0.72rem', whiteSpace: 'nowrap' }}
+                            disabled={gPanCheck.busy}
+                            onClick={async () => {
+                              setGPanCheck({ busy: true, details: null, error: '' });
+                              try {
+                                const res = await api.verify.panDetailed(gPanInput);
+                                setGPanCheck({ busy: false, details: res?.data || res, error: '' });
+                              } catch (err) {
+                                setGPanCheck({ busy: false, details: null, error: err.message || 'PAN verification failed' });
+                              }
+                            }}
+                          >
+                            {gPanCheck.busy ? 'Checking…' : gPanCheck.details ? '✓ Verified' : 'Verify PAN'}
+                          </button>
+                        )}
+                      </div>
+                      {gPanCheck.error && <div style={{ color: '#dc2626', marginTop: 4 }}>{gPanCheck.error}</div>}
+                      {gPanCheck.details && <PanDetailsCard details={gPanCheck.details} title="Guarantor PAN Detailed" />}
+                    </div>
                   </div>
                   <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap', gap: 6 }}>
                     <span>Registered Mobile OTP (Fallback):</span>
@@ -2593,16 +2770,42 @@ export default function EmployeeLoanRequisition({ initialKind }) {
                 <div style={{ fontSize: '0.82rem', fontWeight: 700, color: 'var(--emp-text)', marginBottom: 8 }}>
                   Voter Card &amp; Guarantor Verification Photos *
                 </div>
-                <div style={{ marginBottom: 8 }}>
+                <div style={{ marginBottom: 10 }}>
                   <label style={{ fontSize: '0.78rem', fontWeight: 600, display: 'block', marginBottom: 4 }}>
                     Voter Card Number <span style={{ color: '#dc2626' }}>*</span>
                   </label>
-                  <input
-                    className="emp-input"
-                    value={biz.voterCardNumber}
-                    placeholder="Enter Voter Card number"
-                    onChange={(e) => setBiz((z) => ({ ...z, voterCardNumber: e.target.value.toUpperCase() }))}
-                  />
+                  <div style={{ display: 'flex', gap: 6, alignItems: 'center' }}>
+                    <input
+                      className="emp-input"
+                      style={{ flex: 1 }}
+                      value={biz.voterCardNumber}
+                      placeholder="Enter Voter Card number"
+                      onChange={(e) => {
+                        setBiz((z) => ({ ...z, voterCardNumber: e.target.value.toUpperCase() }));
+                        setVoterCheck({ busy: false, details: null, error: '' });
+                      }}
+                    />
+                    {biz.voterCardNumber.trim().length >= 6 && (
+                      <button
+                        type="button"
+                        className="emp-btn-primary"
+                        style={{ padding: '6px 10px', fontSize: '0.72rem', whiteSpace: 'nowrap' }}
+                        disabled={voterCheck.busy}
+                        onClick={async () => {
+                          setVoterCheck({ busy: true, details: null, error: '' });
+                          try {
+                            const res = await api.verify.voterId(biz.voterCardNumber.trim().toUpperCase());
+                            setVoterCheck({ busy: false, details: res?.data || res, error: '' });
+                          } catch (err) {
+                            setVoterCheck({ busy: false, details: null, error: err.message || 'Voter ID verification failed' });
+                          }
+                        }}
+                      >
+                        {voterCheck.busy ? 'Checking…' : voterCheck.details ? '✓ Verified' : 'Verify Voter'}
+                      </button>
+                    )}
+                  </div>
+                  <VoterDetailsCard details={voterCheck.details} busy={voterCheck.busy} error={voterCheck.error} />
                   {errors['business.voterCardNumber'] && <div style={{ fontSize: '0.7rem', color: '#dc2626', fontWeight: 600 }}>{errors['business.voterCardNumber']}</div>}
                 </div>
                 <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(150px, 1fr))', gap: 8 }}>
