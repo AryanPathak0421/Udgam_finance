@@ -811,18 +811,22 @@ export function SupervisorBranchVisit({ onClose, onDone }) {
   const [errors, setErrors] = useState({});
   const [visits, setVisits] = useState([]);
   const [visitsLoading, setVisitsLoading] = useState(false);
+  const [filterDate, setFilterDate] = useState('');
 
   const loadVisits = useCallback(async () => {
     setVisitsLoading(true);
     try {
-      const res = await api.hr.supervisorVisits(supervisor ? { supervisor } : {});
+      const params = {};
+      if (supervisor) params.supervisor = supervisor;
+      if (filterDate) params.date = filterDate;
+      const res = await api.hr.supervisorVisits(params);
       setVisits(res?.items || []);
     } catch {
       setVisits([]);
     } finally {
       setVisitsLoading(false);
     }
-  }, [supervisor]);
+  }, [supervisor, filterDate]);
 
   useEffect(() => {
     loadVisits();
@@ -916,11 +920,34 @@ export function SupervisorBranchVisit({ onClose, onDone }) {
       </form>
 
       <div style={{ marginTop: 18, borderTop: '1px solid var(--border, #e2e8f0)', paddingTop: 14 }}>
-        <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: 8 }}>
+        <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap', gap: 8, marginBottom: 8 }}>
           <strong>Supervisor Visit Records ({visits.length})</strong>
-          <button type="button" className="btn sm" onClick={loadVisits} disabled={visitsLoading}>
-            {visitsLoading ? 'Refreshing…' : 'Refresh'}
-          </button>
+          <div style={{ display: 'flex', alignItems: 'center', gap: 8, flexWrap: 'wrap' }}>
+            <select
+              aria-label="Filter by visit date"
+              value={filterDate}
+              onChange={(e) => setFilterDate(e.target.value)}
+              style={{ padding: '4px 8px', fontSize: 13 }}
+            >
+              <option value="">All Dates</option>
+              {[...new Set(visits.map((v) => v.visitDate).filter(Boolean))].map((d) => (
+                <option key={d} value={d}>{dmy(d)}</option>
+              ))}
+            </select>
+            <input
+              type="date"
+              aria-label="Pick visit date"
+              value={filterDate}
+              onChange={(e) => setFilterDate(e.target.value)}
+              style={{ padding: '3px 6px', fontSize: 13 }}
+            />
+            {filterDate && (
+              <button type="button" className="btn sm" onClick={() => setFilterDate('')}>Clear</button>
+            )}
+            <button type="button" className="btn sm" onClick={loadVisits} disabled={visitsLoading}>
+              {visitsLoading ? 'Refreshing…' : 'Refresh'}
+            </button>
+          </div>
         </div>
         {visitsLoading && !visits.length ? (
           <div className="muted small">Loading supervisor visit records…</div>

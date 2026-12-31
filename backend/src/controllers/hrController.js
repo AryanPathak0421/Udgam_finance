@@ -664,7 +664,18 @@ export async function listSupervisorVisits(req, res) {
   const filter = {};
   if (mongoose.isValidObjectId(req.query.supervisor)) filter.supervisor = req.query.supervisor;
   if (mongoose.isValidObjectId(req.query.branch)) filter.branch = req.query.branch;
-  const visits = await SupervisorVisit.find(filter).sort({ visitDate: -1, createdAt: -1 }).limit(100).lean();
+  const dateParam = asString(req.query.date);
+  const fromParam = parseDateOnly(asString(req.query.from));
+  const toParam = parseDateOnly(asString(req.query.to));
+  if (dateParam) {
+    const d = parseDateOnly(dateParam);
+    if (d) filter.visitDate = { $gte: d, $lt: new Date(d.getTime() + DAY) };
+  } else if (fromParam || toParam) {
+    filter.visitDate = {};
+    if (fromParam) filter.visitDate.$gte = fromParam;
+    if (toParam) filter.visitDate.$lt = new Date(toParam.getTime() + DAY);
+  }
+  const visits = await SupervisorVisit.find(filter).sort({ visitDate: -1, createdAt: -1 }).limit(200).lean();
   res.json({
     items: visits.map((v) => ({
       id: v._id,
