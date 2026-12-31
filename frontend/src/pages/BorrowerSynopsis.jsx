@@ -888,6 +888,28 @@ export default function BorrowerSynopsis() {
         )}
       </Section>
 
+      <Section title={`NPA Visit Selfies (${(data.npaVisitPhotos || []).length})`}>
+        {(data.npaVisitPhotos || []).length === 0 ? (
+          <span className="muted">No NPA visit selfie photos uploaded</span>
+        ) : (
+          <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fill, minmax(220px, 1fr))', gap: 12 }}>
+            {(data.npaVisitPhotos || []).map((p) => (
+              <div key={p.id} style={{ border: '1px solid #e2e8f0', borderRadius: 10, padding: 10, background: '#f8fafc' }}>
+                {p.photo && (
+                  <a href={p.photo} target="_blank" rel="noreferrer">
+                    <img src={p.photo} alt="NPA Visit Selfie" style={{ width: '100%', height: 150, objectFit: 'cover', borderRadius: 8, marginBottom: 8 }} />
+                  </a>
+                )}
+                <div className="small"><strong>Date:</strong> {p.visitDate || fmtDate(p.createdAt)} {p.visitTime ? `· ${p.visitTime}` : ''}</div>
+                <div className="small"><strong>Staff:</strong> {p.employeeCode || '—'}{p.employeeName ? ` (${p.employeeName})` : ''}</div>
+                {p.loanId && <div className="small"><strong>Loan:</strong> {p.loanId}</div>}
+                {p.remark && <div className="small muted" style={{ marginTop: 4 }}>{p.remark}</div>}
+              </div>
+            ))}
+          </div>
+        )}
+      </Section>
+
       <Section title="Activity">
         {timeline.length === 0 ? (
           <span className="muted">No activity recorded</span>

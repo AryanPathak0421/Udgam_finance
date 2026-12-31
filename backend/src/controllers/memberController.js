@@ -21,6 +21,7 @@ import { LoanRequisition } from '../models/LoanRequisition.js';
 import { LoanPayment } from '../models/LoanPayment.js';
 import { SecurityWithdrawal } from '../models/SecurityWithdrawal.js';
 import { CashEntry } from '../models/CashEntry.js';
+import { NpaVisitPhoto } from '../modules/employee/employeeAppModel.js';
 import { EmployeeTransfer } from '../models/EmployeeTransfer.js';
 import { CivilCheck } from '../models/CivilCheck.js';
 import { missingDetails, guarantorGaps } from '../utils/memberDetails.js';
@@ -2238,6 +2239,22 @@ export async function synopsis(req, res) {
         by: l.actorEmail || '',
         changes: Array.isArray(l.after?.changes) ? l.after.changes : (l.after?.changed || []).map((f) => ({ field: f, from: '', to: '' })),
       })),
+    npaVisitPhotos: (
+      await NpaVisitPhoto.find({ $or: [{ member: m._id }, { memberCode: m.code }] })
+        .sort({ createdAt: -1 })
+        .limit(50)
+        .lean()
+    ).map((p) => ({
+      id: p._id,
+      loanId: p.loanId || '',
+      photo: p.photo || '',
+      visitDate: p.visitDate || '',
+      visitTime: p.visitTime || '',
+      employeeCode: p.employeeCode || '',
+      employeeName: p.employeeName || '',
+      remark: p.remark || '',
+      createdAt: p.createdAt,
+    })),
   });
 }
 
