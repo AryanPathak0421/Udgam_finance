@@ -516,7 +516,7 @@ export async function groups(req, res) {
 }
 
 // What a member needs before a loan can be asked for.
-const MEMBER_PICK = 'code name isBlocked joiningApproval kycKeys kycDocs nominee.name nominee.sameAsGuarantor guarantor.name guarantor.relation guarantor.mobile guarantor.aadhaar guarantor.photo guarantor.signature guarantor.aadhaarPhoto guarantor.aadhaarBackPhoto guarantor.jointPhoto guarantor.deceasedOn guarantor.pan guarantor.voterId voterId writeOff legacyImport pan mobile mobileVerifiedAt husbandName occupation education address pincode district state area dob gender aadhaar bankName ifsc accountNumber';
+const MEMBER_PICK = 'code name isBlocked joiningApproval kycKeys kycDocs nominee.name nominee.sameAsGuarantor guarantor.name guarantor.relation guarantor.mobile guarantor.aadhaar guarantor.photo guarantor.signature guarantor.aadhaarPhoto guarantor.aadhaarBackPhoto guarantor.jointPhoto guarantor.deceasedOn guarantor.pan guarantor.voterId guarantorHistory.aadhaar guarantorHistory.pan guarantorHistory.deceasedOn voterId writeOff legacyImport pan mobile mobileVerifiedAt husbandName occupation education address pincode district state area dob gender aadhaar bankName ifsc accountNumber';
 export function notReady(m) {
   const out = [];
   // a member registered in the app is not a member until the admin approves the joining
@@ -531,6 +531,9 @@ export function notReady(m) {
   if (partyTodo.length) out.push(`Complete the guarantor and nominee details (Member Details → Guarantor & Nominee): ${partyTodo.join('; ')}`);
   if (!m.guarantor?.name) out.push('Add the guarantor first (Member Details → Guarantor & Nominee)');
   else if (m.guarantor.deceasedOn) out.push('The guarantor has died. Change the guarantor first (Member Details → Guarantor & Nominee) before a new loan requisition');
+  else if ((m.guarantorHistory || []).some((h) => h.deceasedOn && ((h.aadhaar && m.guarantor.aadhaar && h.aadhaar === m.guarantor.aadhaar) || (h.pan && m.guarantor.pan && h.pan === m.guarantor.pan)))) {
+    out.push('The current guarantor matches a deceased guarantor (same Aadhaar/PAN). Change to a different living guarantor first.');
+  }
   if (!m.nominee?.name) out.push('Add the nominee first (Member Details → Guarantor & Nominee)');
 
   // Point 13.1: Explicit names of missing or unverified KYC documents
@@ -1072,6 +1075,25 @@ async function readBusiness(b, errors, member, req) {
   out.guarantorStandingPhoto = reqImg(x.guarantorStandingPhoto, 'guarantorStandingPhoto', 'Guarantor standing photo');
   out.guarantorStaffSelfie = reqImg(x.guarantorStaffSelfie, 'guarantorStaffSelfie', 'Staff selfie with guarantor');
 
+  // Guarantor Aadhaar, PAN and mandatory Guarantor Phone OTP for Business / MSME
+  const gAadhaar = asString(x.guarantorAadhaar || member?.guarantor?.aadhaar || '').replace(/\D/g, '');
+  if (!/^\d{12}$/.test(gAadhaar)) errors.guarantorAadhaar = 'Enter a valid 12-digit Guarantor Aadhaar number';
+  out.guarantorAadhaar = gAadhaar;
+
+  const gPan = asString(x.guarantorPan || member?.guarantor?.pan || '').toUpperCase().replace(/[^A-Z0-9]/g, '');
+  if (!/^[A-Z]{5}\d{4}[A-Z]$/.test(gPan)) errors.guarantorPan = 'Enter a valid 10-character Guarantor PAN number';
+  out.guarantorPan = gPan;
+
+  const gMobile = asString(x.guarantorMobile || member?.guarantor?.mobile || '').replace(/\D/g, '').slice(-10);
+  if (!/^[6-9]\d{9}$/.test(gMobile)) errors.guarantorMobile = 'Enter a valid 10-digit Guarantor mobile number';
+  out.guarantorMobile = gMobile;
+
+  const gOtpCh = gMobile && x.guarantorOtpChallengeId
+    ? await takeVerified(x.guarantorOtpChallengeId, req.user, 'guarantor_mobile', gMobile)
+    : null;
+  if (!gOtpCh) errors.guarantorOtp = 'Guarantor phone OTP verification is mandatory for Business / MSME loan';
+  out.guarantorOtpVerifiedAt = gOtpCh?.verifiedAt || null;
+
   // The borrower's Aadhaar number is filled in and the borrower confirms with an OTP sent to the mobile registered on the member.
   // The Aadhaar number is the one filled in at registration (fetched from the member record, never typed here).
   out.aadhaarMatched = Boolean(member?.aadhaar);
@@ -1140,6 +1162,8 @@ export function createRequisition(kind) {
       if (chosen.length !== ids.length) throw invalid({ memberIds: 'A selected member is not in this group' });
       const blocked = chosen.filter((x) => x.isBlocked);
       if (blocked.length) throw new HttpError(409, `Blocked members cannot get a loan: ${blocked.map((x) => x.code).join(', ')}`, { memberIds: 'A selected member is blocked' });
+      const deceased = chosen.filter((x) => x.guarantor?.deceasedOn);
+      if (deceased.length) throw new HttpError(409, `Guarantor has died for ${deceased.map((x) => x.code).join(', ')}. Change guarantor before a new loan requisition.`, { memberIds: 'A selected member has a deceased guarantor' });
       groupMembers = chosen;
     } else {
       if (!mongoose.isValidObjectId(String(b.member || ''))) throw invalid({ member: 'Select the borrower' });

@@ -1,5 +1,6 @@
 import { useEffect, useState } from 'react';
 import { api } from '../api/client.js';
+import { printReceipt } from './LoanPayment.jsx';
 import { DetailList, EmptyState, ErrorState, PageHeader, Spinner } from '../components/ui/Feedback.jsx';
 import { useToast } from '../components/ui/Toast.jsx';
 import Modal from '../components/ui/Modal.jsx';
@@ -730,13 +731,13 @@ export default function BorrowerSynopsis() {
         ) : (
           <div className="table-wrap">
             <table className="data-table">
-              <thead><tr><th>Loan ID</th><th>Date</th><th>Type</th><th>Scheme</th><th className="num">Amount</th><th className="num">Cash in hand</th><th className="num">EMI</th><th>Term</th><th>Status</th><th>Details</th><th>Forms &amp; Visit</th></tr></thead>
+              <thead><tr><th>Loan ID</th><th>Date</th><th>Type</th><th>Scheme</th><th className="num">Amount</th><th className="num">Cash in hand</th><th className="num">EMI</th><th>Term</th><th>Status</th><th>Details</th><th>Forms &amp; Receipt</th></tr></thead>
               <tbody>
                 {loans.map((l) => {
                   const hasForms = Boolean(l.formFrontPhoto || l.formBackPhoto || l.memberForms?.length || l.visitVerification?.photos?.length || l.supervisorVerification || l.business);
                   return (
                     <tr key={l.id}>
-                      <td data-label="Loan ID">{l.loanId ? <strong>{l.loanId}</strong> : <span className="muted">Not paid out yet</span>}<div className="muted small">Form {l.formId}</div></td>
+                      <td data-label="Loan ID">{l.loanId ? <strong>{l.loanId}</strong> : <span className="muted">Not paid out yet</span>}<div className="muted small">Form {l.formId}{l.receiptNo ? ` · ${l.receiptNo}` : ''}</div></td>
                       <td data-label="Date">{fmtDate(l.loanDate)}</td>
                       <td data-label="Type">{KIND[l.kind] || l.kind}</td>
                       <td data-label="Scheme">{l.scheme}</td>
@@ -759,12 +760,30 @@ export default function BorrowerSynopsis() {
                         )}
                         <div className="muted small">Employee {l.employeeCode}</div>
                       </td>
-                      <td data-label="Forms & Visit">
-                        {hasForms ? (
-                          <button type="button" className="btn sm" onClick={() => setPhotoLoan(l)}>View / Download</button>
-                        ) : (
-                          <span className="muted small">—</span>
-                        )}
+                      <td data-label="Forms & Receipt">
+                        <div style={{ display: 'flex', flexDirection: 'column', gap: 4 }}>
+                          {l.paymentId && (
+                            <button
+                              type="button"
+                              className="btn sm primary"
+                              onClick={async () => {
+                                try {
+                                  const res = await api.loanPayments.receiptData(l.paymentId);
+                                  if (!res?.payment) return toast.error('Receipt data not found');
+                                  if (!printReceipt(res.payment, m.code)) toast.error('Allow pop-ups to print the receipt');
+                                } catch (err) {
+                                  toast.error(err.message || 'Failed to load receipt');
+                                }
+                              }}
+                            >
+                              Print Receipt
+                            </button>
+                          )}
+                          {hasForms && (
+                            <button type="button" className="btn sm" onClick={() => setPhotoLoan(l)}>View / Download</button>
+                          )}
+                          {!l.paymentId && !hasForms && <span className="muted small">—</span>}
+                        </div>
                       </td>
                     </tr>
                   );

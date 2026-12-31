@@ -26,6 +26,10 @@ const businessSchema = new mongoose.Schema(
     itr: { type: String, select: false }, // income tax return (PDF or image)
     agreement: { type: String, select: false }, // shop / business agreement
     udyamCertificate: { type: String, select: false },
+    guarantorAadhaar: String,
+    guarantorPan: String,
+    guarantorMobile: String,
+    guarantorOtpVerifiedAt: Date,
   },
   { _id: false }
 );

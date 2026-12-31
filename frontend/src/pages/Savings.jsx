@@ -197,6 +197,65 @@ export function SecurityDeposits() {
 }
 
 // ---- Security Withdrawal List: the same filters; the admin approves or rejects here ---------------------------------------
+function printNocForm(w) {
+  const esc = (s) => String(s ?? '').replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' })[c]);
+  const branchText = w.branch ? `${w.branch.code || ''} — ${w.branch.name || ''}` : '—';
+  const totalAmt = inr(w.kind === 'withdraw' && w.interest > 0 ? w.total : w.amount);
+  const logoUrl = `${window.location.origin}/logo.png`;
+  const html = `<!doctype html><html><head><meta charset="utf-8"><title>NOC — ${esc(w.memberCode)}</title>
+  <style>
+    @page { size: A4; margin: 16mm; }
+    body { font-family: Arial, Helvetica, sans-serif; color: #111827; max-width: 720px; margin: 0 auto; font-size: 13px; line-height: 1.6; }
+    .hdr { display: flex; align-items: center; gap: 14px; border-bottom: 2.5px solid #065f46; padding-bottom: 10px; margin-bottom: 18px; }
+    .hdr img { width: 52px; height: 52px; object-fit: contain; }
+    .hdr h1 { margin: 0; font-size: 19px; color: #065f46; }
+    .hdr .sub { font-size: 11px; color: #475569; }
+    .title { text-align: center; background: #065f46; color: #fff; font-weight: 800; font-size: 15px; padding: 7px; letter-spacing: 0.8px; margin-bottom: 18px; border-radius: 3px; }
+    .meta { display: flex; justify-content: space-between; margin-bottom: 14px; font-size: 12.5px; }
+    .box { border: 1px solid #cbd5e1; border-radius: 6px; padding: 14px 16px; background: #f8fafc; margin-bottom: 16px; }
+    table { width: 100%; border-collapse: collapse; margin: 12px 0; }
+    td { border: 1px solid #cbd5e1; padding: 7px 10px; font-size: 12.5px; }
+    .signs { display: flex; justify-content: space-between; margin-top: 64px; gap: 40px; }
+    .signs div { flex: 1; border-top: 1.2px solid #111827; padding-top: 5px; text-align: center; font-weight: 700; font-size: 12px; }
+  </style></head><body>
+  <div class="hdr">
+    <img src="${logoUrl}" alt="Logo" onerror="this.style.display='none'" />
+    <div>
+      <h1>UDGAM URBAN AND GRAMIN MICRO FINANCE</h1>
+      <div class="sub">Branch: ${esc(branchText)}</div>
+    </div>
+  </div>
+  <div class="title">NO OBJECTION CERTIFICATE (NOC) — SECURITY RETURN</div>
+  <div class="meta">
+    <div><b>NOC / Receipt No.:</b> ${esc(w.receiptNo)}</div>
+    <div><b>Date:</b> ${esc(dmy(w.otpVerifiedAt || w.decidedAt || w.requestedOn))}</div>
+  </div>
+  <div class="box">
+    This is to certify that <b>${esc(w.memberName)}</b> (Member Code: <b>${esc(w.memberCode)}</b>${w.memberMobile ? `, Mobile: ${esc(w.memberMobile)}` : ''})
+    has settled all loan dues with <b>UDGAM URBAN AND GRAMIN MICRO FINANCE</b> and has received the full security deposit return as detailed below.
+    <br/><br/>
+    The Company has <b>No Objection</b> and confirms that no further security balance or loan liability remains pending against this member account as on date. Following this Security Return, the member account is marked as <b>Closed / Blocked</b> in our system.
+  </div>
+  <table>
+    <tr><td><b>Member Code &amp; Name</b></td><td>${esc(w.memberCode)} — ${esc(w.memberName)}</td></tr>
+    <tr><td><b>Branch</b></td><td>${esc(branchText)}</td></tr>
+    <tr><td><b>Security Amount Returned</b></td><td>${esc(inr(w.amount))}</td></tr>
+    <tr><td><b>Interest Paid</b></td><td>${esc(inr(w.interest || 0))}</td></tr>
+    <tr><td><b>Total Paid</b></td><td><b>${esc(totalAmt)}</b> (${esc(MODE_LABEL[w.payMode] || w.payMode || 'Cash')}${w.reference ? ` · ${esc(w.reference)}` : ''})</td></tr>
+    <tr><td><b>Processed / Verified By</b></td><td>${esc(w.completedByCode || w.decidedByCode || 'Admin')}</td></tr>
+  </table>
+  <div class="signs">
+    <div>MEMBER SIGNATURE / THUMB</div>
+    <div>BRANCH MANAGER SIGNATURE &amp; STAMP</div>
+  </div>
+  <script>window.onload=function(){window.print()}</script></body></html>`;
+  const win = window.open('', '_blank', 'width=800,height=900');
+  if (!win) return false;
+  win.document.write(html);
+  win.document.close();
+  return true;
+}
+
 function WithdrawalTable({ approval }) {
   const { user } = useAuth();
   const toast = useToast();
@@ -381,6 +440,16 @@ function WithdrawalTable({ approval }) {
                             <button className="btn sm primary" onClick={() => openOtp(w)}>Verify OTP</button>
                             {adminRole && <button className="btn sm" disabled={busy === w.id} onClick={() => openNoOtp(w)}>Without OTP</button>}
                             {canApprove && <button className="btn sm danger-outline" disabled={busy === w.id} onClick={() => { setRejecting(w); setReason(''); setReasonError(''); }}>Reject</button>}
+                          </div>
+                        ) : w.stage === 'completed' && w.kind === 'withdraw' ? (
+                          <div className="row-actions">
+                            <button
+                              type="button"
+                              className="btn sm"
+                              onClick={() => { if (!printNocForm(w)) toast.error('Allow pop-ups to print the NOC form'); }}
+                            >
+                              Print NOC
+                            </button>
                           </div>
                         ) : <span className="muted">{w.stage === 'pending' ? 'Waiting for admin' : w.stage === 'awaiting_otp' ? 'Waiting for the member\'s OTP' : '—'}</span>}
                       </td>

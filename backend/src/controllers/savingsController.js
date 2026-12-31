@@ -544,6 +544,24 @@ export async function sendWithdrawalOtp(req, res) {
   res.json({ otp });
 }
 
+async function blockMemberOnSecurityReturn(memberId, receiptNo, user) {
+  await Member.updateOne(
+    { _id: memberId, isBlocked: { $ne: true } },
+    {
+      $set: { isBlocked: true, updatedBy: user._id },
+      $push: {
+        blockHistory: {
+          action: 'block',
+          reason: `Security Return completed (${receiptNo})`,
+          at: new Date(),
+          by: user._id,
+          byCode: user.employeeCode || '',
+        },
+      },
+    }
+  );
+}
+
 /** The member tells the OTP: the security is paid back / put against the EMI now. */
 export async function verifyWithdrawalOtp(req, res) {
   const w = await loadRequest(req);
@@ -580,6 +598,9 @@ export async function verifyWithdrawalOtp(req, res) {
   w.otpVerifiedAt = new Date();
   w.completedByCode = req.user.employeeCode || '';
   await w.save();
+  if (w.kind === 'withdraw') {
+    await blockMemberOnSecurityReturn(w.member, w.receiptNo, req.user);
+  }
   await w.populate(POPULATE);
   await audit(req, { action: 'securityWithdrawal.complete', entity: 'SecurityWithdrawal', entityId: w._id, after: { receiptNo: w.receiptNo, member: w.memberCode, kind: w.kind, amount: w.amountPaise / 100, emiReceipt: w.emiReceiptNo } });
   res.json({ withdrawal: presentWithdrawal(w) });
@@ -604,6 +625,9 @@ export async function completeWithoutOtp(req, res) {
   if (!done.modifiedCount) throw new HttpError(409, 'This request was just completed by someone else. Reload and check.');
   // an OTP that was sent earlier can no longer be used
   if (w.otpChallenge) await OtpChallenge.updateOne({ _id: w.otpChallenge, consumedAt: { $exists: false } }, { $set: { consumedAt: new Date() } });
+  if (w.kind === 'withdraw') {
+    await blockMemberOnSecurityReturn(w.member, w.receiptNo, req.user);
+  }
   const fresh = await SecurityWithdrawal.findById(w._id).populate(POPULATE);
   await audit(req, { action: 'securityWithdrawal.completeWithoutOtp', entity: 'SecurityWithdrawal', entityId: w._id, after: { receiptNo: w.receiptNo, member: w.memberCode, kind: w.kind, amount: w.amountPaise / 100, remark: reason } });
   res.json({ withdrawal: presentWithdrawal(fresh) });

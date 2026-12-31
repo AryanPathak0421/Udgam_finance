@@ -308,7 +308,10 @@ export default function UserMaster() {
                           )}
                           <button className="btn sm" onClick={() => setDialog({ type: 'password', user: u })}>Reset password</button>
                           {u.id !== me.id && (
-                            <button className="btn sm" onClick={() => setDialog({ type: 'status', user: u })}>{u.isActive ? 'Deactivate' : 'Activate'}</button>
+                            <>
+                              <button className="btn sm" onClick={() => setDialog({ type: 'status', user: u })}>{u.isActive ? 'Deactivate' : 'Activate'}</button>
+                              <button className="btn sm danger-outline" onClick={() => setDialog({ type: 'delete', user: u })}>Delete</button>
+                            </>
                           )}
                         </div>
                       </td>
@@ -347,6 +350,30 @@ export default function UserMaster() {
         confirmLabel={dialog?.user?.isActive ? 'Deactivate' : 'Activate'}
         loading={busy}
         onConfirm={toggleStatus}
+        onCancel={closeDialog}
+      />
+
+      <ConfirmDialog
+        open={dialog?.type === 'delete'}
+        title="Delete user?"
+        message={dialog?.user ? `Permanently delete user ${dialog.user.name} (${dialog.user.email})? This cannot be undone.` : ''}
+        confirmLabel="Delete"
+        tone="danger"
+        loading={busy}
+        onConfirm={async () => {
+          setBusy(true);
+          try {
+            await api.users.remove(dialog.user.id);
+            toast.success('User deleted');
+            closeDialog();
+            if (data.items.length === 1 && page > 1) setPage(page - 1);
+            else load();
+          } catch (err) {
+            toast.error(err.message);
+          } finally {
+            setBusy(false);
+          }
+        }}
         onCancel={closeDialog}
       />
     </>

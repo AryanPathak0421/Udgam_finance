@@ -1384,6 +1384,17 @@ export async function registerMember(req, res) {
     ];
     const kycKeys = candidateDocs.filter(([, img]) => isRealUploadedDoc(img)).map(([k]) => k);
 
+    if (b.guarantorName) {
+      const gMob = cleanStr(b.guarantorMobile).replace(/\D/g, '').slice(-10);
+      const gAad = cleanStr(b.guarantorAadhaar).replace(/\D/g, '');
+      const gPan = cleanStr(b.guarantorPan).toUpperCase();
+      const gVoter = cleanStr(b.guarantorVoterId).toUpperCase();
+      if (gAad && aadhaarClean && gAad === aadhaarClean) throw new HttpError(400, 'Guarantor Aadhaar cannot be the same as Member Aadhaar.');
+      if (gPan && cleanStr(b.pan) && gPan === cleanStr(b.pan).toUpperCase()) throw new HttpError(400, 'Guarantor PAN cannot be the same as Member PAN.');
+      if (gVoter && voterCardNum && gVoter === voterCardNum) throw new HttpError(400, 'Guarantor Voter Card cannot be the same as Member Voter Card.');
+      if (gMob && mobile && gMob === mobile.replace(/\D/g, '').slice(-10)) throw new HttpError(400, 'Guarantor Mobile cannot be the same as Member Mobile.');
+    }
+
     const member = await Member.create({
       code: memberCode,
       formId,
@@ -1430,7 +1441,7 @@ export async function registerMember(req, res) {
       guarantor: b.guarantorName ? {
         name: cleanStr(b.guarantorName),
         relation: cleanStr(b.guarantorRelation) || 'Spouse',
-        mobile: cleanStr(b.guarantorMobile) || mobile,
+        mobile: cleanStr(b.guarantorMobile).replace(/\D/g, '').slice(-10),
         aadhaar: cleanStr(b.guarantorAadhaar) || '123456789012',
         pan: cleanStr(b.guarantorPan).toUpperCase() || undefined,
         panVerifiedAt: b.guarantorPanVerifiedAt ? new Date(b.guarantorPanVerifiedAt) : undefined,
@@ -2069,6 +2080,13 @@ export async function requestGuarantorChange(req, res) {
   if (newMobile === m.mobile) throw new HttpError(400, 'Guarantor phone cannot be the same as borrower member phone');
   if (newAadhaar === m.aadhaar) throw new HttpError(400, 'Guarantor Aadhaar cannot be the same as borrower member Aadhaar');
   if (newPan && m.pan && newPan === m.pan.toUpperCase()) throw new HttpError(400, 'Guarantor PAN cannot be the same as borrower member PAN');
+  const newVoter = cleanStr(b.voterId).toUpperCase();
+  if (newVoter && m.voterId && newVoter === m.voterId.toUpperCase()) throw new HttpError(400, 'Guarantor Voter Card cannot be the same as borrower member Voter Card');
+
+  // Block deceased guarantor Aadhaar/PAN reuse
+  if (await Member.exists({ isDeleted: false, 'guarantor.deceasedOn': { $exists: true, $ne: null }, $or: [{ 'guarantor.aadhaar': newAadhaar }, ...(newPan ? [{ 'guarantor.pan': newPan }] : [])] })) {
+    throw new HttpError(422, 'This Aadhaar/PAN belongs to a deceased guarantor and cannot be reused.');
+  }
 
   // Point 10: Block duplicate guarantor across other members
   if (await Member.exists({ _id: { $ne: m._id }, 'guarantor.aadhaar': newAadhaar, isDeleted: false })) {
@@ -2079,6 +2097,9 @@ export async function requestGuarantorChange(req, res) {
   }
   if (newPan && (await Member.exists({ _id: { $ne: m._id }, 'guarantor.pan': newPan, isDeleted: false }))) {
     throw new HttpError(409, 'A guarantor with this PAN number already exists for another member.');
+  }
+  if (newVoter && (await Member.exists({ _id: { $ne: m._id }, 'guarantor.voterId': newVoter, isDeleted: false }))) {
+    throw new HttpError(409, 'A guarantor with this Voter Card number already exists for another member.');
   }
 
   const request = await GuarantorChangeRequest.create({
@@ -2412,6 +2433,36 @@ export async function saveGuarantorAndNominee(req, res) {
     const gAadhaarClean = cleanStr(guarantor.aadhaar || m.guarantor?.aadhaar).replace(/\D/g, '');
     if (!/^\d{12}$/.test(gAadhaarClean)) {
       throw new HttpError(400, 'Valid 12-digit Guarantor Aadhaar number is mandatory.');
+    }
+    const gMobClean = cleanStr(guarantor.mobile || m.guarantor?.mobile).replace(/\D/g, '').slice(-10);
+    const gPanClean = cleanStr(guarantor.pan || m.guarantor?.pan).toUpperCase();
+    const gVoterClean = cleanStr(guarantor.voterId || m.guarantor?.voterId).toUpperCase();
+    if (m.aadhaar && gAadhaarClean === String(m.aadhaar).replace(/\D/g, '')) {
+      throw new HttpError(400, 'Guarantor Aadhaar cannot be the same as Member Aadhaar.');
+    }
+    if (gPanClean && m.pan && gPanClean === String(m.pan).toUpperCase()) {
+      throw new HttpError(400, 'Guarantor PAN cannot be the same as Member PAN.');
+    }
+    if (gVoterClean && m.voterId && gVoterClean === String(m.voterId).toUpperCase()) {
+      throw new HttpError(400, 'Guarantor Voter Card cannot be the same as Member Voter Card.');
+    }
+    if (gMobClean && m.mobile && gMobClean === String(m.mobile).replace(/\D/g, '').slice(-10)) {
+      throw new HttpError(400, 'Guarantor Mobile cannot be the same as Member Mobile.');
+    }
+    if (await Member.exists({ _id: { $ne: m._id }, 'guarantor.aadhaar': gAadhaarClean, isDeleted: false })) {
+      throw new HttpError(409, 'Duplicate: A guarantor with this Aadhaar number already exists for another member.');
+    }
+    if (gPanClean && (await Member.exists({ _id: { $ne: m._id }, 'guarantor.pan': gPanClean, isDeleted: false }))) {
+      throw new HttpError(409, 'Duplicate: A guarantor with this PAN number already exists for another member.');
+    }
+    if (gVoterClean && (await Member.exists({ _id: { $ne: m._id }, 'guarantor.voterId': gVoterClean, isDeleted: false }))) {
+      throw new HttpError(409, 'Duplicate: A guarantor with this Voter Card number already exists for another member.');
+    }
+    if (gMobClean && (await Member.exists({ _id: { $ne: m._id }, 'guarantor.mobile': gMobClean, isDeleted: false }))) {
+      throw new HttpError(409, 'Duplicate: A guarantor with this Mobile number already exists for another member.');
+    }
+    if (await Member.exists({ isDeleted: false, 'guarantor.deceasedOn': { $exists: true, $ne: null }, $or: [{ 'guarantor.aadhaar': gAadhaarClean }, ...(gPanClean ? [{ 'guarantor.pan': gPanClean }] : [])] })) {
+      throw new HttpError(422, 'This Aadhaar/PAN belongs to a deceased guarantor and cannot be reused.');
     }
     if (m.guarantor?.name && m.guarantor.name !== guarantor.name) {
       if (!m.guarantorHistory) m.guarantorHistory = [];

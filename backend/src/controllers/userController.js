@@ -1,4 +1,4 @@
-﻿import mongoose from 'mongoose';
+import mongoose from 'mongoose';
 import { User, ROLES } from '../models/User.js';
 import { Rank } from '../models/Rank.js';
 import { Branch } from '../models/Branch.js';
@@ -201,5 +201,17 @@ export async function resetUserPassword(req, res) {
   await user.save();
   await audit(req, { action: 'user.resetPassword', entity: 'User', entityId: user._id });
   res.json({ message: 'Password reset' });
+}
+
+export async function deleteUser(req, res) {
+  const user = await User.findById(req.params.id);
+  if (!user) throw new HttpError(404, 'User not found');
+  assertCanManage(req.user, user);
+  if (String(user._id) === String(req.user._id)) throw new HttpError(409, 'You cannot delete your own account');
+
+  const before = user.toObject();
+  await User.deleteOne({ _id: user._id });
+  await audit(req, { action: 'user.delete', entity: 'User', entityId: user._id, before });
+  res.json({ message: 'User deleted' });
 }
 

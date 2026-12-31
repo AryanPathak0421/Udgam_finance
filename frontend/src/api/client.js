@@ -519,6 +519,7 @@ export const api = {
     update: (id, data) => request(`${AM}/users/${id}`, { method: 'PUT', body: data }),
     setStatus: (id, isActive) => request(`${AM}/users/${id}/status`, { method: 'PATCH', body: { isActive } }),
     resetPassword: (id, password) => request(`${AM}/users/${id}/password`, { method: 'PATCH', body: { password } }),
+    remove: (id) => request(`${AM}/users/${id}`, { method: 'DELETE' }),
   },
   menuPermissions: {
     catalogue: () => request(`${AM}/menu-permissions/catalogue`),

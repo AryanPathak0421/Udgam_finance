@@ -21,7 +21,7 @@ import {
   deleteFinancialYear,
 } from '../controllers/financialYearController.js';
 import { listRanks, rankOptions, createRank, updateRank, setRankStatus, deleteRank } from '../controllers/rankController.js';
-import { listUsers, createUser, updateUser, setUserStatus, resetUserPassword } from '../controllers/userController.js';
+import { listUsers, createUser, updateUser, setUserStatus, resetUserPassword, deleteUser } from '../controllers/userController.js';
 import { getCatalogue, getRankPermissions, saveRankPermissions } from '../controllers/menuPermissionController.js';
 import { listSequences, createSequence, updateSequence, deleteSequence } from '../controllers/codeSequenceController.js';
 import {
@@ -87,6 +87,7 @@ router.post('/users', ...adminOnly, h(createUser));
 router.put('/users/:id', ...adminOnly, h(updateUser));
 router.patch('/users/:id/status', ...adminOnly, h(setUserStatus));
 router.patch('/users/:id/password', ...adminOnly, h(resetUserPassword));
+router.delete('/users/:id', ...adminOnly, h(deleteUser));
 
 router.get('/menu-permissions/catalogue', ...adminOnly, getCatalogue);
 router.get('/menu-permissions/ranks/:id', ...adminOnly, h(getRankPermissions));

@@ -308,7 +308,7 @@ export async function checkMemberDuplicate(req, res) {
 
 export async function sendOtp(req, res) {
   const b = req.body || {};
-  const purpose = b.purpose === 'mobile' ? 'member_mobile' : null;
+  const purpose = b.purpose === 'mobile' ? 'member_mobile' : (b.purpose === 'guarantor_mobile' ? 'guarantor_mobile' : null);
   const v = createValidator();
   if (!purpose) throw new HttpError(422, 'Invalid request');
   const mobile = asString(b.mobile);
@@ -1039,6 +1039,29 @@ export async function changeGuarantor(req, res) {
   if (person.aadhaar === m.guarantor.aadhaar) {
     throw new HttpError(422, 'Please correct the highlighted fields', { aadhaar: 'This is the current guarantor. Enter a different person.' });
   }
+  if (m.guarantor.deceasedOn && person.pan && m.guarantor.pan && person.pan === m.guarantor.pan) {
+    throw new HttpError(422, 'Please correct the highlighted fields', { pan: 'This PAN belongs to the deceased guarantor. Enter a different living guarantor.' });
+  }
+  const deadHistory = (m.guarantorHistory || []).filter((h) => h.deceasedOn);
+  if (deadHistory.some((h) => h.aadhaar && h.aadhaar === person.aadhaar)) {
+    throw new HttpError(422, 'Please correct the highlighted fields', { aadhaar: 'This Aadhaar belongs to a deceased guarantor and cannot be used again.' });
+  }
+  if (person.pan && deadHistory.some((h) => h.pan && h.pan === person.pan)) {
+    throw new HttpError(422, 'Please correct the highlighted fields', { pan: 'This PAN belongs to a deceased guarantor and cannot be used again.' });
+  }
+  const deceasedElsewhere = await Member.exists({
+    isDeleted: false,
+    'guarantor.deceasedOn': { $exists: true, $ne: null },
+    $or: [
+      { 'guarantor.aadhaar': person.aadhaar },
+      ...(person.pan ? [{ 'guarantor.pan': person.pan }] : []),
+    ],
+  });
+  if (deceasedElsewhere) {
+    throw new HttpError(422, 'Please correct the highlighted fields', {
+      aadhaar: 'This Aadhaar/PAN belongs to a deceased guarantor and cannot be used for a new guarantor.',
+    });
+  }
 
   const old = m.guarantor.toObject();
   m.guarantorHistory.push({ ...old, replacedAt: new Date(), replacedBy: req.user._id, replacedByCode: person.employeeCode, reason });
@@ -1542,13 +1565,23 @@ export async function synopsis(req, res) {
     .select('+business.shopPhoto +business.shopPhotos +business.shopOwnerPhoto +business.voterCardPhoto +business.guarantorBusinessHomePhotos +business.guarantorStandingPhoto +business.guarantorStaffSelfie +business.agreement +business.bankStatement +business.itr +business.udyamCertificate +formFrontPhoto +formBackPhoto +memberForms.front +memberForms.back +visitVerification.photos +supervisorVerification.businessHomePhotos +supervisorVerification.customerPhoto +supervisorVerification.selfiePhoto +supervisorVerification.guarantorBusinessHomePhotos +supervisorVerification.guarantorPhoto +supervisorVerification.guarantorSelfiePhoto')
     .sort({ createdAt: -1 });
   // the Loan ID is given when the loan is paid out; until then the loan has only its form ID
-  const paidLoanIds = new Map((await LoanPayment.find({ requisition: { $in: reqs.map((r) => r._id) }, status: 'paid' }).select('requisition loanId').lean()).map((p) => [String(p.requisition), p.loanId || '']));
+  const paidRows = await LoanPayment.find({
+    $or: [
+      ...(reqs.length ? [{ requisition: { $in: reqs.map((r) => r._id) } }] : []),
+      { 'lines.member': m._id },
+    ],
+    status: 'paid',
+  }).select('_id requisition loanId receiptNo').lean();
+  const paidByReq = new Map(paidRows.filter((p) => p.requisition).map((p) => [String(p.requisition), p]));
   const loans = reqs.map((r) => {
     const mine = (r.additionalProducts || []).filter((a) => String(a.member) === String(m._id));
     const mineForms = (r.memberForms || []).filter((f) => String(f.member) === String(m._id));
+    const payRow = paidByReq.get(String(r._id));
     return {
       id: r._id,
-      loanId: paidLoanIds.get(String(r._id)) || '',
+      paymentId: payRow?._id || '',
+      receiptNo: payRow?.receiptNo || '',
+      loanId: payRow?.loanId || '',
       formId: r.formId,
       kind: r.kind || 'personal',
       loanDate: r.loanDate,

@@ -216,6 +216,74 @@ function BorrowerOtp({ member, verified, onVerified, onReset }) {
   );
 }
 
+// Mandatory Guarantor Phone OTP for Business / MSME Loan Requisition.
+function GuarantorPhoneOtp({ mobile, verified, onVerified, onReset }) {
+  const toast = useToast();
+  const [challenge, setChallenge] = useState(null);
+  const [otp, setOtp] = useState('');
+  const [error, setError] = useState('');
+  const [busy, setBusy] = useState(false);
+
+  useEffect(() => {
+    setChallenge(null);
+    setOtp('');
+    setError('');
+    onReset();
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [mobile]);
+
+  async function send() {
+    const cleanMob = String(mobile || '').replace(/\D/g, '').slice(-10);
+    if (!/^[6-9]\d{9}$/.test(cleanMob)) return setError('Enter a valid 10-digit Guarantor mobile number');
+    setBusy(true);
+    setError('');
+    try {
+      const r = await api.members.sendOtp({ purpose: 'guarantor_mobile', mobile: cleanMob });
+      setChallenge(r);
+      setOtp('');
+      toast.success(`Guarantor OTP sent to ${r.sentTo || cleanMob}`);
+    } catch (err) {
+      setError(err.message);
+    } finally {
+      setBusy(false);
+    }
+  }
+  async function verify() {
+    if (!/^\d{6}$/.test(otp)) return setError('Enter the 6-digit OTP');
+    setBusy(true);
+    setError('');
+    try {
+      await api.members.verifyOtp(challenge.challengeId, otp);
+      onVerified(challenge.challengeId);
+      toast.success('Guarantor phone verified with OTP');
+    } catch (err) {
+      setError(err.message);
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  if (verified) return <span className="badge green">Guarantor OTP verified</span>;
+  return (
+    <div>
+      <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap', alignItems: 'center' }}>
+        <button type="button" className="btn sm" disabled={busy || !/^[6-9]\d{9}$/.test(String(mobile || '').replace(/\D/g, '').slice(-10))} onClick={send}>
+          {challenge ? 'Resend Guarantor OTP' : 'Send Guarantor OTP'}
+        </button>
+        {challenge && (
+          <>
+            <input aria-label="Guarantor OTP" inputMode="numeric" style={{ width: 110 }} placeholder="6-digit OTP" value={otp} maxLength={6}
+              onChange={(e) => setOtp(e.target.value.replace(/\D/g, '').slice(0, 6))} />
+            <button type="button" className="btn sm primary" disabled={busy} onClick={verify}>Verify</button>
+          </>
+        )}
+      </div>
+      {challenge && <div className="muted small">OTP sent to {challenge.sentTo}{challenge.devOtp ? ` (dev OTP: ${challenge.devOtp})` : ''}</div>}
+      {error && <div className="field-error" role="alert">{error}</div>}
+    </div>
+  );
+}
+
 // A member who already has a loan in the group takes a product loan on it: up to 25% of the running loan.
 export function GroupTopUp({ members, stock, onDone }) {
   const toast = useToast();
@@ -333,7 +401,8 @@ function RequisitionForm({ kind }) {
   const [extras, setExtras] = useState({}); // group loan: additional product per member { memberId: { id, qty } }
   const [chosen, setChosen] = useState([]); // group loan: ids of the members who get the loan
   const [civilScore, setCivilScore] = useState('');
-  const [biz, setBiz] = useState({ loanType: '', businessName: '', gstNumber: '', udgamNumber: '', civilScore: '', shopPhotos: ['', '', ''], shopOwnerPhoto: '', voterCardNumber: '', voterCardPhoto: '', guarantorBusinessHomePhotos: ['', ''], guarantorStandingPhoto: '', guarantorStaffSelfie: '', bankStatement: '', bankStatementName: '', itr: '', itrName: '', agreement: '', agreementName: '', udyamCertificate: '', udyamCertificateName: '' });
+  const [biz, setBiz] = useState({ loanType: '', businessName: '', gstNumber: '', udgamNumber: '', civilScore: '', shopPhotos: ['', '', ''], shopOwnerPhoto: '', voterCardNumber: '', voterCardPhoto: '', guarantorBusinessHomePhotos: ['', ''], guarantorStandingPhoto: '', guarantorStaffSelfie: '', guarantorAadhaar: '', guarantorPan: '', guarantorMobile: '', guarantorOtpId: '', bankStatement: '', bankStatementName: '', itr: '', itrName: '', agreement: '', agreementName: '', udyamCertificate: '', udyamCertificateName: '' });
+  const [gPanCheck, setGPanCheck] = useState({ busy: false, details: null, error: '' });
   const [otpId, setOtpId] = useState(''); // borrower's registered mobile OTP verified
   const [visitType, setVisitType] = useState(''); // personal / product: customer_business | customer_home
   const [visitPhotos, setVisitPhotos] = useState(['', '', '']); // personal / product: 2 home/business + 1 staff selfie
@@ -496,11 +565,17 @@ function RequisitionForm({ kind }) {
   useEffect(() => {
     const cs = detail?.borrower?.civilCheck?.score;
     if (isBusiness) {
+      const g = detail?.borrower?.guarantor || {};
       setBiz((x) => ({
         ...x,
         civilScore: cs != null ? String(cs) : '',
         voterCardNumber: x.voterCardNumber || detail?.borrower?.voterId || '',
+        guarantorAadhaar: g.aadhaar && /^\d{12}$/.test(g.aadhaar) ? g.aadhaar : (x.guarantorAadhaar || ''),
+        guarantorPan: g.pan || x.guarantorPan || '',
+        guarantorMobile: g.mobile || x.guarantorMobile || '',
+        guarantorOtpId: '',
       }));
+      setGPanCheck({ busy: false, details: null, error: '' });
     }
     if (!isBusiness) setCivilScore(cs != null ? String(cs) : '');
   }, [isBusiness, detail]);
@@ -586,6 +661,10 @@ function RequisitionForm({ kind }) {
       if (biz.loanType === 'msme' && !biz.udyamCertificate) found['business.udyamCertificate'] = 'Upload the Udyam certificate';
       if (verif && !verif.aadhaar.present) found['business.aadhaarNumber'] = 'The borrower has no Aadhaar number on record';
       if (!otpId && !okycVerified) found['business.otp'] = "Verify the Aadhaar OTP or borrower's registered mobile OTP";
+      if (!/^\d{12}$/.test(biz.guarantorAadhaar.replace(/\D/g, ''))) found['business.guarantorAadhaar'] = 'Enter valid 12-digit Guarantor Aadhaar number';
+      if (!/^[A-Z]{5}\d{4}[A-Z]$/.test(biz.guarantorPan.trim().toUpperCase())) found['business.guarantorPan'] = 'Enter valid 10-character Guarantor PAN number';
+      if (!/^[6-9]\d{9}$/.test(biz.guarantorMobile.replace(/\D/g, '').slice(-10))) found['business.guarantorMobile'] = 'Enter valid 10-digit Guarantor mobile number';
+      if (!biz.guarantorOtpId) found['business.guarantorOtp'] = 'Guarantor phone OTP verification is mandatory';
     }
     if (!form.schemeId) found.schemeId = kind === 'product' ? 'Select the product' : 'Select a loan scheme';
     if (scheme?.civilRequired) {
@@ -626,7 +705,7 @@ function RequisitionForm({ kind }) {
         ...(isGroup ? { group: picked.id, memberIds: effective.map((m) => m.id) } : { member: picked.id }),
         ...((isPersonal || isProduct) ? { otpChallengeId: otpId, visitType, visitPhotos, ...(isPersonal ? { aadhaarOkycVerified: okycVerified, aadhaarOkycData: okycData || undefined } : {}) } : {}),
         ...(isBusiness
-          ? { business: { loanType: biz.loanType, businessName: biz.businessName.trim(), gstNumber: biz.gstNumber.trim(), udgamNumber: ['business', 'msme'].includes(biz.loanType) ? biz.udgamNumber.trim() : '', civilScore: Number(biz.civilScore), shopPhotos: biz.shopPhotos, shopOwnerPhoto: biz.shopOwnerPhoto, voterCardNumber: biz.voterCardNumber.trim().toUpperCase(), voterCardPhoto: biz.voterCardPhoto, guarantorBusinessHomePhotos: biz.guarantorBusinessHomePhotos, guarantorStandingPhoto: biz.guarantorStandingPhoto, guarantorStaffSelfie: biz.guarantorStaffSelfie, bankStatement: biz.bankStatement, itr: biz.itr, agreement: biz.agreement, udyamCertificate: biz.udyamCertificate, otpChallengeId: otpId || undefined, aadhaarOkycVerified: okycVerified, aadhaarOkycData: okycData || undefined, panDetails: verif?.pan?.details || undefined } }
+          ? { business: { loanType: biz.loanType, businessName: biz.businessName.trim(), gstNumber: biz.gstNumber.trim(), udgamNumber: ['business', 'msme'].includes(biz.loanType) ? biz.udgamNumber.trim() : '', civilScore: Number(biz.civilScore), shopPhotos: biz.shopPhotos, shopOwnerPhoto: biz.shopOwnerPhoto, voterCardNumber: biz.voterCardNumber.trim().toUpperCase(), voterCardPhoto: biz.voterCardPhoto, guarantorBusinessHomePhotos: biz.guarantorBusinessHomePhotos, guarantorStandingPhoto: biz.guarantorStandingPhoto, guarantorStaffSelfie: biz.guarantorStaffSelfie, guarantorAadhaar: biz.guarantorAadhaar.replace(/\D/g, ''), guarantorPan: biz.guarantorPan.trim().toUpperCase(), guarantorMobile: biz.guarantorMobile.replace(/\D/g, '').slice(-10), guarantorOtpChallengeId: biz.guarantorOtpId, bankStatement: biz.bankStatement, itr: biz.itr, agreement: biz.agreement, udyamCertificate: biz.udyamCertificate, otpChallengeId: otpId || undefined, aadhaarOkycVerified: okycVerified, aadhaarOkycData: okycData || undefined, panDetails: verif?.pan?.details || undefined } }
           : {}),
       };
       const r = await api.loanRequisitions.create(kind, payload);
@@ -1053,6 +1132,82 @@ function RequisitionForm({ kind }) {
                 onChange={(v) => { setBiz((x) => ({ ...x, guarantorStandingPhoto: v })); setErrors((er) => ({ ...er, 'business.guarantorStandingPhoto': undefined })); }} />
               <PhotoField id="guarantorStaffSelfie" label="Staff selfie (with Guarantor)" cameraOnly required value={biz.guarantorStaffSelfie} error={errors['business.guarantorStaffSelfie']}
                 onChange={(v) => { setBiz((x) => ({ ...x, guarantorStaffSelfie: v })); setErrors((er) => ({ ...er, 'business.guarantorStaffSelfie': undefined })); }} />
+              <FormField id="guarantorAadhaar" label="Guarantor Aadhaar number" required error={errors['business.guarantorAadhaar']} hint="12-digit Aadhaar number of Guarantor">
+                <input
+                  id="guarantorAadhaar"
+                  inputMode="numeric"
+                  maxLength={12}
+                  value={biz.guarantorAadhaar}
+                  onChange={(e) => {
+                    const v = e.target.value.replace(/\D/g, '').slice(0, 12);
+                    setBiz((x) => ({ ...x, guarantorAadhaar: v }));
+                    setErrors((er) => ({ ...er, 'business.guarantorAadhaar': undefined }));
+                  }}
+                />
+              </FormField>
+              <FormField id="guarantorPan" label="Guarantor PAN number" required error={errors['business.guarantorPan']} hint="10-character PAN of Guarantor">
+                <div style={{ display: 'flex', gap: 6, alignItems: 'center' }}>
+                  <input
+                    id="guarantorPan"
+                    maxLength={10}
+                    style={{ flex: 1 }}
+                    value={biz.guarantorPan}
+                    onChange={(e) => {
+                      const v = e.target.value.toUpperCase().replace(/[^A-Z0-9]/g, '').slice(0, 10);
+                      setBiz((x) => ({ ...x, guarantorPan: v }));
+                      setErrors((er) => ({ ...er, 'business.guarantorPan': undefined }));
+                      setGPanCheck({ busy: false, details: null, error: '' });
+                    }}
+                  />
+                  {/^[A-Z]{5}\d{4}[A-Z]$/.test(biz.guarantorPan) && (
+                    <button
+                      type="button"
+                      className={`btn sm ${gPanCheck.details ? 'success' : 'secondary'}`}
+                      disabled={gPanCheck.busy}
+                      onClick={async () => {
+                        setGPanCheck({ busy: true, details: null, error: '' });
+                        try {
+                          const res = await api.verify.panDetailed(biz.guarantorPan);
+                          setGPanCheck({ busy: false, details: res?.data || res, error: '' });
+                        } catch (err) {
+                          setGPanCheck({ busy: false, details: null, error: err.message || 'PAN verification failed' });
+                        }
+                      }}
+                      style={{ whiteSpace: 'nowrap' }}
+                    >
+                      {gPanCheck.busy ? 'Checking…' : gPanCheck.details ? '✓ Verified' : 'Verify PAN'}
+                    </button>
+                  )}
+                </div>
+                {gPanCheck.error && <div className="field-error" role="alert">{gPanCheck.error}</div>}
+                {gPanCheck.details && <PanDetailsCard details={gPanCheck.details} title="Guarantor PAN Detailed" />}
+              </FormField>
+              <FormField id="guarantorMobile" label="Guarantor Mobile &amp; OTP (Mandatory)" required error={errors['business.guarantorMobile'] || errors['business.guarantorOtp']} className="span-2">
+                <div style={{ display: 'flex', gap: 10, flexWrap: 'wrap', alignItems: 'center', marginBottom: 6 }}>
+                  <input
+                    id="guarantorMobile"
+                    inputMode="numeric"
+                    maxLength={10}
+                    style={{ width: 170 }}
+                    placeholder="10-digit Guarantor mobile"
+                    value={biz.guarantorMobile}
+                    onChange={(e) => {
+                      const v = e.target.value.replace(/\D/g, '').slice(0, 10);
+                      setBiz((x) => ({ ...x, guarantorMobile: v, guarantorOtpId: '' }));
+                      setErrors((er) => ({ ...er, 'business.guarantorMobile': undefined, 'business.guarantorOtp': undefined }));
+                    }}
+                  />
+                  <GuarantorPhoneOtp
+                    mobile={biz.guarantorMobile}
+                    verified={Boolean(biz.guarantorOtpId)}
+                    onVerified={(id) => {
+                      setBiz((x) => ({ ...x, guarantorOtpId: id }));
+                      setErrors((er) => ({ ...er, 'business.guarantorOtp': undefined }));
+                    }}
+                    onReset={() => setBiz((x) => ({ ...x, guarantorOtpId: '' }))}
+                  />
+                </div>
+              </FormField>
             </div>
           </div>
         )}

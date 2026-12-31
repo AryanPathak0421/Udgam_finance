@@ -27,7 +27,7 @@ const esc = (s) => String(s ?? '').replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<
 
 // Opens the receipts in their own window and prints them: one receipt for each member (each on its own page).
 // `only` prints just the member with that code.
-function printReceipt(p, only) {
+export function printReceipt(p, only) {
   const lines = p.lines.filter((l) => !only || l.code === only);
   const rm = p.requisitionMeta || {};
   const comp = p.company || {};

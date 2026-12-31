@@ -295,7 +295,19 @@ export default function EmployeeGuarantorNominee() {
     if (!member) return;
     if (!gName.trim()) return setError('Please enter Guarantor full name');
     if (!gRelation) return setError('Please select relation with member');
-    if (!/^\d{12}$/.test(gAadhaar.replace(/\D/g, ''))) return setError('Valid 12-digit Guarantor Aadhaar number is mandatory');
+    const cleanGAadhaar = gAadhaar.replace(/\D/g, '');
+    const cleanGPan = gPan.trim().toUpperCase();
+    const cleanGVoter = gVoterId.trim().toUpperCase();
+    const cleanGMob = gMobile.replace(/\D/g, '').slice(-10);
+    if (!/^\d{12}$/.test(cleanGAadhaar)) return setError('Valid 12-digit Guarantor Aadhaar number is mandatory');
+    const mAadhaar = String(member.aadhaar || '').replace(/\D/g, '');
+    const mPan = String(member.pan || '').trim().toUpperCase();
+    const mVoter = String(member.voterId || '').trim().toUpperCase();
+    const mMob = String(member.mobile || '').replace(/\D/g, '').slice(-10);
+    if (mAadhaar.length === 12 && cleanGAadhaar === mAadhaar) return setError('Duplicate: Guarantor Aadhaar cannot be the same as Member Aadhaar');
+    if (cleanGPan && mPan && cleanGPan === mPan) return setError('Duplicate: Guarantor PAN cannot be the same as Member PAN');
+    if (cleanGVoter && mVoter && cleanGVoter === mVoter) return setError('Duplicate: Guarantor Voter Card cannot be the same as Member Voter Card');
+    if (cleanGMob && mMob && cleanGMob === mMob) return setError('Duplicate: Guarantor Mobile number cannot be the same as Member Mobile number');
 
     // Point 14 Mandatory (M) validations for Requisition:
     if (!gPhoto) return setError('Guarantor Photo (M) is mandatory');
