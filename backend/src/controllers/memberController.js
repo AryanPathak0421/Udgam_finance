@@ -2239,22 +2239,33 @@ export async function synopsis(req, res) {
         by: l.actorEmail || '',
         changes: Array.isArray(l.after?.changes) ? l.after.changes : (l.after?.changed || []).map((f) => ({ field: f, from: '', to: '' })),
       })),
-    npaVisitPhotos: (
-      await NpaVisitPhoto.find({ $or: [{ member: m._id }, { memberCode: m.code }] })
+    npaVisitPhotos: await (async () => {
+      const npaRows = await NpaVisitPhoto.find({ $or: [{ member: m._id }, { memberCode: m.code }] })
         .sort({ createdAt: -1 })
         .limit(50)
-        .lean()
-    ).map((p) => ({
-      id: p._id,
-      loanId: p.loanId || '',
-      photo: p.photo || '',
-      visitDate: p.visitDate || '',
-      visitTime: p.visitTime || '',
-      employeeCode: p.employeeCode || '',
-      employeeName: p.employeeName || '',
-      remark: p.remark || '',
-      createdAt: p.createdAt,
-    })),
+        .lean();
+      const missingNameCodes = [...new Set(npaRows.filter((p) => !p.employeeName && p.employeeCode).map((p) => String(p.employeeCode).trim().toUpperCase()))];
+      const staffNameMap = new Map();
+      if (missingNameCodes.length) {
+        const [emps, users] = await Promise.all([
+          Employee.find({ employeeCode: { $in: missingNameCodes }, isDeleted: false }).select('employeeCode name').lean(),
+          User.find({ employeeCode: { $in: missingNameCodes } }).select('employeeCode name').lean(),
+        ]);
+        users.forEach((u) => u.employeeCode && u.name && staffNameMap.set(String(u.employeeCode).toUpperCase(), u.name));
+        emps.forEach((e) => e.employeeCode && e.name && staffNameMap.set(String(e.employeeCode).toUpperCase(), e.name));
+      }
+      return npaRows.map((p) => ({
+        id: p._id,
+        loanId: p.loanId || '',
+        photo: p.photo || '',
+        visitDate: p.visitDate || '',
+        visitTime: p.visitTime || '',
+        employeeCode: p.employeeCode || '',
+        employeeName: p.employeeName || staffNameMap.get(String(p.employeeCode || '').trim().toUpperCase()) || '',
+        remark: p.remark || '',
+        createdAt: p.createdAt,
+      }));
+    })(),
   });
 }
 
