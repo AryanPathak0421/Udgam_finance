@@ -1910,7 +1910,18 @@ async function memberGroups(memberId) {
 
 /** Everything about one member in one response: profile, documents, KYC, guarantor, nominee, history, activity. */
 export async function synopsis(req, res) {
-  const m = await Member.findOne({ _id: mongoose.isValidObjectId(req.params.id) ? req.params.id : null, isDeleted: false, ...branchFilter(req.user) })
+  const id = mongoose.isValidObjectId(req.params.id) ? req.params.id : null;
+  const userBranchIds = (req.user.branches || []).map((b) => new mongoose.Types.ObjectId(String(b)));
+  const scope = isAdmin(req.user)
+    ? {}
+    : {
+        $or: [
+          branchFilter(req.user),
+          { isBlocked: true },
+          ...(userBranchIds.length ? [{ 'blockRequest.requestedBranch': { $in: userBranchIds } }] : []),
+        ],
+      };
+  const m = await Member.findOne({ _id: id, isDeleted: false, ...scope })
     .select(`${KYC_PROJECTION} ${PARTY_PHOTOS} ${HISTORY_PHOTOS}`)
     .populate(POPULATE);
   if (!m) throw new HttpError(404, 'Member not found');
