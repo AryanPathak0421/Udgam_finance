@@ -84,8 +84,10 @@ export async function closeAllLoansForDeceasedMember({
 
     // Check if an active settlement already exists for this member on this loan
     const existing = await LoanSettlement.findOne({
-      loanPayment: p._id,
-      memberCode: line.code,
+      $or: [
+        { loanPayment: p._id, memberCode: line.code },
+        ...(p.loanId ? [{ loanId: p.loanId, memberCode: line.code }] : []),
+      ],
       status: { $in: ['active', 'pending'] },
     });
     if (existing) {
@@ -452,10 +454,11 @@ export async function listSettlements(req, res) {
     try {
       const pendingReqs = await DeathRequest.find({ status: 'pending' }).lean();
       for (const dReq of pendingReqs) {
+        if (dReq.deathType === 'guarantor' && !dReq.closeLoan) continue;
         const exists = await LoanSettlement.exists({
           $or: [
-            { receiptNo: dReq.receiptNo },
-            { memberCode: dReq.memberCode, status: 'pending', kind: 'death' },
+            ...(dReq.receiptNo ? [{ receiptNo: dReq.receiptNo }] : []),
+            { memberCode: dReq.memberCode, kind: 'death', status: { $in: ['active', 'pending'] } },
           ],
         });
         if (!exists) {

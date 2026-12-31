@@ -1,5 +1,7 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { api } from '../../api/client.js';
+import { useAuth } from '../../context/AuthContext.jsx';
+import { resetCgpayStatusCache } from '../../components/CgpayVerifyWidgets.jsx';
 import FormField from '../../components/ui/FormField.jsx';
 import ConfirmDialog from '../../components/ui/ConfirmDialog.jsx';
 import { DetailList, ErrorState, PageHeader, Spinner } from '../../components/ui/Feedback.jsx';
@@ -35,7 +37,11 @@ function validate(f) {
 }
 
 export default function CompanyProfile() {
+  const { user } = useAuth();
+  const isAdminUser = ['super_admin', 'admin'].includes(user?.role);
   const toast = useToast();
+  const [apiStatus, setApiStatus] = useState(null);
+  const [apiToggling, setApiToggling] = useState(false);
   const logoRef = useRef(null);
   const stampRef = useRef(null);
   const signRef = useRef(null);
@@ -170,6 +176,27 @@ export default function CompanyProfile() {
     }
   }
 
+  useEffect(() => {
+    if (!isAdminUser) return;
+    api.verify.status().then(setApiStatus).catch(() => {});
+  }, [isAdminUser]);
+
+  async function handleToggleApis() {
+    if (!apiStatus) return;
+    const next = !apiStatus.dbEnabled;
+    setApiToggling(true);
+    try {
+      const res = await api.verify.toggle(next);
+      resetCgpayStatusCache();
+      setApiStatus((prev) => ({ ...(prev || {}), ...res }));
+      toast.success(res.message || (next ? 'All APIs turned ON' : 'All APIs turned OFF'));
+    } catch (err) {
+      toast.error(err.message || 'Failed to update API toggle');
+    } finally {
+      setApiToggling(false);
+    }
+  }
+
   function cancel() {
     setErrors({});
     setForm(company ? { ...EMPTY, ...company } : EMPTY);
@@ -197,6 +224,31 @@ export default function CompanyProfile() {
 
       {!company && (
         <div className="notice">No company profile exists yet. Fill in the details below to create it.</div>
+      )}
+
+      {isAdminUser && apiStatus && (
+        <div className="panel" style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap', gap: 12, marginBottom: 14, borderLeft: `4px solid ${apiStatus.dbEnabled ? '#16a34a' : '#dc2626'}` }}>
+          <div>
+            <div style={{ fontWeight: 700, fontSize: '0.96rem' }}>
+              All Verification APIs (PAN, Aadhaar OKYC, Voter ID, GST, DL, RC, Bank, CIBIL)
+            </div>
+            <div className="muted small" style={{ marginTop: 2 }}>
+              Status:{' '}
+              <strong style={{ color: apiStatus.dbEnabled ? '#16a34a' : '#dc2626' }}>
+                {apiStatus.dbEnabled ? 'ON (Active)' : 'OFF (Disabled)'}
+              </strong>
+              {!apiStatus.envEnabled && ' · Server .env CGPEY_ENABLED=false'}
+            </div>
+          </div>
+          <button
+            type="button"
+            className={`btn ${apiStatus.dbEnabled ? 'danger-outline' : 'primary'}`}
+            disabled={apiToggling}
+            onClick={handleToggleApis}
+          >
+            {apiToggling ? 'Updating…' : apiStatus.dbEnabled ? 'Turn OFF All APIs' : 'Turn ON All APIs'}
+          </button>
+        </div>
       )}
 
       {!isEdit && company && (

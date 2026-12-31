@@ -4,6 +4,11 @@ import { api } from '../api/client.js';
 let cachedVerifyEnabled = null;
 let inFlightVerifyStatus = null;
 
+export function resetCgpayStatusCache() {
+  cachedVerifyEnabled = null;
+  inFlightVerifyStatus = null;
+}
+
 /**
  * Checks whether CGPey Verification / CIBIL APIs are enabled on the server (`CGPEY_ENABLED` in backend `.env`).
  * Returns `null` while loading, `true` when active, or `false` when disabled in `.env`.

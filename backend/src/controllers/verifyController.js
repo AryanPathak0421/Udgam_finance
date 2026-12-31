@@ -2,6 +2,8 @@ import mongoose from 'mongoose';
 import {
   isCgpayEnabled,
   isCgpayConfigured,
+  setDbCgpayEnabled,
+  getDbCgpayEnabled,
   verifyPanWithCgpay,
   verifyPanDetailedWithCgpay,
   verifyVoterIdWithCgpay,
@@ -16,16 +18,59 @@ import {
   fetchCreditReportWithCgpay,
 } from '../services/cgpayService.js';
 import { Member } from '../models/Member.js';
+import { Company } from '../models/Company.js';
+import { audit } from '../utils/audit.js';
+
+let dbFlagSynced = false;
+async function ensureDbCgpayFlag() {
+  if (dbFlagSynced) return;
+  try {
+    const comp = await Company.findOne().select('cgpayApisEnabled').lean();
+    if (comp && typeof comp.cgpayApisEnabled === 'boolean') {
+      setDbCgpayEnabled(comp.cgpayApisEnabled);
+    }
+    dbFlagSynced = true;
+  } catch {
+    // ignore startup/transient errors
+  }
+}
 
 /**
- * Check whether CGPey Verification / CIBIL APIs are enabled via .env
+ * Check whether CGPey Verification / CIBIL APIs are enabled via .env + Admin toggle
  * GET /api/verify/status
  */
 export async function verifyStatusController(_req, res) {
+  await ensureDbCgpayFlag();
   res.json({
     success: true,
     enabled: isCgpayConfigured(),
     cgpeyEnabled: isCgpayEnabled(),
+    dbEnabled: getDbCgpayEnabled(),
+    envEnabled: String(process.env.CGPEY_ENABLED ?? 'true').trim().toLowerCase() !== 'false',
+  });
+}
+
+/**
+ * Toggle all Verification / CGPey APIs ON or OFF from Admin UI
+ * PATCH /api/verify/toggle
+ */
+export async function toggleVerifyApisController(req, res) {
+  await ensureDbCgpayFlag();
+  const next = typeof req.body?.enabled === 'boolean' ? req.body.enabled : !getDbCgpayEnabled();
+  await Company.updateOne({}, { $set: { cgpayApisEnabled: next, updatedBy: req.user?._id } });
+  setDbCgpayEnabled(next);
+  dbFlagSynced = true;
+  await audit(req, {
+    action: 'verify.toggleApis',
+    entity: 'Company',
+    after: { cgpayApisEnabled: next },
+  }).catch(() => {});
+  res.json({
+    success: true,
+    enabled: isCgpayConfigured(),
+    cgpeyEnabled: isCgpayEnabled(),
+    dbEnabled: next,
+    message: next ? 'All Verification APIs turned ON' : 'All Verification APIs turned OFF',
   });
 }
 

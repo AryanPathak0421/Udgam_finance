@@ -18,6 +18,7 @@ const companySchema = new mongoose.Schema(
     logoImage: { type: String }, // the company logo (letterhead of the salary slip and the letters), same rules as the stamp
     stampImage: { type: String }, // data URL (png/jpeg), size-limited by the controller
     signatureImage: { type: String }, // authorised signatory signature, same rules as the stamp
+    cgpayApisEnabled: { type: Boolean, default: true },
     updatedBy: { type: mongoose.Schema.Types.ObjectId, ref: 'User' },
   },
   { timestamps: true }

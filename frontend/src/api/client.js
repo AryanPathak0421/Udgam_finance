@@ -799,6 +799,7 @@ export const api = {
   },
   verify: {
     status: () => request('/verify/status'),
+    toggle: (enabled) => request('/verify/toggle', { method: 'PATCH', body: { enabled } }),
     pan: (pan, checkDuplicate = false, detailed = false) => request('/verify/pan', { method: 'POST', body: { pan, checkDuplicate, detailed } }),
     panDetailed: (pan) => request('/verify/pan-detailed', { method: 'POST', body: { pan } }),
     voterId: (voterId) => request('/verify/voter-id', { method: 'POST', body: { voterId } }),

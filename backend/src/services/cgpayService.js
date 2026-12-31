@@ -15,7 +15,11 @@ const getHeaders = () => ({
   'x-secret-key': getSecretKey(),
 });
 
-export const isCgpayEnabled = () => String(process.env.CGPEY_ENABLED ?? 'true').trim().toLowerCase() !== 'false';
+let dbCgpayEnabled = true;
+export const setDbCgpayEnabled = (enabled) => { dbCgpayEnabled = enabled !== false; };
+export const getDbCgpayEnabled = () => dbCgpayEnabled;
+
+export const isCgpayEnabled = () => dbCgpayEnabled && String(process.env.CGPEY_ENABLED ?? 'true').trim().toLowerCase() !== 'false';
 export const isCgpayConfigured = () => isCgpayEnabled() && Boolean(getMerchantId() && getApiKey() && getSecretKey());
 const isBypassEnabled = () => isCgpayEnabled() && process.env.ALLOW_KYC_VERIFICATION_BYPASS === 'true';
 
