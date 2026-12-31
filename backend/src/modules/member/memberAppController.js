@@ -234,7 +234,10 @@ export async function sendLoginOtp(req, res) {
   if (!mem.isActive || mem.isBlocked) throw new HttpError(403, 'Account is inactive or blocked');
 
   const { otp, challengeId } = await issueOtp(`member_login_${mem._id}`, { ttlSec: 300 });
-  await sendSms({ to: mem.mobile, type: 'otp', otp, text: `Dear customer your OTP is ${otp} for mobile number verification. UDGAM URBAN and GRAMIN MICROFINANCE` }).catch((err) => console.warn('[member login otp] SMS failed:', err.message));
+  const smsRes = await sendSms({ to: mem.mobile, type: 'otp', otp, text: `Dear customer your OTP is ${otp} for mobile number verification. UDGAM URBAN and GRAMIN MICROFINANCE` });
+  if (!smsRes?.sent && !smsRes?.dev) {
+    throw new HttpError(502, smsRes?.error ? `OTP SMS failed: ${smsRes.error}` : 'Failed to send OTP SMS. Please try again.');
+  }
   res.json({
     status: 'ok',
     message: `OTP sent successfully to registered mobile ${maskPhone(mem.mobile)}`,
@@ -282,7 +285,13 @@ export async function forgotMemberMpinSendOtp(req, res) {
   if (!mem.mobile) throw new HttpError(400, 'No mobile number registered with this member');
 
   const { otp, challengeId } = await issueOtp(`member_mpin_reset_${mem._id}`, { ttlSec: 300 });
-  await sendSms({ to: mem.mobile, type: 'password', name: mem.name, otp, text: `Your Udgam Member App mPIN reset OTP is ${otp}. Valid for 5 minutes.` }).catch((err) => console.warn('[member mpin otp] SMS failed:', err.message));
+  let smsRes = await sendSms({ to: mem.mobile, type: 'password', name: mem.name, otp, text: `Dear ${mem.name || 'User'}, your OTP is ${otp} for Change password. UDGAM URBAN AND GRAMIN MICRO` });
+  if (!smsRes?.sent && !smsRes?.dev) {
+    smsRes = await sendSms({ to: mem.mobile, type: 'otp', otp, text: `Dear customer your OTP is ${otp} for mobile number verification. UDGAM URBAN and GRAMIN MICROFINANCE` });
+  }
+  if (!smsRes?.sent && !smsRes?.dev) {
+    throw new HttpError(502, smsRes?.error ? `OTP SMS failed: ${smsRes.error}` : 'Failed to send OTP SMS. Please try again.');
+  }
   res.json({
     status: 'ok',
     message: `OTP sent successfully to registered mobile ${maskPhone(mem.mobile)}`,
