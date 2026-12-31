@@ -792,8 +792,14 @@ export default function EmployeeMemberSynopsis() {
 
           {/* Update Phone Modal Sheet */}
           {phoneModal && (
-            <div className="emp-modal-overlay" onClick={() => setPhoneModal(false)}>
-              <div className="emp-modal-sheet" onClick={(e) => e.stopPropagation()} style={{ maxHeight: '90vh', overflowY: 'auto' }}>
+            <div
+              onClick={() => setPhoneModal(false)}
+              style={{ position: 'fixed', inset: 0, background: 'rgba(15, 23, 42, 0.6)', zIndex: 9999, display: 'flex', alignItems: 'center', justifyContent: 'center', padding: 16 }}
+            >
+              <div
+                onClick={(e) => e.stopPropagation()}
+                style={{ background: 'var(--emp-card-bg, #fff)', color: 'var(--emp-text, #0f172a)', borderRadius: 14, padding: 18, width: '100%', maxWidth: 440, maxHeight: '90vh', overflowY: 'auto', boxShadow: '0 20px 25px -5px rgba(0,0,0,0.2)' }}
+              >
                 <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: 12 }}>
                   <h3 style={{ margin: 0, fontSize: '1rem', fontWeight: 800 }}>Update Phone Number</h3>
                   <button type="button" onClick={() => setPhoneModal(false)} style={{ background: 'none', border: 'none', fontSize: '1.2rem', cursor: 'pointer' }}>✕</button>
