@@ -78,6 +78,13 @@ const maskAadhaar = (a) => (a ? `XXXXXXXX${a.slice(-4)}` : '');
 const maskPan = (p) => (p ? `${p.slice(0, 2)}XXXXX${p.slice(-3)}` : '');
 const dateOnly = (d) => (d ? d.toISOString().slice(0, 10) : null);
 
+const branchIdOf = (b) => String(b?._id || b?.id || b || '');
+const userBranchObjectIds = (user) =>
+  (user?.branches || [])
+    .map(branchIdOf)
+    .filter((id) => mongoose.isValidObjectId(id))
+    .map((id) => new mongoose.Types.ObjectId(id));
+
 const present = (m, user, { detail = false } = {}) => {
   const full = MANAGERS.includes(user.role);
   const out = {
@@ -118,9 +125,9 @@ const present = (m, user, { detail = false } = {}) => {
           adminDecidedByCode: m.blockRequest.adminDecidedByCode || '',
           adminDecidedAt: m.blockRequest.adminDecidedAt || null,
           canAct:
-            isAdmin(req.user) ||
+            isAdmin(user) ||
             !m.blockRequest.requestedBranch ||
-            (req.user?.branches || []).map(String).includes(String(m.blockRequest.requestedBranch)),
+            (user?.branches || []).map(branchIdOf).includes(String(m.blockRequest.requestedBranch)),
         }
       : m.blockRequest?.status === 'rejected' && m.blockRequest?.rejectReason
         ? {
@@ -885,7 +892,7 @@ export async function listMembers(req, res) {
   if (req.query.blocked === 'true') {
     await syncFullSecurityReturnBlocks(crossBranch ? {} : branchScope);
   }
-  const userBranchIds = (req.user.branches || []).map((b) => new mongoose.Types.ObjectId(String(b)));
+  const userBranchIds = userBranchObjectIds(req.user);
   const filter = { isDeleted: false };
   if (crossBranch) {
     filter.$or = [
@@ -1649,7 +1656,7 @@ export async function setBlocked(req, res) {
     }
     const targetBranchId = m.blockRequest.requestedBranch || m.branch;
     if (!adminUser) {
-      const allowedBranches = (req.user.branches || []).map(String);
+      const allowedBranches = (req.user.branches || []).map(branchIdOf);
       if (!allowedBranches.includes(String(targetBranchId))) {
         throw new HttpError(403, 'Only the concerned branch or Admin can approve/reject this request');
       }
@@ -1801,7 +1808,7 @@ export async function setBlocked(req, res) {
   // Non-admin branch users raise a request for Admin approval
   if (!adminUser || req.body?.request === true) {
     const byCode = await staffId(req.user);
-    const reqBranchId = req.user.branches?.[0] || m.branch;
+    const reqBranchId = branchIdOf(req.user.branches?.[0]) || m.branch;
     const reqBranchDoc = reqBranchId ? await Branch.findById(reqBranchId).select('name code').lean() : null;
     m.blockRequest = {
       action,
@@ -1911,7 +1918,7 @@ async function memberGroups(memberId) {
 /** Everything about one member in one response: profile, documents, KYC, guarantor, nominee, history, activity. */
 export async function synopsis(req, res) {
   const id = mongoose.isValidObjectId(req.params.id) ? req.params.id : null;
-  const userBranchIds = (req.user.branches || []).map((b) => new mongoose.Types.ObjectId(String(b)));
+  const userBranchIds = userBranchObjectIds(req.user);
   const scope = isAdmin(req.user)
     ? {}
     : {
