@@ -1153,6 +1153,7 @@ function RequisitionForm({ kind }) {
                     <div className="detail-label" style={{ marginBottom: 6 }}>Aadhaar Link OTP (CGPey OKYC)</div>
                     <InlineAadhaarOkyc
                       memberId={picked.id}
+                      alwaysShow
                       buttonLabel="Verify Aadhaar OTP"
                       onVerified={(aData) => {
                         setOkycVerified(true);
@@ -1290,6 +1291,7 @@ function RequisitionForm({ kind }) {
                     <div style={{ marginTop: 6 }}>
                       <InlineAadhaarOkyc
                         aadhaarNumber={biz.guarantorAadhaar}
+                        alwaysShow
                         buttonLabel="Send Guarantor Aadhaar OTP"
                         onVerified={(aData) => {
                           setGOkycVerified(true);
