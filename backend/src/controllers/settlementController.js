@@ -101,12 +101,15 @@ export async function closeAllLoansForDeceasedMember({
     }
 
     let outstandingPaise = 0;
+    let alreadySettled = false;
     try {
       const st = await borrowerState(p, line, settledOn || startOfToday());
       outstandingPaise = st.totals?.outstanding || 0;
+      alreadySettled = Boolean(st.settled) || !st.left?.length;
     } catch {
       outstandingPaise = line.amountPaise || 0;
     }
+    if (alreadySettled || outstandingPaise <= 0) continue;
 
     const receiptNo = await generateCode('settlementReceipt').catch(() => `DTH-${Date.now().toString().slice(-8)}`);
     const autoSettlement = await LoanSettlement.create({
@@ -594,28 +597,34 @@ export async function approveDeathSettlement(req, res) {
 
   syncSettlementGroup(s.group);
 
-  // Close ALL other active loans of this member across the software
+  const isGuarantorDemise =
+    String(s.remark || '').includes('[Guarantor Demise') ||
+    String(s.memberName || '').includes('(Guarantor:');
+
+  // Close ALL other active loans of this member across the software (only for member death, not guarantor death)
   let siblingLoansClosed = [];
-  try {
-    siblingLoansClosed = await closeAllLoansForDeceasedMember({
-      memberId: s.member,
-      memberCode: s.memberCode,
-      settledOn,
-      deathDate: s.deathDate,
-      certificate: s.certificate,
-      deathPhotos: s.deathPhotos,
-      houseVisitPhoto: s.houseVisitPhoto,
-      sourceReceiptNo: s.receiptNo,
-      verifier: s.verifier,
-      user: req.user,
-      primaryLoanPaymentId: s.loanPayment,
-    });
-  } catch (siblingErr) {
-    console.error('Error closing sibling loans on death approval:', siblingErr);
+  if (!isGuarantorDemise) {
+    try {
+      siblingLoansClosed = await closeAllLoansForDeceasedMember({
+        memberId: s.member,
+        memberCode: s.memberCode,
+        settledOn,
+        deathDate: s.deathDate,
+        certificate: s.certificate,
+        deathPhotos: s.deathPhotos,
+        houseVisitPhoto: s.houseVisitPhoto,
+        sourceReceiptNo: s.receiptNo,
+        verifier: s.verifier,
+        user: req.user,
+        primaryLoanPaymentId: s.loanPayment,
+      });
+    } catch (siblingErr) {
+      console.error('Error closing sibling loans on death approval:', siblingErr);
+    }
   }
 
   let blocked = false;
-  if (s.member) {
+  if (s.member && !isGuarantorDemise) {
     try {
       const m = await Member.findById(s.member).select('isBlocked');
       if (m && !m.isBlocked) {
