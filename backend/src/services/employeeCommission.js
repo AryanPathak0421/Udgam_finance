@@ -130,61 +130,81 @@ async function activity(type, p) {
     ]);
   } else if (type in KIND) {
     const kind = KIND[type];
-    rows = await LoanPayment.aggregate([
-      { $match: { status: 'paid', paidOn: range, ...(kind ? { $or: [{ loanType: kind }, { kind }] } : {}) } },
-      {
-        $lookup: {
-          from: 'loanrequisitions',
-          localField: 'requisition',
-          foreignField: '_id',
-          as: 'reqDoc',
-        },
-      },
-      {
-        $project: {
-          empCode: {
-            $toUpper: {
-              $trim: {
-                input: {
-                  $ifNull: [
-                    '$employeeCode',
-                    {
-                      $ifNull: [
-                        '$createdByCode',
-                        { $ifNull: [{ $arrayElemAt: ['$reqDoc.employeeCode', 0] }, ''] },
-                      ],
-                    },
-                  ],
-                },
-              },
-            },
-          },
-          branch: {
-            $ifNull: [
-              '$branch',
-              { $arrayElemAt: ['$reqDoc.branch', 0] },
+    const lpRows = await LoanPayment.find({
+      status: 'paid',
+      paidOn: range,
+      ...(kind ? { $or: [{ loanType: kind }, { kind }] } : {}),
+    })
+      .populate('requisition', 'employeeCode branch')
+      .select('employeeCode createdByCode branch requisition lines totalAmountPaise paidOn createdAt')
+      .lean();
+
+    const memberIds = [];
+    const memberCodes = [];
+    for (const lp of lpRows) {
+      for (const l of lp.lines || []) {
+        if (l.member) memberIds.push(l.member);
+        if (l.code) memberCodes.push(String(l.code).trim().toUpperCase());
+      }
+    }
+    const uniqMemberIds = [...new Set(memberIds.map(String))];
+    const uniqMemberCodes = [...new Set(memberCodes)];
+
+    const [memberDocs, allMemberLoans] = await Promise.all([
+      uniqMemberIds.length
+        ? Member.find({ _id: { $in: uniqMemberIds } }).select('code previousLoanAmount').lean()
+        : [],
+      uniqMemberIds.length || uniqMemberCodes.length
+        ? LoanPayment.find({
+            status: 'paid',
+            $or: [
+              ...(uniqMemberIds.length ? [{ 'lines.member': { $in: uniqMemberIds } }] : []),
+              ...(uniqMemberCodes.length ? [{ 'lines.code': { $in: uniqMemberCodes } }] : []),
             ],
-          },
-          lines: 1,
-          totalAmountPaise: 1,
-        },
-      },
-      {
-        $group: {
-          _id: { code: '$empCode', branch: '$branch' },
-          count: {
-            $sum: {
-              $cond: [
-                { $gt: [{ $size: { $ifNull: ['$lines', []] } }, 0] },
-                { $size: { $ifNull: ['$lines', []] } },
-                1,
-              ],
-            },
-          },
-          amount: { $sum: { $ifNull: ['$totalAmountPaise', 0] } },
-        },
-      },
+          })
+            .select('_id paidOn createdAt lines.member lines.code')
+            .sort({ paidOn: 1, createdAt: 1, _id: 1 })
+            .lean()
+        : [],
     ]);
+
+    const prevLoanAmtById = new Map(memberDocs.map((m) => [String(m._id), Number(m.previousLoanAmount || 0)]));
+    const firstLoanByMemberKey = new Map();
+    for (const loan of allMemberLoans) {
+      for (const l of loan.lines || []) {
+        const mKey = l.member ? `id:${String(l.member)}` : (l.code ? `code:${String(l.code).trim().toUpperCase()}` : '');
+        if (mKey && !firstLoanByMemberKey.has(mKey)) {
+          firstLoanByMemberKey.set(mKey, String(loan._id));
+        }
+        if (l.code) {
+          const cKey = `code:${String(l.code).trim().toUpperCase()}`;
+          if (!firstLoanByMemberKey.has(cKey)) firstLoanByMemberKey.set(cKey, String(loan._id));
+        }
+      }
+    }
+
+    const grouped = new Map();
+    for (const lp of lpRows) {
+      const empCode = String(lp.employeeCode || lp.createdByCode || lp.requisition?.employeeCode || '').trim().toUpperCase();
+      const br = lp.branch || lp.requisition?.branch || '';
+      if (!empCode) continue;
+      const key = `${empCode}|${br ? String(br) : ''}`;
+      for (const l of lp.lines || []) {
+        const mId = l.member ? String(l.member) : '';
+        const mCode = l.code ? String(l.code).trim().toUpperCase() : '';
+        const hasPrevLegacy = mId ? (prevLoanAmtById.get(mId) || 0) > 0 : false;
+        const firstId = (mId && firstLoanByMemberKey.get(`id:${mId}`)) || (mCode && firstLoanByMemberKey.get(`code:${mCode}`)) || '';
+        // New Member First Loan Rule: exclude the very first disbursed loan on a member code (unless legacy prior loan exists)
+        if (!hasPrevLegacy && (!firstId || firstId === String(lp._id))) {
+          continue;
+        }
+        if (!grouped.has(key)) grouped.set(key, { code: empCode, branch: br ? String(br) : '', count: 0, amount: 0 });
+        const bucket = grouped.get(key);
+        bucket.count += 1;
+        bucket.amount += Number(l.amountPaise || 0);
+      }
+    }
+    return [...grouped.values()];
   } else if (type === 'new_group_opening') {
     rows = await Group.aggregate([
       // a group counts from its opening date (an imported group has no creation date of its own)
@@ -296,26 +316,63 @@ async function loadRules(fyId) {
   if (!docs.length) {
     docs = [
       {
-        commissionFor: 'loan_disbursement',
-        basis: 'per_loan',
-        targetUnit: 'loans',
+        commissionFor: 'new_member_joining',
+        basis: 'per_member',
+        targetUnit: 'members',
         scope: 'own',
         rateAppliesTo: 'all',
         frequency: 'monthly',
         commissionType: 'fixed',
-        commissionValue: 5000,
+        commissionValue: 10000, // ₹100 per new member (one-time on joiningDate)
         targetFromPaise: 0,
+      },
+      {
+        commissionFor: 'loan_disbursement',
+        basis: 'per_loan',
+        targetUnit: 'loans',
+        scope: 'own',
+        rateAppliesTo: 'incremental',
+        frequency: 'monthly',
+        commissionType: 'fixed',
+        commissionValue: 5000, // ₹50 per loan for first 30 old-member loans
+        targetFromPaise: 1,
+        targetToPaise: 30,
+      },
+      {
+        commissionFor: 'loan_disbursement',
+        basis: 'per_loan',
+        targetUnit: 'loans',
+        scope: 'own',
+        rateAppliesTo: 'incremental',
+        frequency: 'monthly',
+        commissionType: 'fixed',
+        commissionValue: 10000, // ₹100 per loan from 31st old-member loan onwards
+        targetFromPaise: 31,
+        targetToPaise: null,
       },
       {
         commissionFor: 'group_loan_disbursement',
         basis: 'per_loan',
         targetUnit: 'loans',
         scope: 'own',
-        rateAppliesTo: 'all',
+        rateAppliesTo: 'incremental',
         frequency: 'monthly',
         commissionType: 'fixed',
         commissionValue: 5000,
-        targetFromPaise: 0,
+        targetFromPaise: 1,
+        targetToPaise: 30,
+      },
+      {
+        commissionFor: 'group_loan_disbursement',
+        basis: 'per_loan',
+        targetUnit: 'loans',
+        scope: 'own',
+        rateAppliesTo: 'incremental',
+        frequency: 'monthly',
+        commissionType: 'fixed',
+        commissionValue: 10000,
+        targetFromPaise: 31,
+        targetToPaise: null,
       },
       {
         commissionFor: 'collection',
