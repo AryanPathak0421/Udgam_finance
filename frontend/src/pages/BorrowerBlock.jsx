@@ -232,7 +232,7 @@ export default function BorrowerBlock() {
   const isAdminUser = ADMINS.includes(user?.role);
   const [decidingId, setDecidingId] = useState('');
 
-  const [data, setData] = useState({ items: [], total: 0, totalPages: 1, pendingRequests: 0, awaitingBranchRequests: 0 });
+  const [data, setData] = useState({ items: [], total: 0, totalPages: 1, pendingRequests: 0, awaitingBranchRequests: 0, unblockCreditedCount: 0 });
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState('');
   const [page, setPage] = useState(1);
@@ -254,7 +254,9 @@ export default function BorrowerBlock() {
               ? 'pending_request'
               : state === 'awaiting_branch'
                 ? 'awaiting_branch'
-                : '';
+                : state === 'unblock_credited'
+                  ? 'unblock_credited'
+                  : '';
       setData(await api.members.list({ page, limit: LIMIT, q, blocked, crossBranchBlocked: 'true' }));
     } catch (err) {
       setError(err.message);
@@ -278,6 +280,7 @@ export default function BorrowerBlock() {
             ['blocked', 'Blocked'],
             ...(isAdminUser ? [['pending_request', `Admin Pending (${data.pendingRequests || 0})`]] : []),
             ['awaiting_branch', `Branch Approval (${data.awaitingBranchRequests || 0})`],
+            ['unblock_credited', `Unblock Credited (${data.unblockCreditedCount || 0})`],
           ].map(([k, label]) => (
             <button
               key={k || 'all'}
@@ -298,6 +301,7 @@ export default function BorrowerBlock() {
             <option value="blocked">Blocked</option>
             {isAdminUser && <option value="pending_request">Admin Pending ({data.pendingRequests || 0})</option>}
             <option value="awaiting_branch">Branch Approval ({data.awaitingBranchRequests || 0})</option>
+            <option value="unblock_credited">Unblock Credited ({data.unblockCreditedCount || 0})</option>
           </select>
         </div>
 

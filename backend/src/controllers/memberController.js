@@ -911,6 +911,10 @@ export async function listMembers(req, res) {
     filter['blockRequest.status'] = 'awaiting_branch';
     if (!adminUser && userBranchIds.length) filter['blockRequest.requestedBranch'] = { $in: userBranchIds };
   }
+  if (req.query.blocked === 'unblock_credited') {
+    filter.unblockSecurityCredits = { $elemMatch: { isDeleted: { $ne: true } } };
+    if (!adminUser && userBranchIds.length) filter['unblockSecurityCredits.branch'] = { $in: userBranchIds };
+  }
   const q = asString(req.query.q);
   const search = memberSearchFilter(q);
   if (search) {
@@ -924,11 +928,15 @@ export async function listMembers(req, res) {
   const awaitingBranchScope = adminUser
     ? { isDeleted: false, 'blockRequest.status': 'awaiting_branch' }
     : { isDeleted: false, 'blockRequest.status': 'awaiting_branch', ...(userBranchIds.length ? { 'blockRequest.requestedBranch': { $in: userBranchIds } } : branchScope) };
-  const [items, total, pendingRequests, awaitingBranchRequests] = await Promise.all([
+  const creditedScope = adminUser
+    ? { isDeleted: false, unblockSecurityCredits: { $elemMatch: { isDeleted: { $ne: true } } } }
+    : { isDeleted: false, unblockSecurityCredits: { $elemMatch: { isDeleted: { $ne: true } } }, ...(userBranchIds.length ? { 'unblockSecurityCredits.branch': { $in: userBranchIds } } : branchScope) };
+  const [items, total, pendingRequests, awaitingBranchRequests, unblockCreditedCount] = await Promise.all([
     Member.find(filter).populate(POPULATE).sort({ createdAt: -1 }).skip(skip).limit(limit),
     Member.countDocuments(filter),
     Member.countDocuments({ isDeleted: false, ...branchScope, 'blockRequest.status': 'pending' }),
     Member.countDocuments(awaitingBranchScope),
+    Member.countDocuments(creditedScope),
   ]);
   const ids = items.map((m) => m._id);
   const [depAgg, wdAgg] = ids.length
@@ -968,6 +976,7 @@ export async function listMembers(req, res) {
     totalPages: Math.max(Math.ceil(total / limit), 1),
     pendingRequests,
     awaitingBranchRequests,
+    unblockCreditedCount,
   });
 }
 
