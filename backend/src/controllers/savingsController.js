@@ -599,7 +599,10 @@ export async function verifyWithdrawalOtp(req, res) {
   w.completedByCode = req.user.employeeCode || '';
   await w.save();
   if (w.kind === 'withdraw') {
-    await blockMemberOnSecurityReturn(w.member, w.receiptNo, req.user);
+    const bal = await balanceOf(req, w.member);
+    if (bal.depositedPaise > 0 && bal.availablePaise <= 0) {
+      await blockMemberOnSecurityReturn(w.member, w.receiptNo, req.user);
+    }
   }
   await w.populate(POPULATE);
   await audit(req, { action: 'securityWithdrawal.complete', entity: 'SecurityWithdrawal', entityId: w._id, after: { receiptNo: w.receiptNo, member: w.memberCode, kind: w.kind, amount: w.amountPaise / 100, emiReceipt: w.emiReceiptNo } });
@@ -626,7 +629,10 @@ export async function completeWithoutOtp(req, res) {
   // an OTP that was sent earlier can no longer be used
   if (w.otpChallenge) await OtpChallenge.updateOne({ _id: w.otpChallenge, consumedAt: { $exists: false } }, { $set: { consumedAt: new Date() } });
   if (w.kind === 'withdraw') {
-    await blockMemberOnSecurityReturn(w.member, w.receiptNo, req.user);
+    const bal = await balanceOf(req, w.member);
+    if (bal.depositedPaise > 0 && bal.availablePaise <= 0) {
+      await blockMemberOnSecurityReturn(w.member, w.receiptNo, req.user);
+    }
   }
   const fresh = await SecurityWithdrawal.findById(w._id).populate(POPULATE);
   await audit(req, { action: 'securityWithdrawal.completeWithoutOtp', entity: 'SecurityWithdrawal', entityId: w._id, after: { receiptNo: w.receiptNo, member: w.memberCode, kind: w.kind, amount: w.amountPaise / 100, remark: reason } });

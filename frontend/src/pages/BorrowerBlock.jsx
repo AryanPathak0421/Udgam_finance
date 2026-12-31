@@ -18,14 +18,18 @@ function ReasonDialog({ member, action, isRequest, onClose, onDone }) {
   const [error, setError] = useState('');
   const [busy, setBusy] = useState(false);
   const blocking = action === 'block';
+  const rejecting = action === 'reject';
 
   async function submit(e) {
     e.preventDefault();
     if (reason.trim().length < 3) return setError('Enter the reason (at least 3 characters)');
     setBusy(true);
     try {
-      const res = await api.members.setBlocked(member.id, { action, reason: reason.trim(), ...(isRequest ? { request: true } : {}) });
-      toast.success(res.message || (isRequest ? 'Request sent to Admin' : blocking ? 'Member blocked' : 'Member unblocked'));
+      const payload = rejecting
+        ? { decision: 'reject', reason: reason.trim() }
+        : { action, reason: reason.trim(), ...(isRequest ? { request: true } : {}) };
+      const res = await api.members.setBlocked(member.id, payload);
+      toast.success(res.message || (rejecting ? 'Request rejected' : isRequest ? 'Request sent to Admin' : blocking ? 'Member blocked' : 'Member unblocked'));
       onDone();
     } catch (err) {
       setError(err.errors?.reason || err.message);
@@ -34,28 +38,36 @@ function ReasonDialog({ member, action, isRequest, onClose, onDone }) {
     }
   }
 
+  const title = rejecting
+    ? `Reject ${member.blockRequest?.action || ''} request — ${member.name} (${member.code})`
+    : `${isRequest ? `Request ${blocking ? 'Block' : 'Unblock'}` : (blocking ? 'Block' : 'Unblock')} — ${member.name} (${member.code})`;
+
   return (
     <Modal
       open
-      title={`${isRequest ? `Request ${blocking ? 'Block' : 'Unblock'}` : (blocking ? 'Block' : 'Unblock')} — ${member.name} (${member.code})`}
+      title={title}
       onClose={onClose}
       busy={busy}
       footer={
         <>
           <button className="btn" onClick={onClose} disabled={busy}>Cancel</button>
-          <button className={`btn ${blocking ? 'danger-outline' : 'primary'}`} type="submit" form="block-form" disabled={busy}>
-            {busy ? 'Saving…' : isRequest ? 'Send Request to Admin' : (blocking ? 'Block member' : 'Unblock member')}
+          <button className={`btn ${blocking || rejecting ? 'danger-outline' : 'primary'}`} type="submit" form="block-form" disabled={busy}>
+            {busy ? 'Saving…' : rejecting ? 'Reject request' : isRequest ? 'Send Request to Admin' : (blocking ? 'Block member' : 'Unblock member')}
           </button>
         </>
       }
     >
       <form id="block-form" onSubmit={submit} noValidate>
-        {blocking ? (
+        {rejecting ? (
+          <p className="muted" style={{ marginTop: 0 }}>
+            Requested {member.blockRequest?.action || 'action'}: {member.blockRequest?.reason || '—'}
+          </p>
+        ) : blocking ? (
           <p className="muted" style={{ marginTop: 0 }}>A blocked borrower stays on record but must not be given new loans or services until unblocked.</p>
         ) : (
           <p className="muted" style={{ marginTop: 0 }}>Blocked for: {member.blockReason || '—'}</p>
         )}
-        <FormField id="reason" label="Reason" required error={error}>
+        <FormField id="reason" label={rejecting ? 'Reason for rejection' : 'Reason'} required error={error}>
           <input id="reason" value={reason} maxLength={200} autoFocus onChange={(e) => { setReason(e.target.value); setError(''); }} />
         </FormField>
       </form>
@@ -117,7 +129,8 @@ export default function BorrowerBlock() {
     setLoading(true);
     setError('');
     try {
-      setData(await api.members.list({ page, limit: LIMIT, q, blocked: state === 'blocked' ? 'true' : state === 'active' ? 'false' : '' }));
+      const blocked = state === 'blocked' ? 'true' : state === 'active' ? 'false' : state === 'pending_request' ? 'pending_request' : '';
+      setData(await api.members.list({ page, limit: LIMIT, q, blocked }));
     } catch (err) {
       setError(err.message);
     } finally {
@@ -133,12 +146,31 @@ export default function BorrowerBlock() {
     <>
       <PageHeader title="Borrower Block & Unblock" description="Filter by member code, then block or unblock a borrower. Every change is recorded with the reason." />
       <div className="panel">
+        <div className="tab-row" style={{ display: 'flex', flexWrap: 'wrap', gap: 8, marginBottom: 12 }}>
+          {[
+            ['', 'All members'],
+            ['active', 'Active'],
+            ['blocked', 'Blocked'],
+            ['pending_request', `Pending Requests (${data.pendingRequests || 0})`],
+          ].map(([k, label]) => (
+            <button
+              key={k || 'all'}
+              type="button"
+              className={`btn sm ${state === k ? 'primary' : ''}`}
+              style={k === 'pending_request' && (data.pendingRequests || 0) > 0 && state !== k ? { borderColor: '#d97706', color: '#b45309', fontWeight: 600 } : undefined}
+              onClick={() => setState(k)}
+            >
+              {label}
+            </button>
+          ))}
+        </div>
         <div className="toolbar">
           <input type="search" className="toolbar-search" placeholder="Search by name, member code, form ID, mobile, last 4 digits of Aadhaar or PAN (guarantor details too)" value={search} onChange={(e) => setSearch(e.target.value)} aria-label="Search member" />
           <select value={state} onChange={(e) => setState(e.target.value)} aria-label="Filter by status">
             <option value="">All members</option>
             <option value="active">Active</option>
             <option value="blocked">Blocked</option>
+            <option value="pending_request">Pending Requests ({data.pendingRequests || 0})</option>
           </select>
         </div>
 
@@ -168,6 +200,11 @@ export default function BorrowerBlock() {
                             Pending {m.blockRequest.action} request{m.blockRequest.requestedByCode ? ` by ${m.blockRequest.requestedByCode}` : ''}: {m.blockRequest.reason}
                           </div>
                         )}
+                        {m.blockRequest?.status === 'rejected' && m.blockRequest?.rejectReason && (
+                          <div className="small" style={{ marginTop: 4, color: '#b91c1c' }}>
+                            Last {m.blockRequest.action} request rejected: {m.blockRequest.rejectReason}
+                          </div>
+                        )}
                       </td>
                       <td data-label="Actions" className="actions-col">
                         <div className="row-actions">
@@ -194,15 +231,7 @@ export default function BorrowerBlock() {
                                   <button
                                     className="btn sm danger-outline"
                                     disabled={decidingId === m.id}
-                                    onClick={async () => {
-                                      setDecidingId(m.id);
-                                      try {
-                                        const r = await api.members.setBlocked(m.id, { decision: 'reject' });
-                                        toast.success(r.message || 'Request rejected');
-                                        load();
-                                      } catch (err) { toast.error(err.message); }
-                                      finally { setDecidingId(''); }
-                                    }}
+                                    onClick={() => setDialog({ type: 'reject', member: m })}
                                   >
                                     Reject
                                   </button>
@@ -233,7 +262,7 @@ export default function BorrowerBlock() {
         )}
       </div>
 
-      {(dialog?.type === 'block' || dialog?.type === 'unblock') && (
+      {(dialog?.type === 'block' || dialog?.type === 'unblock' || dialog?.type === 'reject') && (
         <ReasonDialog member={dialog.member} action={dialog.type} isRequest={Boolean(dialog.isRequest)} onClose={() => setDialog(null)} onDone={() => { setDialog(null); load(); }} />
       )}
       {dialog?.type === 'history' && <HistoryDialog member={dialog.member} onClose={() => setDialog(null)} />}

@@ -196,6 +196,10 @@ const memberSchema = new mongoose.Schema(
       requestedAt: Date,
       requestedBy: { type: mongoose.Schema.Types.ObjectId, ref: 'User' },
       requestedByCode: String,
+      rejectReason: String,
+      decidedAt: Date,
+      decidedBy: { type: mongoose.Schema.Types.ObjectId, ref: 'User' },
+      decidedByCode: String,
     },
     // The balance of NPA loans the company has written off (admin). The member stays blocked until the admin unblocks him; the balance can still be paid.
     writeOff: {

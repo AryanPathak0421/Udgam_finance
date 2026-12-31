@@ -19,6 +19,7 @@ import { AuditLog } from '../models/AuditLog.js';
 import { Group } from '../models/Group.js';
 import { LoanRequisition } from '../models/LoanRequisition.js';
 import { LoanPayment } from '../models/LoanPayment.js';
+import { SecurityWithdrawal } from '../models/SecurityWithdrawal.js';
 import { EmployeeTransfer } from '../models/EmployeeTransfer.js';
 import { CivilCheck } from '../models/CivilCheck.js';
 import { missingDetails, guarantorGaps } from '../utils/memberDetails.js';
@@ -795,18 +796,77 @@ function matchedVia(m, q) {
   return '';
 }
 
+async function syncFullSecurityReturnBlocks(branchScope) {
+  const withdrawnMemberIds = await SecurityWithdrawal.distinct('member', {
+    status: 'approved',
+    $or: [{ otpRequired: { $ne: true } }, { otpVerifiedAt: { $exists: true } }],
+  });
+  if (!withdrawnMemberIds.length) return;
+  const candidates = await Member.find({
+    _id: { $in: withdrawnMemberIds },
+    isDeleted: false,
+    isBlocked: { $ne: true },
+    'blockHistory.action': { $ne: 'unblock' },
+    ...branchScope,
+  })
+    .select('_id')
+    .lean();
+  if (!candidates.length) return;
+  const cIds = candidates.map((c) => c._id);
+  const [deposits, withdrawals] = await Promise.all([
+    LoanPayment.aggregate([
+      { $match: { status: 'paid', 'lines.member': { $in: cIds } } },
+      { $unwind: '$lines' },
+      { $match: { 'lines.member': { $in: cIds } } },
+      { $group: { _id: '$lines.member', total: { $sum: { $ifNull: ['$lines.securityPaise', 0] } } } },
+    ]),
+    SecurityWithdrawal.aggregate([
+      { $match: { member: { $in: cIds }, status: 'approved', $or: [{ otpRequired: { $ne: true } }, { otpVerifiedAt: { $exists: true } }] } },
+      { $group: { _id: '$member', total: { $sum: { $ifNull: ['$amountPaise', 0] } } } },
+    ]),
+  ]);
+  const depMap = new Map(deposits.map((d) => [String(d._id), d.total]));
+  const wdMap = new Map(withdrawals.map((w) => [String(w._id), w.total]));
+  const toBlockIds = cIds.filter((id) => {
+    const dep = depMap.get(String(id)) || 0;
+    const wd = wdMap.get(String(id)) || 0;
+    return dep > 0 && wd >= dep;
+  });
+  if (!toBlockIds.length) return;
+  await Member.updateMany(
+    { _id: { $in: toBlockIds }, isBlocked: { $ne: true } },
+    {
+      $set: { isBlocked: true },
+      $push: {
+        blockHistory: {
+          action: 'block',
+          reason: 'Full security return completed',
+          at: new Date(),
+          byCode: 'SYSTEM',
+        },
+      },
+    }
+  );
+}
+
 export async function listMembers(req, res) {
   const { page, limit, skip } = parsePaging(req.query, { defaultLimit: 25 });
-  const filter = { isDeleted: false, ...branchFilter(req.user) };
+  const branchScope = branchFilter(req.user);
+  if (req.query.blocked === 'true') {
+    await syncFullSecurityReturnBlocks(branchScope);
+  }
+  const filter = { isDeleted: false, ...branchScope };
   if (mongoose.isValidObjectId(req.query.branch)) filter.branch = req.query.branch;
   if (req.query.blocked === 'true') filter.isBlocked = true;
   if (req.query.blocked === 'false') filter.isBlocked = { $ne: true };
+  if (req.query.blocked === 'pending_request') filter['blockRequest.status'] = 'pending';
   const q = asString(req.query.q);
   const search = memberSearchFilter(q);
   if (search) Object.assign(filter, search);
-  const [items, total] = await Promise.all([
+  const [items, total, pendingRequests] = await Promise.all([
     Member.find(filter).populate(POPULATE).sort({ createdAt: -1 }).skip(skip).limit(limit),
     Member.countDocuments(filter),
+    Member.countDocuments({ isDeleted: false, ...branchScope, 'blockRequest.status': 'pending' }),
   ]);
   res.json({
     items: items.map((m) => ({ ...present(m, req.user), matchedVia: matchedVia(m, q) })),
@@ -814,6 +874,7 @@ export async function listMembers(req, res) {
     limit,
     total,
     totalPages: Math.max(Math.ceil(total / limit), 1),
+    pendingRequests,
   });
 }
 
@@ -1491,10 +1552,18 @@ export async function setBlocked(req, res) {
     const reqAction = m.blockRequest.action;
     const reqReason = m.blockRequest.reason || 'Approved request';
     if (decision === 'reject') {
+      const reason = asString(req.body?.reason);
+      if (reason.length < 3 || reason.length > 200) {
+        throw new HttpError(422, 'Please correct the highlighted fields', { reason: 'Enter the reason (3–200 characters)' });
+      }
       m.blockRequest.status = 'rejected';
+      m.blockRequest.rejectReason = reason;
+      m.blockRequest.decidedAt = new Date();
+      m.blockRequest.decidedBy = req.user._id;
+      m.blockRequest.decidedByCode = await staffId(req.user);
       m.updatedBy = req.user._id;
       await m.save();
-      await audit(req, { action: 'member.blockRequestReject', entity: 'Member', entityId: m._id, after: { code: m.code, action: reqAction } });
+      await audit(req, { action: 'member.blockRequestReject', entity: 'Member', entityId: m._id, after: { code: m.code, action: reqAction, reason } });
       return res.json({ message: 'Request rejected', isBlocked: m.isBlocked });
     }
     if (reqAction === 'block' && m.isBlocked) throw new HttpError(409, 'This member is already blocked');
