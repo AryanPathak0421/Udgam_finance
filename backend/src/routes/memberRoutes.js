@@ -2,7 +2,7 @@ import { Router } from 'express';
 import rateLimit from 'express-rate-limit';
 import { requireAuth, requireMenu, requireRole } from '../middleware/auth.js';
 import { asyncHandler as h } from '../utils/http.js';
-import { checkAccount, checkMemberDuplicate, memberOptions, districts, sendOtp, verifyOtp, createMember, listMembers, getMember, savePerson, employeeOptions, changeGuarantor, setBlocked, synopsis, updateMember, completeMember, pincodeInfo, ifscInfo, listKyc, getKyc, reviewKyc, reuploadKyc, sendPhoneUpdateOtp, requestPhoneUpdate, getJoiningFeeSettings, saveJoiningFeeSettings, deleteMember } from '../controllers/memberController.js';
+import { checkAccount, checkMemberDuplicate, memberOptions, districts, sendOtp, verifyOtp, createMember, listMembers, getMember, savePerson, employeeOptions, changeGuarantor, setBlocked, revertUnblockCredit, synopsis, updateMember, completeMember, pincodeInfo, ifscInfo, listKyc, getKyc, reviewKyc, reuploadKyc, sendPhoneUpdateOtp, requestPhoneUpdate, getJoiningFeeSettings, saveJoiningFeeSettings, deleteMember } from '../controllers/memberController.js';
 
 const router = Router();
 
@@ -36,6 +36,7 @@ router.post('/members/:id/kyc/reupload', requireAuth, requireRole(...CREATE), h(
 router.put('/members/:id/guarantor/change', requireAuth, requireMenu('/members/guarantor-change', 'view'), h(changeGuarantor));
 router.get('/members/:id/synopsis', requireAuth, requireRole(...READ), h(synopsis));
 router.post('/members/:id/block', requireAuth, requireRole(...READ), h(setBlocked));
+router.delete('/members/:id/unblock-credit/:creditId', requireAuth, requireRole(...REVIEWERS), h(revertUnblockCredit));
 router.post('/members/:id/phone-update/send-otp', requireAuth, requireRole(...CREATE), otpLimiter, h(sendPhoneUpdateOtp));
 router.post('/members/:id/phone-update/request', requireAuth, requireRole(...CREATE), h(requestPhoneUpdate));
 router.put('/members/:id/complete', requireAuth, requireRole(...CREATE), h(completeMember));

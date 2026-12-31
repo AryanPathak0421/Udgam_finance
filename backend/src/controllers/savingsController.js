@@ -65,7 +65,34 @@ const depositRow = (l, branch) => ({
 async function depositRows(req, { memberId } = {}) {
   const loans = await LoanPayment.aggregate([...depositStages(req, { memberId }), { $sort: { paidOn: -1, createdAt: -1, _id: -1 } }]);
   const branches = await branchesOf(loans);
-  return loans.map((l) => depositRow(l, branches.get(String(l.branch))));
+  const rows = loans.map((l) => depositRow(l, branches.get(String(l.branch))));
+  if (memberId) {
+    const m = await Member.findById(memberId).select('code name branch unblockSecurityCredits').lean();
+    const activeCredits = (m?.unblockSecurityCredits || []).filter((c) => !c.isDeleted && c.amountPaise > 0);
+    if (activeCredits.length) {
+      const creditBranches = await branchesOf(activeCredits.map((c) => ({ branch: c.branch || m.branch })));
+      for (const c of activeCredits) {
+        const b = creditBranches.get(String(c.branch || m.branch));
+        rows.unshift({
+          loanPaymentId: null,
+          loanId: 'UNBLOCK-CREDIT',
+          formId: '',
+          receiptNo: 'SEC-UNBLOCK',
+          date: iso(c.creditedAt),
+          member: m._id,
+          code: m.code,
+          name: m.name,
+          group: '',
+          branch: b ? { id: b._id, code: b.code, name: b.name } : null,
+          schemeName: 'Security Deposit on Unblock',
+          loanAmount: 0,
+          amountPaise: c.amountPaise,
+          amount: money(c.amountPaise),
+        });
+      }
+    }
+  }
+  return rows;
 }
 
 /** The members that have a security amount (the Security Withdrawal screen lists them, the search narrows the list): what they deposited and what is left. */
@@ -80,17 +107,29 @@ export async function securityMembers(req, res) {
   const rows = r?.items || [];
   const total = r?.total?.[0]?.n || 0;
   const ids = rows.map((x) => x._id).filter(Boolean);
-  const wd = ids.length
-    ? await SecurityWithdrawal.aggregate([{ $match: { member: { $in: ids }, status: { $in: ['pending', 'approved'] } } }, { $group: { _id: { m: '$member', s: '$status' }, t: { $sum: '$amountPaise' } } }])
-    : [];
+  const [wd, creditDocs] = await Promise.all([
+    ids.length
+      ? SecurityWithdrawal.aggregate([{ $match: { member: { $in: ids }, status: { $in: ['pending', 'approved'] } } }, { $group: { _id: { m: '$member', s: '$status' }, t: { $sum: '$amountPaise' } } }])
+      : [],
+    ids.length
+      ? Member.find({ _id: { $in: ids }, 'unblockSecurityCredits.0': { $exists: true } }).select('unblockSecurityCredits').lean()
+      : [],
+  ]);
+  const creditSum = new Map(
+    creditDocs.map((d) => [
+      String(d._id),
+      (d.unblockSecurityCredits || []).filter((c) => !c.isDeleted).reduce((t, c) => t + (c.amountPaise || 0), 0),
+    ])
+  );
   const sum = (m, s) => wd.find((x) => String(x._id.m) === String(m) && x._id.s === s)?.t || 0;
   const branches = await branchesOf(rows.map((x) => ({ branch: x.branch })));
   res.json({
     items: rows.map((x) => {
       const approved = sum(x._id, 'approved');
       const pending = sum(x._id, 'pending');
+      const totalDep = x.deposited + (creditSum.get(String(x._id)) || 0);
       const b = branches.get(String(x.branch));
-      return { id: x._id, code: x.code, name: x.name, branch: b ? { id: b._id, code: b.code, name: b.name } : null, loans: x.loans, deposited: money(x.deposited), withdrawn: money(approved), pending: money(pending), balance: money(Math.max(x.deposited - approved - pending, 0)) };
+      return { id: x._id, code: x.code, name: x.name, branch: b ? { id: b._id, code: b.code, name: b.name } : null, loans: x.loans, deposited: money(totalDep), withdrawn: money(approved), pending: money(pending), balance: money(Math.max(totalDep - approved - pending, 0)) };
     }),
     total, page, limit, totalPages: Math.max(Math.ceil(total / limit), 1),
   });
@@ -153,6 +192,9 @@ async function securityPosition(req, memberId) {
     pos.interestAll += interest;
     pos.byLoan.set(String(l._id), { closed, years, interestPaise: interest });
   }
+  const mDoc = await Member.findById(memberId).select('unblockSecurityCredits').lean();
+  const extraClosed = (mDoc?.unblockSecurityCredits || []).filter((c) => !c.isDeleted).reduce((t, c) => t + (c.amountPaise || 0), 0);
+  pos.closed += extraClosed;
   return pos;
 }
 

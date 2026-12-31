@@ -143,6 +143,7 @@ export const api = {
     complete: (id, data) => request(`/members/${id}/complete`, { method: 'PUT', body: data }),
     synopsis: (id) => request(`/members/${id}/synopsis`),
     setBlocked: (id, data) => request(`/members/${id}/block`, { method: 'POST', body: data }),
+    revertUnblockCredit: (id, creditId) => request(`/members/${id}/unblock-credit/${creditId}`, { method: 'DELETE' }),
     employees: (branch) => request(`/members/employees${qs({ branch })}`),
     checkAccount: (accountNumber, except) => request(`/members/check-account${qs({ accountNumber, except })}`),
     checkDuplicate: (field, value, except) => request(`/members/check-duplicate${qs({ field, value, except })}`),

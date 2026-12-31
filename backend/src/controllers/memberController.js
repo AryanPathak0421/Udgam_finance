@@ -20,6 +20,7 @@ import { Group } from '../models/Group.js';
 import { LoanRequisition } from '../models/LoanRequisition.js';
 import { LoanPayment } from '../models/LoanPayment.js';
 import { SecurityWithdrawal } from '../models/SecurityWithdrawal.js';
+import { CashEntry } from '../models/CashEntry.js';
 import { EmployeeTransfer } from '../models/EmployeeTransfer.js';
 import { CivilCheck } from '../models/CivilCheck.js';
 import { missingDetails, guarantorGaps } from '../utils/memberDetails.js';
@@ -104,15 +105,38 @@ const present = (m, user, { detail = false } = {}) => {
     isBlocked: Boolean(m.isBlocked),
     writeOff: m.writeOff?.totalPaise > 0 ? { total: m.writeOff.totalPaise / 100, paid: (m.writeOff.paidPaise || 0) / 100, due: (m.writeOff.totalPaise - (m.writeOff.paidPaise || 0)) / 100, at: m.writeOff.at, loans: (m.writeOff.loans || []).map((l) => ({ loanId: l.loanId, amount: (l.paise || 0) / 100, date: l.at, remark: l.remark || '' })), payments: (m.writeOff.payments || []).map((x) => ({ receiptNo: x.receiptNo, amount: (x.amountPaise || 0) / 100, date: x.paidOn, byCode: x.byCode || '' })) } : null,
     blockReason: m.isBlocked ? (m.blockHistory || []).filter((b) => b.action === 'block').slice(-1)[0]?.reason || '' : '',
-    blockRequest: m.blockRequest?.status === 'pending'
+    blockRequest: ['pending', 'awaiting_branch'].includes(m.blockRequest?.status)
       ? {
           action: m.blockRequest.action,
           reason: m.blockRequest.reason || '',
           status: m.blockRequest.status,
           requestedAt: m.blockRequest.requestedAt,
           requestedByCode: m.blockRequest.requestedByCode || '',
+          requestedBranch: m.blockRequest.requestedBranch ? String(m.blockRequest.requestedBranch) : '',
+          requestedBranchName: m.blockRequest.requestedBranchName || '',
+          securityAmount: (m.blockRequest.securityAmountPaise || 0) / 100,
+          adminDecidedByCode: m.blockRequest.adminDecidedByCode || '',
+          adminDecidedAt: m.blockRequest.adminDecidedAt || null,
         }
-      : null,
+      : m.blockRequest?.status === 'rejected' && m.blockRequest?.rejectReason
+        ? {
+            action: m.blockRequest.action,
+            status: 'rejected',
+            rejectReason: m.blockRequest.rejectReason,
+          }
+        : null,
+    activeUnblockCredit: (() => {
+      const c = (m.unblockSecurityCredits || []).filter((x) => !x.isDeleted).slice(-1)[0];
+      return c
+        ? {
+            id: String(c._id),
+            amount: (c.amountPaise || 0) / 100,
+            branchName: c.branchName || '',
+            creditedAt: c.creditedAt,
+            creditedByCode: c.creditedByCode || '',
+          }
+        : null;
+    })(),
     createdAt: m.createdAt,
   };
   if (detail) {
@@ -852,29 +876,87 @@ async function syncFullSecurityReturnBlocks(branchScope) {
 export async function listMembers(req, res) {
   const { page, limit, skip } = parsePaging(req.query, { defaultLimit: 25 });
   const branchScope = branchFilter(req.user);
+  const adminUser = isAdmin(req.user);
+  const crossBranch = req.query.crossBranchBlocked === 'true' && !adminUser;
   if (req.query.blocked === 'true') {
-    await syncFullSecurityReturnBlocks(branchScope);
+    await syncFullSecurityReturnBlocks(crossBranch ? {} : branchScope);
   }
-  const filter = { isDeleted: false, ...branchScope };
+  const userBranchIds = (req.user.branches || []).map((b) => new mongoose.Types.ObjectId(String(b)));
+  const filter = { isDeleted: false };
+  if (crossBranch) {
+    filter.$or = [
+      branchScope,
+      { isBlocked: true },
+      ...(userBranchIds.length ? [{ 'blockRequest.status': 'awaiting_branch', 'blockRequest.requestedBranch': { $in: userBranchIds } }] : []),
+    ];
+  } else {
+    Object.assign(filter, branchScope);
+  }
   if (mongoose.isValidObjectId(req.query.branch)) filter.branch = req.query.branch;
   if (req.query.blocked === 'true') filter.isBlocked = true;
   if (req.query.blocked === 'false') filter.isBlocked = { $ne: true };
   if (req.query.blocked === 'pending_request') filter['blockRequest.status'] = 'pending';
+  if (req.query.blocked === 'awaiting_branch') {
+    filter['blockRequest.status'] = 'awaiting_branch';
+    if (!adminUser && userBranchIds.length) filter['blockRequest.requestedBranch'] = { $in: userBranchIds };
+  }
   const q = asString(req.query.q);
   const search = memberSearchFilter(q);
-  if (search) Object.assign(filter, search);
-  const [items, total, pendingRequests] = await Promise.all([
+  if (search) {
+    if (filter.$or) {
+      filter.$and = [{ $or: filter.$or }, search];
+      delete filter.$or;
+    } else {
+      Object.assign(filter, search);
+    }
+  }
+  const awaitingBranchScope = adminUser
+    ? { isDeleted: false, 'blockRequest.status': 'awaiting_branch' }
+    : { isDeleted: false, 'blockRequest.status': 'awaiting_branch', ...(userBranchIds.length ? { 'blockRequest.requestedBranch': { $in: userBranchIds } } : branchScope) };
+  const [items, total, pendingRequests, awaitingBranchRequests] = await Promise.all([
     Member.find(filter).populate(POPULATE).sort({ createdAt: -1 }).skip(skip).limit(limit),
     Member.countDocuments(filter),
     Member.countDocuments({ isDeleted: false, ...branchScope, 'blockRequest.status': 'pending' }),
+    Member.countDocuments(awaitingBranchScope),
   ]);
+  const ids = items.map((m) => m._id);
+  const [depAgg, wdAgg] = ids.length
+    ? await Promise.all([
+        LoanPayment.aggregate([
+          { $match: { status: 'paid', 'lines.member': { $in: ids } } },
+          { $unwind: '$lines' },
+          { $match: { 'lines.member': { $in: ids } } },
+          { $group: { _id: '$lines.member', total: { $sum: { $ifNull: ['$lines.securityPaise', 0] } } } },
+        ]),
+        SecurityWithdrawal.aggregate([
+          { $match: { member: { $in: ids }, status: 'approved', $or: [{ otpRequired: { $ne: true } }, { otpVerifiedAt: { $exists: true } }] } },
+          { $group: { _id: '$member', total: { $sum: { $ifNull: ['$amountPaise', 0] } } } },
+        ]),
+      ])
+    : [[], []];
+  const depMap = new Map(depAgg.map((d) => [String(d._id), d.total]));
+  const wdMap = new Map(wdAgg.map((w) => [String(w._id), w.total]));
   res.json({
-    items: items.map((m) => ({ ...present(m, req.user), matchedVia: matchedVia(m, q) })),
+    items: items.map((m) => {
+      const creditDep = (m.unblockSecurityCredits || []).filter((c) => !c.isDeleted).reduce((t, c) => t + (c.amountPaise || 0), 0);
+      const dep = (depMap.get(String(m._id)) || 0) + creditDep;
+      const wd = wdMap.get(String(m._id)) || 0;
+      return {
+        ...present(m, req.user),
+        matchedVia: matchedVia(m, q),
+        securitySummary: {
+          deposited: dep / 100,
+          withdrawn: wd / 100,
+          balance: Math.max(dep - wd, 0) / 100,
+        },
+      };
+    }),
     page,
     limit,
     total,
     totalPages: Math.max(Math.ceil(total / limit), 1),
     pendingRequests,
+    awaitingBranchRequests,
   });
 }
 
@@ -1542,9 +1624,99 @@ export async function reuploadKyc(req, res) {
 // ---- block / unblock ---------------------------------------------------------------------------------
 /** Blocks or unblocks a borrower. A reason is required and every change is kept in the member's history. */
 export async function setBlocked(req, res) {
-  const m = await loadMemberFor(req);
   const adminUser = isAdmin(req.user);
   const decision = asString(req.body?.decision);
+  const actionInput = asString(req.body?.action);
+  if (!mongoose.isValidObjectId(req.params.id)) throw new HttpError(404, 'Member not found');
+  const allowCrossBranch =
+    adminUser ||
+    actionInput === 'unblock' ||
+    ['branch_approve', 'branch_reject'].includes(decision);
+  const m = await Member.findOne({
+    _id: req.params.id,
+    isDeleted: false,
+    ...(allowCrossBranch ? {} : branchFilter(req.user)),
+  });
+  if (!m) throw new HttpError(404, 'Member not found');
+
+  if (decision === 'branch_approve' || decision === 'branch_reject') {
+    if (m.blockRequest?.status !== 'awaiting_branch') {
+      throw new HttpError(409, 'No request awaiting branch approval for this member');
+    }
+    const targetBranchId = m.blockRequest.requestedBranch || m.branch;
+    if (!adminUser) {
+      const allowedBranches = (req.user.branches || []).map(String);
+      if (!allowedBranches.includes(String(targetBranchId))) {
+        throw new HttpError(403, 'Only the concerned branch or Admin can approve/reject this request');
+      }
+    }
+    const reqReason = m.blockRequest.reason || 'Approved unblock request';
+    if (decision === 'branch_reject') {
+      const reason = asString(req.body?.reason);
+      if (reason.length < 3 || reason.length > 200) {
+        throw new HttpError(422, 'Please correct the highlighted fields', { reason: 'Enter the reason (3–200 characters)' });
+      }
+      m.blockRequest.status = 'rejected';
+      m.blockRequest.rejectReason = reason;
+      m.blockRequest.decidedAt = new Date();
+      m.blockRequest.decidedBy = req.user._id;
+      m.blockRequest.decidedByCode = await staffId(req.user);
+      m.updatedBy = req.user._id;
+      await m.save();
+      await audit(req, { action: 'member.unblockBranchReject', entity: 'Member', entityId: m._id, after: { code: m.code, reason } });
+      return res.json({ message: 'Branch rejected the unblock request', isBlocked: m.isBlocked });
+    }
+
+    const amountPaise = m.blockRequest.securityAmountPaise || 0;
+    const byCode = await staffId(req.user);
+    if (amountPaise > 0) {
+      const cashEntry = await CashEntry.create({
+        branch: targetBranchId,
+        date: startOfToday(),
+        side: 'receive',
+        category: 'security_amount',
+        amountPaise,
+        mode: 'cash',
+        remark: `Security deposit on unblock — ${m.code} (${m.name})`,
+        enteredByCode: byCode,
+        createdBy: req.user._id,
+      });
+      m.unblockSecurityCredits.push({
+        amountPaise,
+        branch: targetBranchId,
+        branchName: m.blockRequest.requestedBranchName || '',
+        cashEntry: cashEntry._id,
+        creditedAt: new Date(),
+        creditedBy: req.user._id,
+        creditedByCode: byCode,
+        requestedByCode: m.blockRequest.requestedByCode || '',
+        approvedByAdminCode: m.blockRequest.adminDecidedByCode || '',
+      });
+    }
+    m.isBlocked = false;
+    m.blockHistory.push({
+      action: 'unblock',
+      reason: `${reqReason}${m.blockRequest.requestedByCode ? ` (Requested by ${m.blockRequest.requestedByCode})` : ''}${amountPaise > 0 ? ` | Security ₹${(amountPaise / 100).toLocaleString('en-IN')} credited & Cashbook updated` : ''}`,
+      at: new Date(),
+      by: req.user._id,
+      byCode,
+    });
+    m.blockRequest = undefined;
+    m.updatedBy = req.user._id;
+    await m.save();
+    await audit(req, {
+      action: 'member.unblock',
+      entity: 'Member',
+      entityId: m._id,
+      after: { code: m.code, securityAmount: amountPaise / 100, branch: String(targetBranchId), byCode },
+    });
+    return res.json({
+      message: amountPaise > 0
+        ? `Member unblocked, ₹${(amountPaise / 100).toLocaleString('en-IN')} security credited & Cashbook updated`
+        : 'Member unblocked',
+      isBlocked: m.isBlocked,
+    });
+  }
 
   if (decision === 'approve' || decision === 'reject') {
     if (!adminUser) throw new HttpError(403, 'Only Admin can approve or reject block/unblock requests');
@@ -1568,6 +1740,36 @@ export async function setBlocked(req, res) {
     }
     if (reqAction === 'block' && m.isBlocked) throw new HttpError(409, 'This member is already blocked');
     if (reqAction === 'unblock' && !m.isBlocked) throw new HttpError(409, 'This member is not blocked');
+
+    if (reqAction === 'unblock') {
+      const rawSec = req.body?.securityAmount;
+      const securityPaise = rawSec !== undefined && rawSec !== '' && rawSec !== null
+        ? toMinor(typeof rawSec === 'number' ? String(rawSec) : asString(rawSec))
+        : 0;
+      if (securityPaise === null || securityPaise < 0) {
+        throw new HttpError(422, 'Please correct the highlighted fields', { securityAmount: 'Enter a valid security amount (0 or more)' });
+      }
+      if (securityPaise > 0) {
+        m.blockRequest.status = 'awaiting_branch';
+        m.blockRequest.securityAmountPaise = securityPaise;
+        m.blockRequest.adminDecidedAt = new Date();
+        m.blockRequest.adminDecidedBy = req.user._id;
+        m.blockRequest.adminDecidedByCode = await staffId(req.user);
+        m.updatedBy = req.user._id;
+        await m.save();
+        await audit(req, {
+          action: 'member.unblockSentToBranch',
+          entity: 'Member',
+          entityId: m._id,
+          after: { code: m.code, securityAmount: securityPaise / 100, branch: m.blockRequest.requestedBranchName || String(m.blockRequest.requestedBranch || m.branch) },
+        });
+        return res.json({
+          message: `Security ₹${(securityPaise / 100).toLocaleString('en-IN')} saved and sent to branch for approval`,
+          isBlocked: m.isBlocked,
+        });
+      }
+    }
+
     m.isBlocked = reqAction === 'block';
     m.blockHistory.push({
       action: reqAction,
@@ -1583,7 +1785,7 @@ export async function setBlocked(req, res) {
     return res.json({ message: reqAction === 'block' ? 'Member blocked' : 'Member unblocked', isBlocked: m.isBlocked });
   }
 
-  const action = asString(req.body?.action);
+  const action = actionInput;
   const reason = asString(req.body?.reason);
   if (!['block', 'unblock'].includes(action)) throw new HttpError(422, 'Choose block or unblock');
   if (reason.length < 3 || reason.length > 200) {
@@ -1595,6 +1797,8 @@ export async function setBlocked(req, res) {
   // Non-admin branch users raise a request for Admin approval
   if (!adminUser || req.body?.request === true) {
     const byCode = await staffId(req.user);
+    const reqBranchId = req.user.branches?.[0] || m.branch;
+    const reqBranchDoc = reqBranchId ? await Branch.findById(reqBranchId).select('name code').lean() : null;
     m.blockRequest = {
       action,
       reason,
@@ -1602,13 +1806,15 @@ export async function setBlocked(req, res) {
       requestedAt: new Date(),
       requestedBy: req.user._id,
       requestedByCode: byCode,
+      requestedBranch: reqBranchId,
+      requestedBranchName: reqBranchDoc?.name || '',
     };
     m.updatedBy = req.user._id;
     await m.save();
-    await audit(req, { action: `member.${action}Request`, entity: 'Member', entityId: m._id, after: { code: m.code, reason, byCode } });
+    await audit(req, { action: `member.${action}Request`, entity: 'Member', entityId: m._id, after: { code: m.code, reason, byCode, branch: reqBranchDoc?.name || '' } });
     return res.json({
       requested: true,
-      message: `${action === 'block' ? 'Block' : 'Unblock'} request sent to Admin for approval`,
+      message: `${action === 'block' ? 'Block' : 'Unblock'} request sent to Head Office Admin for approval`,
       blockRequest: m.blockRequest,
       isBlocked: m.isBlocked,
     });
@@ -1621,6 +1827,41 @@ export async function setBlocked(req, res) {
   await m.save();
   await audit(req, { action: `member.${action}`, entity: 'Member', entityId: m._id, after: { code: m.code, reason } });
   res.json({ message: action === 'block' ? 'Member blocked' : 'Member unblocked', isBlocked: m.isBlocked });
+}
+
+export async function revertUnblockCredit(req, res) {
+  if (!isAdmin(req.user)) throw new HttpError(403, 'Only Admin can delete/revert an unblock security credit');
+  if (!mongoose.isValidObjectId(req.params.id)) throw new HttpError(404, 'Member not found');
+  const m = await Member.findOne({ _id: req.params.id, isDeleted: false });
+  if (!m) throw new HttpError(404, 'Member not found');
+  const credit = (m.unblockSecurityCredits || []).id(req.params.creditId);
+  if (!credit || credit.isDeleted) throw new HttpError(404, 'Unblock security credit not found or already reverted');
+
+  const byCode = await staffId(req.user);
+  credit.isDeleted = true;
+  credit.deletedAt = new Date();
+  credit.deletedBy = req.user._id;
+  credit.deletedByCode = byCode;
+  if (credit.cashEntry) {
+    await CashEntry.updateOne({ _id: credit.cashEntry }, { $set: { isDeleted: true } });
+  }
+  m.isBlocked = true;
+  m.blockHistory.push({
+    action: 'block',
+    reason: `Unblock & security deposit ₹${((credit.amountPaise || 0) / 100).toLocaleString('en-IN')} deleted/reverted by Admin (member declined loan)`,
+    at: new Date(),
+    by: req.user._id,
+    byCode,
+  });
+  m.updatedBy = req.user._id;
+  await m.save();
+  await audit(req, {
+    action: 'member.unblockReverted',
+    entity: 'Member',
+    entityId: m._id,
+    after: { code: m.code, amount: (credit.amountPaise || 0) / 100, byCode },
+  });
+  res.json({ message: 'Unblock & security credit deleted. Member is blocked again and Cashbook entry removed.', isBlocked: m.isBlocked });
 }
 
 // ---- borrower synopsis (A to Z) --------------------------------------------------------------------------
