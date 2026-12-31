@@ -108,7 +108,7 @@ export async function stockProducts(req, res) {
 /** What can be verified for a business / MSME requisition: the borrower's PAN and the Aadhaar OTP service. */
 export async function verificationStatus(req, res) {
   if (!mongoose.isValidObjectId(req.params.memberId)) throw new HttpError(404, 'Borrower not found');
-  const m = await Member.findOne({ _id: req.params.memberId, isDeleted: false, ...branchFilter(req.user) }).select('pan panVerifiedAt panHolderName panDetails name aadhaar aadhaarVerifiedAt aadhaarDetails voterId voterVerifiedAt voterDetails guarantor.aadhaar guarantor.aadhaarVerifiedAt guarantor.aadhaarDetails guarantor.pan guarantor.panVerifiedAt guarantor.panHolderName guarantor.panDetails');
+  const m = await Member.findOne({ _id: req.params.memberId, isDeleted: false, ...branchFilter(req.user) }).select('pan panVerifiedAt panHolderName panDetails name aadhaar aadhaarVerifiedAt aadhaarDetails voterId voterVerifiedAt voterDetails guarantor.name guarantor.mobile guarantor.aadhaar guarantor.aadhaarVerifiedAt guarantor.aadhaarDetails guarantor.pan guarantor.panVerifiedAt guarantor.panHolderName guarantor.panDetails');
   if (!m) throw new HttpError(404, 'Borrower not found');
   const fmt = m.pan ? checkPanFormat(m.pan) : { ok: false };
   let panDetails = m.panDetails || null;
@@ -161,7 +161,10 @@ export async function verificationStatus(req, res) {
       details: m.voterDetails || null,
     },
     guarantor: {
+      name: m.guarantor?.name || '',
+      mobile: m.guarantor?.mobile || '',
       aadhaarPresent: Boolean(m.guarantor?.aadhaar),
+      aadhaarNumber: m.guarantor?.aadhaar || '',
       aadhaarMasked: m.guarantor?.aadhaar ? `XXXX XXXX ${String(m.guarantor.aadhaar).slice(-4)}` : '',
       aadhaarVerified: Boolean(m.guarantor?.aadhaarVerifiedAt),
       aadhaarDetails: m.guarantor?.aadhaarDetails || null,

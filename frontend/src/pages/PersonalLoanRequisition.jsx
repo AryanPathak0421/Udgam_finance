@@ -571,6 +571,14 @@ function RequisitionForm({ kind }) {
       if (res?.voter?.details) {
         setVoterCheck({ busy: false, details: res.voter.details, error: '' });
       }
+      if (res?.guarantor) {
+        setBiz((x) => ({
+          ...x,
+          guarantorAadhaar: x.guarantorAadhaar || (res.guarantor.aadhaarNumber && /^\d{12}$/.test(res.guarantor.aadhaarNumber) ? res.guarantor.aadhaarNumber : ''),
+          guarantorPan: x.guarantorPan || res.guarantor.panNumber || '',
+          guarantorMobile: x.guarantorMobile || res.guarantor.mobile || '',
+        }));
+      }
       if (res?.guarantor?.aadhaarVerified) {
         setGOkycVerified(true);
         setGOkycData(res.guarantor.aadhaarDetails || null);
@@ -1252,7 +1260,14 @@ function RequisitionForm({ kind }) {
 
             {/* 3. Guarantor Verification & Photos */}
             <div className="panel" style={{ padding: 18, borderRadius: 12 }}>
-              <h3 className="section-title" style={{ marginBottom: 14 }}>3. Guarantor Verification &amp; Photos</h3>
+              <h3 className="section-title" style={{ marginBottom: 10 }}>3. Guarantor Verification &amp; Photos</h3>
+              {picked && (
+                <div className="small" style={{ marginBottom: 14, padding: '8px 12px', background: '#f8fafc', borderRadius: 8, border: '1px solid #e2e8f0' }}>
+                  <strong>Guarantor on Record:</strong> {detail?.borrower?.guarantor?.name || verif?.guarantor?.name || '—'} ·{' '}
+                  <strong>Aadhaar:</strong> {verif?.guarantor?.aadhaarMasked || (detail?.borrower?.guarantor?.aadhaar ? `XXXX XXXX ${String(detail.borrower.guarantor.aadhaar).slice(-4)}` : 'Not on record')} ·{' '}
+                  <strong>PAN:</strong> {verif?.guarantor?.panNumber || detail?.borrower?.guarantor?.pan || 'Not on record'}
+                </div>
+              )}
               <div className="form-grid" style={{ gap: 14 }}>
                 <FormField id="guarantorAadhaar" label="Guarantor Aadhaar number &amp; OKYC" required error={errors['business.guarantorAadhaar']} hint={verif?.guarantor?.aadhaarVerified ? 'Already verified on Member record' : '12-digit Aadhaar number of Guarantor (verify with Aadhaar OTP)'}>
                   <input
