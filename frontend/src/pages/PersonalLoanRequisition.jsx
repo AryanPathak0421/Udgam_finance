@@ -14,7 +14,7 @@ import { compressImage } from '../utils/image.js';
 import { EmployeeSelect, PhotoField } from './NewBorrower.jsx';
 import { ProductSchemeField } from './ProductSchemeField.jsx';
 import { todayIso } from '../utils/format.js';
-import { GstDetailsCard, InlineAadhaarOkyc, PanDetailsCard, VoterDetailsCard } from '../components/CgpayVerifyWidgets.jsx';
+import { AadhaarOkycCard, GstDetailsCard, InlineAadhaarOkyc, PanDetailsCard, VoterDetailsCard } from '../components/CgpayVerifyWidgets.jsx';
 
 const ADMINS = ['super_admin', 'admin'];
 const todayISO = () => todayIso();
@@ -403,6 +403,10 @@ function RequisitionForm({ kind }) {
   const [civilScore, setCivilScore] = useState('');
   const [biz, setBiz] = useState({ loanType: '', businessName: '', gstNumber: '', udgamNumber: '', civilScore: '', shopPhotos: ['', '', ''], shopOwnerPhoto: '', voterCardNumber: '', voterCardPhoto: '', guarantorBusinessHomePhotos: ['', ''], guarantorStandingPhoto: '', guarantorStaffSelfie: '', guarantorAadhaar: '', guarantorPan: '', guarantorMobile: '', guarantorOtpId: '', bankStatement: '', bankStatementName: '', itr: '', itrName: '', agreement: '', agreementName: '', udyamCertificate: '', udyamCertificateName: '' });
   const [gPanCheck, setGPanCheck] = useState({ busy: false, details: null, error: '' });
+  const [bPanInput, setBPanInput] = useState('');
+  const [bPanCheck, setBPanCheck] = useState({ busy: false, details: null, error: '' });
+  const [gOkycVerified, setGOkycVerified] = useState(false);
+  const [gOkycData, setGOkycData] = useState(null);
   const [otpId, setOtpId] = useState(''); // borrower's registered mobile OTP verified
   const [visitType, setVisitType] = useState(''); // personal / product: customer_business | customer_home
   const [visitPhotos, setVisitPhotos] = useState(['', '', '']); // personal / product: 2 home/business + 1 staff selfie
@@ -551,6 +555,10 @@ function RequisitionForm({ kind }) {
       setVerif(null);
       setOkycVerified(false);
       setOkycData(null);
+      setGOkycVerified(false);
+      setGOkycData(null);
+      setBPanInput('');
+      setBPanCheck({ busy: false, details: null, error: '' });
       setVoterCheck({ busy: false, details: null, error: '' });
       return;
     }
@@ -560,8 +568,48 @@ function RequisitionForm({ kind }) {
         setOkycVerified(true);
         setOkycData(res.aadhaar.details);
       }
+      if (res?.voter?.details) {
+        setVoterCheck({ busy: false, details: res.voter.details, error: '' });
+      }
+      if (res?.guarantor?.aadhaarVerified) {
+        setGOkycVerified(true);
+        setGOkycData(res.guarantor.aadhaarDetails || null);
+      }
+      if (res?.guarantor?.panDetails) {
+        setGPanCheck({ busy: false, details: res.guarantor.panDetails, error: '' });
+      }
     }).catch(() => setVerif(null));
   }, [isBusiness, isPersonal, picked]);
+
+  // Auto-verify Voter ID in Business / MSME when 10+ characters are present
+  useEffect(() => {
+    if (!isBusiness) return undefined;
+    const v = biz.voterCardNumber.trim().toUpperCase();
+    if (v.length < 10) return undefined;
+    if (voterCheck.details || voterCheck.busy) return undefined;
+    const t = setTimeout(() => {
+      setVoterCheck({ busy: true, details: null, error: '' });
+      api.verify.voterId(v)
+        .then((res) => setVoterCheck({ busy: false, details: res?.data || res, error: '' }))
+        .catch((err) => setVoterCheck({ busy: false, details: null, error: err.message || 'Voter ID verification failed' }));
+    }, 500);
+    return () => clearTimeout(t);
+  }, [isBusiness, biz.voterCardNumber]); // eslint-disable-line react-hooks/exhaustive-deps
+
+  // Auto-verify Guarantor PAN in Business / MSME when valid 10-char PAN is present
+  useEffect(() => {
+    if (!isBusiness) return undefined;
+    const p = biz.guarantorPan.trim().toUpperCase();
+    if (!/^[A-Z]{5}\d{4}[A-Z]$/.test(p)) return undefined;
+    if (gPanCheck.details || gPanCheck.busy) return undefined;
+    const t = setTimeout(() => {
+      setGPanCheck({ busy: true, details: null, error: '' });
+      api.verify.panDetailed(p)
+        .then((res) => setGPanCheck({ busy: false, details: res?.data || res, error: '' }))
+        .catch((err) => setGPanCheck({ busy: false, details: null, error: err.message || 'PAN verification failed' }));
+    }, 500);
+    return () => clearTimeout(t);
+  }, [isBusiness, biz.guarantorPan]); // eslint-disable-line react-hooks/exhaustive-deps
   useEffect(() => {
     const cs = detail?.borrower?.civilCheck?.score;
     if (isBusiness) {
@@ -705,7 +753,7 @@ function RequisitionForm({ kind }) {
         ...(isGroup ? { group: picked.id, memberIds: effective.map((m) => m.id) } : { member: picked.id }),
         ...((isPersonal || isProduct) ? { otpChallengeId: otpId, visitType, visitPhotos, ...(isPersonal ? { aadhaarOkycVerified: okycVerified, aadhaarOkycData: okycData || undefined } : {}) } : {}),
         ...(isBusiness
-          ? { business: { loanType: biz.loanType, businessName: biz.businessName.trim(), gstNumber: biz.gstNumber.trim(), udgamNumber: ['business', 'msme'].includes(biz.loanType) ? biz.udgamNumber.trim() : '', civilScore: Number(biz.civilScore), shopPhotos: biz.shopPhotos, shopOwnerPhoto: biz.shopOwnerPhoto, voterCardNumber: biz.voterCardNumber.trim().toUpperCase(), voterCardPhoto: biz.voterCardPhoto, guarantorBusinessHomePhotos: biz.guarantorBusinessHomePhotos, guarantorStandingPhoto: biz.guarantorStandingPhoto, guarantorStaffSelfie: biz.guarantorStaffSelfie, guarantorAadhaar: biz.guarantorAadhaar.replace(/\D/g, ''), guarantorPan: biz.guarantorPan.trim().toUpperCase(), guarantorMobile: biz.guarantorMobile.replace(/\D/g, '').slice(-10), guarantorOtpChallengeId: biz.guarantorOtpId, bankStatement: biz.bankStatement, itr: biz.itr, agreement: biz.agreement, udyamCertificate: biz.udyamCertificate, otpChallengeId: otpId || undefined, aadhaarOkycVerified: okycVerified, aadhaarOkycData: okycData || undefined, panDetails: verif?.pan?.details || undefined } }
+          ? { business: { loanType: biz.loanType, businessName: biz.businessName.trim(), gstNumber: biz.gstNumber.trim(), udgamNumber: ['business', 'msme'].includes(biz.loanType) ? biz.udgamNumber.trim() : '', civilScore: Number(biz.civilScore), shopPhotos: biz.shopPhotos, shopOwnerPhoto: biz.shopOwnerPhoto, voterCardNumber: biz.voterCardNumber.trim().toUpperCase(), voterCardPhoto: biz.voterCardPhoto, guarantorBusinessHomePhotos: biz.guarantorBusinessHomePhotos, guarantorStandingPhoto: biz.guarantorStandingPhoto, guarantorStaffSelfie: biz.guarantorStaffSelfie, guarantorAadhaar: biz.guarantorAadhaar.replace(/\D/g, ''), guarantorPan: biz.guarantorPan.trim().toUpperCase(), guarantorMobile: biz.guarantorMobile.replace(/\D/g, '').slice(-10), guarantorOtpChallengeId: biz.guarantorOtpId, bankStatement: biz.bankStatement, itr: biz.itr, agreement: biz.agreement, udyamCertificate: biz.udyamCertificate, otpChallengeId: otpId || undefined, aadhaarOkycVerified: okycVerified, aadhaarOkycData: okycData || undefined, panDetails: verif?.pan?.details || bPanCheck.details || undefined, borrowerPan: bPanInput.trim().toUpperCase() || undefined, borrowerPanDetails: bPanCheck.details || undefined, guarantorOkycVerified: gOkycVerified, guarantorOkycData: gOkycData || undefined } }
           : {}),
       };
       const r = await api.loanRequisitions.create(kind, payload);
@@ -1037,10 +1085,50 @@ function RequisitionForm({ kind }) {
                   <div style={{ padding: 12, background: '#f8fafc', borderRadius: 10, border: '1px solid #e2e8f0' }}>
                     <div className="detail-label" style={{ marginBottom: 6 }}>PAN Verification</div>
                     <div>
-                      {!verif.pan.present ? <span className="badge danger">PAN missing — add it to the member first</span>
-                        : verif.pan.verified ? <span className="badge green">Verified{verif.pan.holderName ? ` — ${verif.pan.holderName}` : ''}</span>
-                          : verif.pan.formatOk ? <span className="badge grey">Format valid</span>
-                            : <span className="badge danger">PAN is not valid</span>}
+                      {!verif.pan.present ? (
+                        <div>
+                          <span className="badge danger" style={{ marginBottom: 8, display: 'inline-block' }}>PAN missing on member — enter &amp; verify below</span>
+                          <div style={{ display: 'flex', gap: 6, alignItems: 'center', marginTop: 4 }}>
+                            <input
+                              id="borrowerPanFill"
+                              maxLength={10}
+                              placeholder="Enter 10-digit PAN (e.g. ABCDE1234F)"
+                              value={bPanInput}
+                              style={{ flex: 1 }}
+                              onChange={(e) => {
+                                const v = e.target.value.toUpperCase().replace(/[^A-Z0-9]/g, '').slice(0, 10);
+                                setBPanInput(v);
+                                setBPanCheck({ busy: false, details: null, error: '' });
+                                setErrors((er) => ({ ...er, 'business.borrowerPan': undefined }));
+                              }}
+                            />
+                            {/^[A-Z]{5}\d{4}[A-Z]$/.test(bPanInput) && (
+                              <button
+                                type="button"
+                                className={`btn sm ${bPanCheck.details ? 'success' : 'secondary'}`}
+                                disabled={bPanCheck.busy}
+                                onClick={async () => {
+                                  setBPanCheck({ busy: true, details: null, error: '' });
+                                  try {
+                                    const res = await api.verify.panDetailed(bPanInput);
+                                    setBPanCheck({ busy: false, details: res?.data || res, error: '' });
+                                  } catch (err) {
+                                    setBPanCheck({ busy: false, details: null, error: err.message || 'PAN verification failed' });
+                                  }
+                                }}
+                                style={{ whiteSpace: 'nowrap' }}
+                              >
+                                {bPanCheck.busy ? 'Checking…' : bPanCheck.details ? '✓ Verified' : 'Verify PAN'}
+                              </button>
+                            )}
+                          </div>
+                          {errors['business.borrowerPan'] && <div className="field-error" role="alert">{errors['business.borrowerPan']}</div>}
+                          {bPanCheck.error && <div className="field-error" role="alert">{bPanCheck.error}</div>}
+                          {bPanCheck.details && <div style={{ marginTop: 8 }}><PanDetailsCard details={bPanCheck.details} /></div>}
+                        </div>
+                      ) : verif.pan.verified ? <span className="badge green">Verified{verif.pan.holderName ? ` — ${verif.pan.holderName}` : ''}</span>
+                        : verif.pan.formatOk ? <span className="badge grey">Format valid</span>
+                          : <span className="badge danger">PAN is not valid</span>}
                     </div>
                     {verif.pan.details && !verif.pan.details.error && <div style={{ marginTop: 8 }}><PanDetailsCard details={verif.pan.details} /></div>}
                   </div>
@@ -1166,7 +1254,7 @@ function RequisitionForm({ kind }) {
             <div className="panel" style={{ padding: 18, borderRadius: 12 }}>
               <h3 className="section-title" style={{ marginBottom: 14 }}>3. Guarantor Verification &amp; Photos</h3>
               <div className="form-grid" style={{ gap: 14 }}>
-                <FormField id="guarantorAadhaar" label="Guarantor Aadhaar number" required error={errors['business.guarantorAadhaar']} hint="12-digit Aadhaar number of Guarantor">
+                <FormField id="guarantorAadhaar" label="Guarantor Aadhaar number &amp; OKYC" required error={errors['business.guarantorAadhaar']} hint={verif?.guarantor?.aadhaarVerified ? 'Already verified on Member record' : '12-digit Aadhaar number of Guarantor (verify with Aadhaar OTP)'}>
                   <input
                     id="guarantorAadhaar"
                     inputMode="numeric"
@@ -1178,6 +1266,23 @@ function RequisitionForm({ kind }) {
                       setErrors((er) => ({ ...er, 'business.guarantorAadhaar': undefined }));
                     }}
                   />
+                  {verif?.guarantor?.aadhaarVerified ? (
+                    <div style={{ marginTop: 6 }}>
+                      <span className="badge green">✓ Guarantor Aadhaar Verified ({verif.guarantor.aadhaarMasked})</span>
+                      {verif.guarantor.aadhaarDetails && <div style={{ marginTop: 6 }}><AadhaarOkycCard data={verif.guarantor.aadhaarDetails} title="Guarantor Aadhaar OKYC" /></div>}
+                    </div>
+                  ) : (
+                    <div style={{ marginTop: 6 }}>
+                      <InlineAadhaarOkyc
+                        aadhaarNumber={biz.guarantorAadhaar}
+                        buttonLabel="Send Guarantor Aadhaar OTP"
+                        onVerified={(aData) => {
+                          setGOkycVerified(true);
+                          setGOkycData(aData);
+                        }}
+                      />
+                    </div>
+                  )}
                 </FormField>
                 <FormField id="guarantorPan" label="Guarantor PAN number" required error={errors['business.guarantorPan']} hint="10-character PAN of Guarantor">
                   <div style={{ display: 'flex', gap: 6, alignItems: 'center' }}>

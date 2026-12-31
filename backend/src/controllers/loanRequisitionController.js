@@ -108,7 +108,7 @@ export async function stockProducts(req, res) {
 /** What can be verified for a business / MSME requisition: the borrower's PAN and the Aadhaar OTP service. */
 export async function verificationStatus(req, res) {
   if (!mongoose.isValidObjectId(req.params.memberId)) throw new HttpError(404, 'Borrower not found');
-  const m = await Member.findOne({ _id: req.params.memberId, isDeleted: false, ...branchFilter(req.user) }).select('pan panVerifiedAt panHolderName panDetails name aadhaar aadhaarVerifiedAt aadhaarDetails voterId voterVerifiedAt voterDetails');
+  const m = await Member.findOne({ _id: req.params.memberId, isDeleted: false, ...branchFilter(req.user) }).select('pan panVerifiedAt panHolderName panDetails name aadhaar aadhaarVerifiedAt aadhaarDetails voterId voterVerifiedAt voterDetails guarantor.aadhaar guarantor.aadhaarVerifiedAt guarantor.aadhaarDetails guarantor.pan guarantor.panVerifiedAt guarantor.panHolderName guarantor.panDetails');
   if (!m) throw new HttpError(404, 'Borrower not found');
   const fmt = m.pan ? checkPanFormat(m.pan) : { ok: false };
   let panDetails = m.panDetails || null;
@@ -153,6 +153,23 @@ export async function verificationStatus(req, res) {
       verified: Boolean(m.aadhaarVerifiedAt),
       details: m.aadhaarDetails || null,
       otpServiceConnected: kycProviderConfigured(),
+    },
+    voter: {
+      present: Boolean(m.voterId),
+      voterId: m.voterId || '',
+      verified: Boolean(m.voterVerifiedAt),
+      details: m.voterDetails || null,
+    },
+    guarantor: {
+      aadhaarPresent: Boolean(m.guarantor?.aadhaar),
+      aadhaarMasked: m.guarantor?.aadhaar ? `XXXX XXXX ${String(m.guarantor.aadhaar).slice(-4)}` : '',
+      aadhaarVerified: Boolean(m.guarantor?.aadhaarVerifiedAt),
+      aadhaarDetails: m.guarantor?.aadhaarDetails || null,
+      panPresent: Boolean(m.guarantor?.pan),
+      panNumber: m.guarantor?.pan || '',
+      panVerified: Boolean(m.guarantor?.panVerifiedAt),
+      panHolderName: m.guarantor?.panHolderName || '',
+      panDetails: m.guarantor?.panDetails || null,
     },
   });
 }
@@ -998,6 +1015,37 @@ const MAX_DOC_CHARS = 1_100_000; // ~800 KB file
 async function readBusiness(b, errors, member, req) {
   const x = b.business || {};
   const out = {};
+  const borrowerPanInput = asString(x.borrowerPan).toUpperCase().replace(/[^A-Z0-9]/g, '');
+  if (member && !member.pan && borrowerPanInput) {
+    const fmt = checkPanFormat(borrowerPanInput);
+    if (!fmt.ok) {
+      errors.borrowerPan = 'Enter a valid 10-character Borrower PAN (e.g. ABCDE1234F)';
+    } else {
+      member.pan = borrowerPanInput;
+      if (x.borrowerPanDetails && typeof x.borrowerPanDetails === 'object') {
+        member.panVerifiedAt = new Date();
+        member.panDetails = x.borrowerPanDetails;
+        member.panHolderName = x.borrowerPanDetails.fullName || x.borrowerPanDetails.name || member.panHolderName || '';
+      } else {
+        try {
+          const detailed = await verifyPanDetailedWithCgpay(borrowerPanInput);
+          if (detailed?.success || String(detailed?.status).toLowerCase() === 'verified') {
+            member.panVerifiedAt = new Date();
+            member.panDetails = detailed.data;
+            member.panHolderName = detailed.data?.fullName || detailed.data?.name || '';
+          }
+        } catch {
+          // Format is valid; leave unverified if provider unavailable
+        }
+      }
+      await member.save();
+    }
+  }
+  if (member?.guarantor && x.guarantorOkycVerified && x.guarantorOkycData && !member.guarantor.aadhaarVerifiedAt) {
+    member.guarantor.aadhaarVerifiedAt = new Date();
+    member.guarantor.aadhaarDetails = x.guarantorOkycData;
+    await member.save();
+  }
   out.loanType = asString(x.loanType);
   if (!['business', 'msme'].includes(out.loanType)) errors.loanType = 'Select Business or MSME';
   out.businessName = asString(x.businessName);
