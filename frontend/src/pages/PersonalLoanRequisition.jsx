@@ -14,7 +14,7 @@ import { compressImage } from '../utils/image.js';
 import { EmployeeSelect, PhotoField } from './NewBorrower.jsx';
 import { ProductSchemeField } from './ProductSchemeField.jsx';
 import { todayIso } from '../utils/format.js';
-import { GstDetailsCard, InlineAadhaarOkyc, PanDetailsCard } from '../components/CgpayVerifyWidgets.jsx';
+import { GstDetailsCard, InlineAadhaarOkyc, PanDetailsCard, VoterDetailsCard } from '../components/CgpayVerifyWidgets.jsx';
 
 const ADMINS = ['super_admin', 'admin'];
 const todayISO = () => todayIso();
@@ -342,6 +342,7 @@ function RequisitionForm({ kind }) {
   const [memberForms, setMemberForms] = useState({}); // group loan: form photos of each member { memberId: { front, back } }
   const [picked, setPicked] = useState(null);
   const [gstInfo, setGstInfo] = useState(null); // live check of the GST number
+  const [voterCheck, setVoterCheck] = useState({ busy: false, details: null, error: '' });
   const [detail, setDetail] = useState(null);
   const [preview, setPreview] = useState(null);
   const [previewError, setPreviewError] = useState('');
@@ -481,6 +482,7 @@ function RequisitionForm({ kind }) {
       setVerif(null);
       setOkycVerified(false);
       setOkycData(null);
+      setVoterCheck({ busy: false, details: null, error: '' });
       return;
     }
     api.loanRequisitions.verification(picked.id, isBusiness ? { verifyPan: 1 } : {}).then((res) => {
@@ -1007,7 +1009,39 @@ function RequisitionForm({ kind }) {
               <DocumentField id="udyamCertificate" label="Udyam certificate" required={biz.loanType === 'msme'} value={biz.udyamCertificate} name={biz.udyamCertificateName} error={errors['business.udyamCertificate']}
                 onChange={(v, n) => { setBiz((x) => ({ ...x, udyamCertificate: v, udyamCertificateName: n })); setErrors((er) => ({ ...er, 'business.udyamCertificate': undefined })); }} />
               <FormField id="voterCardNumber" label="Voter Card number" required error={errors['business.voterCardNumber']}>
-                <input id="voterCardNumber" value={biz.voterCardNumber} onChange={(e) => { setBiz((x) => ({ ...x, voterCardNumber: e.target.value.toUpperCase() })); setErrors((er) => ({ ...er, 'business.voterCardNumber': undefined })); }} maxLength={20} />
+                <div style={{ display: 'flex', gap: 6, alignItems: 'center' }}>
+                  <input
+                    id="voterCardNumber"
+                    value={biz.voterCardNumber}
+                    style={{ flex: 1 }}
+                    onChange={(e) => {
+                      setBiz((x) => ({ ...x, voterCardNumber: e.target.value.toUpperCase() }));
+                      setErrors((er) => ({ ...er, 'business.voterCardNumber': undefined }));
+                      setVoterCheck({ busy: false, details: null, error: '' });
+                    }}
+                    maxLength={20}
+                  />
+                  {biz.voterCardNumber.trim().length >= 6 && (
+                    <button
+                      type="button"
+                      className={`btn sm ${voterCheck.details ? 'success' : 'secondary'}`}
+                      disabled={voterCheck.busy}
+                      onClick={async () => {
+                        setVoterCheck({ busy: true, details: null, error: '' });
+                        try {
+                          const res = await api.verify.voterId(biz.voterCardNumber.trim().toUpperCase());
+                          setVoterCheck({ busy: false, details: res?.data || res, error: '' });
+                        } catch (err) {
+                          setVoterCheck({ busy: false, details: null, error: err.message || 'Voter ID verification failed' });
+                        }
+                      }}
+                      style={{ whiteSpace: 'nowrap' }}
+                    >
+                      {voterCheck.busy ? 'Checking…' : voterCheck.details ? '✓ Verified' : 'Verify Voter ID'}
+                    </button>
+                  )}
+                </div>
+                <VoterDetailsCard details={voterCheck.details} busy={voterCheck.busy} error={voterCheck.error} />
               </FormField>
               <PhotoField id="voterCardPhoto" label="Voter Card photo" cameraOnly required value={biz.voterCardPhoto} error={errors['business.voterCardPhoto']}
                 onChange={(v) => { setBiz((x) => ({ ...x, voterCardPhoto: v })); setErrors((er) => ({ ...er, 'business.voterCardPhoto': undefined })); }} />

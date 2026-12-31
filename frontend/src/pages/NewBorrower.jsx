@@ -12,7 +12,7 @@ import useDebounce from '../hooks/useDebounce.js';
 import { compressImage } from '../utils/image.js';
 import { downloadMemberPdf } from '../utils/memberPdf.js';
 import { todayIso } from '../utils/format.js';
-import { BankHolderCard, MemberVerificationSummary, PanHolderBadge, VoterDetailsCard, useCgpayKyc } from '../components/CgpayVerifyWidgets.jsx';
+import { BankHolderCard, MemberVerificationSummary, PanDetailsCard, PanHolderBadge, VoterDetailsCard, useCgpayKyc } from '../components/CgpayVerifyWidgets.jsx';
 
 const LIMIT = 25;
 const CREATORS = ['super_admin', 'admin', 'branch_manager', 'loan_officer', 'field_officer'];
@@ -602,6 +602,7 @@ export function BorrowerForm({ branches, options, onCancel, onSaved, member = nu
               lockedFromAadhaar={cgpay.panFromAadhaar}
               error={cgpay.panError}
             />
+            <PanDetailsCard details={cgpay.panDetails} />
           </FormField>
           <FormField id="voterId" label="Voter ID number" required={!isEdit} error={errors.voterId} hint="Required. Format: ABC1234567">
             <div style={{ display: 'flex', gap: 6, alignItems: 'center' }}>

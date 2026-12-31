@@ -87,38 +87,11 @@ async function postJson(endpoint, payload) {
 }
 
 /**
- * Verify PAN Number with CGPey
+ * Verify PAN Number with CGPey (always uses PAN Detailed API)
  * @param {string} pan
  */
 export async function verifyPanWithCgpay(pan) {
-  const cleanPan = String(pan || '').trim().toUpperCase();
-  if (!cleanPan) throw new Error('PAN is required');
-
-  try {
-    const res = await postJson('/api/v1/verify/pan', { pan: cleanPan });
-    const d = res?.data && typeof res.data === 'object' ? res.data : res || {};
-    const fullName = d.fullName || d.name || '';
-    return {
-      success: true,
-      status: d.status || res?.status || 'VERIFIED',
-      data: { ...d, pan: d.pan || cleanPan, fullName, name: fullName },
-      message: res?.message || d.message || 'PAN verified successfully',
-    };
-  } catch (error) {
-    console.error('CGPey PAN Verification Error:', error.message);
-
-    if (isBypassEnabled()) {
-      console.warn(`⚠️ [CGPEY BYPASS] PAN "${cleanPan}" auto-verified in dev/test mode.`);
-      return {
-        success: true,
-        status: 'VERIFIED',
-        data: { pan: cleanPan, name_match: true, fullName: 'VERIFIED HOLDER', name: 'VERIFIED HOLDER', panType: 'Individual', aadhaarLinked: true },
-        message: 'PAN verified successfully (dev bypass active)',
-      };
-    }
-
-    throw error;
-  }
+  return verifyPanDetailedWithCgpay(pan);
 }
 
 /**

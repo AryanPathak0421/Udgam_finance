@@ -8,7 +8,7 @@ import useDebounce from '../hooks/useDebounce.js';
 import { useAuth } from '../context/AuthContext.jsx';
 import { EmployeeSelect, OtpVerify, PhotoField } from './NewBorrower.jsx';
 import { downloadMemberPdf } from '../utils/memberPdf.js';
-import { MemberVerificationSummary, PanHolderBadge, VoterDetailsCard, useCgpayKyc } from '../components/CgpayVerifyWidgets.jsx';
+import { MemberVerificationSummary, PanDetailsCard, PanHolderBadge, VoterDetailsCard, useCgpayKyc } from '../components/CgpayVerifyWidgets.jsx';
 
 const EMPTY = { employeeCode: '', name: '', mobile: '', aadhaar: '', pan: '', voterId: '', photo: '', signature: '', aadhaarPhoto: '', aadhaarBackPhoto: '', panPhoto: '', voterPhoto: '', jointPhoto: '' };
 
@@ -194,6 +194,7 @@ function PartySection({ kind, member, onSaved }) {
                   )}
                 </div>
                 <PanHolderBadge busy={cgpay.panBusy} holderName={cgpay.panHolderName} lockedFromAadhaar={cgpay.panFromAadhaar} error={cgpay.panError} />
+                <PanDetailsCard details={cgpay.panDetails} />
               </FormField>
               <FormField id={`${kind}-voter`} label="Voter ID number" error={errors.voterId} hint="Optional. Verify to load Election Registry details.">
                 <div style={{ display: 'flex', gap: 6, alignItems: 'center' }}>

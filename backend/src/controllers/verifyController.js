@@ -56,7 +56,7 @@ export async function verifyPanController(req, res) {
   }
 
   try {
-    const result = detailed ? await verifyPanDetailedWithCgpay(cleanPan) : await verifyPanWithCgpay(cleanPan);
+    const result = await verifyPanDetailedWithCgpay(cleanPan);
     res.json(result);
   } catch (err) {
     res.status(err.status || 500).json({
@@ -109,7 +109,7 @@ export async function aadhaarToPanController(req, res) {
     const result = await aadhaarToPanWithCgpay(cleanAadhaar);
     if (result.panFound && result.pan && req.body?.fetchPanDetails !== false) {
       try {
-        const panRes = await verifyPanWithCgpay(result.pan);
+        const panRes = await verifyPanDetailedWithCgpay(result.pan);
         result.panDetails = panRes?.data || null;
       } catch {
         result.panDetails = null;
