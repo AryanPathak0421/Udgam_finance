@@ -5,7 +5,7 @@ import Modal from '../components/ui/Modal.jsx';
 import { useToast } from '../components/ui/Toast.jsx';
 import { Link } from 'react-router-dom';
 import { OtpVerify, PhotoField } from './NewBorrower.jsx';
-import { BankHolderCard, PanHolderBadge, VoterDetailsCard, useCgpayKyc } from '../components/CgpayVerifyWidgets.jsx';
+import { BankHolderCard, IFSC_REGEX, InlineAadhaarOkyc, PanDetailsCard, PanHolderBadge, VoterDetailsCard, useCgpayKyc } from '../components/CgpayVerifyWidgets.jsx';
 
 // the optional details that are taken whether or not they were missing
 const OPTIONAL = ['aadhaarBackPhoto', 'pan', 'voterId', 'voterPhoto'];
@@ -16,6 +16,7 @@ export default function CompleteDetails({ member, options, onClose, onSaved }) {
   const missing = new Set((member.missingDetails || []).map((d) => d.key));
   const [form, setForm] = useState({ mobile: member.mobile || '', husbandName: '', occupation: '', education: '', address: '', pincode: '', state: member.state || '', area: '', district: '', aadhaar: '', pan: member.pan || '', bankName: '', ifsc: '', accountNumber: '', passbookPhoto: '', memberPhoto: '', signaturePhoto: '', aadhaarPhoto: '', aadhaarBackPhoto: '', panPhoto: '', voterId: '', voterPhoto: '' });
   const [challengeId, setChallengeId] = useState('');
+  const [aadhaarOkycData, setAadhaarOkycData] = useState(null);
   const [districts, setDistricts] = useState([]);
   const [errors, setErrors] = useState({});
   const [busy, setBusy] = useState(false);
@@ -60,10 +61,16 @@ export default function CompleteDetails({ member, options, onClose, onSaved }) {
       if (!challengeId) return setErrors({ mobile: 'Verify the mobile number with an OTP first' });
       body.mobileChallengeId = challengeId;
     }
-    if (!Object.keys(body).length) return setErrors({ form: 'Fill in at least one of the missing details' });
+    if (!Object.keys(body).length && !aadhaarOkycData && !cgpay.panVerified && !cgpay.voterVerified && !cgpay.accountVerified) {
+      return setErrors({ form: 'Fill in at least one of the missing details' });
+    }
     setBusy(true);
     try {
-      const r = await api.members.complete(member.id, { ...body, ...cgpay.submissionMeta });
+      const r = await api.members.complete(member.id, {
+        ...body,
+        ...cgpay.submissionMeta,
+        ...(aadhaarOkycData ? { aadhaarOkycVerified: true, aadhaarOkycData } : {}),
+      });
       toast.success(`Saved: ${r.filled.length} detail${r.filled.length === 1 ? '' : 's'}`);
       onSaved();
     } catch (err) {
@@ -128,25 +135,46 @@ export default function CompleteDetails({ member, options, onClose, onSaved }) {
               <datalist id="carea-list">{areas.map((a) => <option key={a} value={a} />)}</datalist>
             </FormField>
           )}
-          {missing.has('aadhaar') && (
-            <FormField id="caadhaar" label="Aadhaar number" required error={errors.aadhaar} hint={cgpay.aadhaarBusy ? 'Checking Aadhaar-linked PAN…' : cgpay.aadhaarPanMsg}>
-              <input id="caadhaar" inputMode="numeric" value={form.aadhaar} onChange={digits('aadhaar', 12)} />
+          {(missing.has('aadhaar') || !member.aadhaarVerified) && (
+            <FormField id="caadhaar" label="Aadhaar number & OKYC" required={missing.has('aadhaar')} error={errors.aadhaar} hint={missing.has('aadhaar') ? 'Enter 12-digit Aadhaar and verify with OTP' : `Aadhaar: ${member.aadhaar || '—'}`}>
+              {missing.has('aadhaar') && <input id="caadhaar" inputMode="numeric" value={form.aadhaar} onChange={digits('aadhaar', 12)} />}
+              <InlineAadhaarOkyc
+                aadhaarNumber={form.aadhaar}
+                memberId={!form.aadhaar ? member.id : ''}
+                mobile={form.mobile || member.mobile || ''}
+                onVerified={(aData) => setAadhaarOkycData(aData)}
+              />
             </FormField>
           )}
           {!member.pan && (
             <FormField id="cpan" label="PAN number" error={errors.pan} hint={cgpay.panFromAadhaar ? 'Fetched from Aadhaar (locked).' : 'Optional'}>
-              <input id="cpan" value={form.pan} maxLength={10} readOnly={cgpay.panFromAadhaar}
-                style={{ background: cgpay.panFromAadhaar ? '#eff6ff' : undefined }}
-                onChange={(e) => !cgpay.panFromAadhaar && setForm((f) => ({ ...f, pan: e.target.value.toUpperCase().replace(/[^A-Z0-9]/g, '').slice(0, 10) }))} />
-              <PanHolderBadge busy={cgpay.panBusy} holderName={cgpay.panHolderName} lockedFromAadhaar={cgpay.panFromAadhaar} error={cgpay.panError} />
+              <div style={{ display: 'flex', gap: 6, alignItems: 'center' }}>
+                <input id="cpan" value={form.pan} maxLength={10} readOnly={cgpay.panFromAadhaar}
+                  style={{ flex: 1, background: cgpay.panFromAadhaar ? '#eff6ff' : undefined }}
+                  onChange={(e) => !cgpay.panFromAadhaar && setForm((f) => ({ ...f, pan: e.target.value.toUpperCase().replace(/[^A-Z0-9]/g, '').slice(0, 10) }))} />
+                {/^[A-Z]{5}\d{4}[A-Z]$/.test(form.pan) && !cgpay.panFromAadhaar && (
+                  <button type="button" className="btn sm secondary" disabled={cgpay.panBusy} onClick={() => cgpay.verifyPanNumber(form.pan, true)}>
+                    {cgpay.panBusy ? '…' : cgpay.panVerified ? '✓ Verified' : 'Verify PAN'}
+                  </button>
+                )}
+              </div>
+              <PanHolderBadge busy={cgpay.panBusy} holderName={cgpay.panHolderName} lockedFromAadhaar={cgpay.panFromAadhaar} error={cgpay.panError} onVerify={() => cgpay.verifyPanNumber(form.pan, true)} />
+              <PanDetailsCard details={cgpay.panDetails} />
             </FormField>
           )}
           {missing.has('bankName') && <FormField id="cbank" label="Bank name" required error={errors.bankName}><input id="cbank" value={form.bankName} maxLength={80} onChange={set('bankName')} /></FormField>}
           {missing.has('ifsc') && <FormField id="cifsc" label="IFSC code" required error={errors.ifsc}><input id="cifsc" value={form.ifsc} maxLength={11} onChange={(e) => { setForm((f) => ({ ...f, ifsc: e.target.value.toUpperCase() })); setErrors((x) => ({ ...x, ifsc: undefined })); }} /></FormField>}
-          {missing.has('accountNumber') && (
-            <FormField id="cacc" label="Account number" required error={errors.accountNumber}>
-              <input id="cacc" inputMode="numeric" value={form.accountNumber} onChange={digits('accountNumber', 18)} />
-              <BankHolderCard busy={cgpay.bankBusy} holderName={cgpay.accountHolderName} details={cgpay.bankDetails} error={cgpay.bankError} />
+          {(missing.has('accountNumber') || !member.accountVerified) && (
+            <FormField id="cacc" label="Account number" required={missing.has('accountNumber')} error={errors.accountNumber} hint={!missing.has('accountNumber') ? `IFSC: ${member.ifsc || '—'}` : undefined}>
+              {missing.has('accountNumber') && <input id="cacc" inputMode="numeric" value={form.accountNumber} onChange={digits('accountNumber', 18)} />}
+              <BankHolderCard
+                busy={cgpay.bankBusy}
+                holderName={cgpay.accountHolderName}
+                details={cgpay.bankDetails}
+                error={cgpay.bankError}
+                canVerify={Boolean((form.accountNumber || member.accountNumber || '').length >= 6 && IFSC_REGEX.test(form.ifsc || member.ifsc || ''))}
+                onVerify={() => cgpay.verifyBank(form.accountNumber || member.accountNumber, form.ifsc || member.ifsc, true)}
+              />
             </FormField>
           )}
           {!member.passbookPhoto && <PhotoField id="passbookPhoto" label="Bank passbook / cheque photo" required={missing.has('passbookPhoto')} value={form.passbookPhoto} error={errors.passbookPhoto} onChange={photo('passbookPhoto')} />}

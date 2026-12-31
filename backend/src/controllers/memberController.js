@@ -2573,7 +2573,8 @@ export async function completeMember(req, res) {
   if (given('district')) { const x = asString(b.district); if (!x || x.length > 60) v.add('district', 'Select the district'); else take('district', 'District', x); }
   if (given('area')) set.area = asString(b.area).slice(0, 80);
   // optional: the voter ID number (its photo is taken with the other photos)
-  if (given('voterId')) { const x = asString(b.voterId).toUpperCase().replace(/s/g, ''); if (!/^[A-Z0-9]{6,20}$/.test(x)) v.add('voterId', 'Enter a valid voter ID number'); else if (!m.voterId || admin) set.voterId = x; }
+  if (given('voterId')) { const x = asString(b.voterId).toUpperCase().replace(/\s/g, ''); if (!/^[A-Z0-9/-]{6,20}$/.test(x)) v.add('voterId', 'Enter a valid voter ID number'); else if (!m.voterId || admin) set.voterId = x; }
+  if (given('pan')) { const x = asString(b.pan).toUpperCase().replace(/[^A-Z0-9]/g, ''); if (!/^[A-Z]{5}\d{4}[A-Z]$/.test(x)) v.add('pan', 'Enter a valid 10-character PAN'); else if (!m.pan || admin) set.pan = x; }
   if (given('aadhaar')) {
     const x = asString(b.aadhaar).replace(/\s/g, '');
     if (!AADHAAR_RE.test(x) || !verhoeff(x)) v.add('aadhaar', 'Enter a valid 12-digit Aadhaar number');
@@ -2615,8 +2616,9 @@ export async function completeMember(req, res) {
       }
     }
   }
+  const hasVerifyMeta = Boolean(b.aadhaarOkycVerified || b.panVerified || b.voterVerified || b.accountVerified);
   v.throwIfAny();
-  if (!Object.keys(set).length && !Object.keys(photoSet).length) throw new HttpError(422, 'Nothing to save: fill in at least one of the missing details', { form: 'Nothing to save' });
+  if (!Object.keys(set).length && !Object.keys(photoSet).length && !hasVerifyMeta) throw new HttpError(422, 'Nothing to save: fill in at least one of the missing details', { form: 'Nothing to save' });
 
   // the pincode, state and district have to agree
   if (set.pincode || set.state || set.district) {
@@ -2646,6 +2648,23 @@ export async function completeMember(req, res) {
 
   const changed = [...Object.keys(set), ...Object.keys(photoSet)];
   Object.assign(m, set, photoSet);
+  if (b.aadhaarOkycVerified) {
+    m.aadhaarVerifiedAt = new Date();
+    if (b.aadhaarOkycData && typeof b.aadhaarOkycData === 'object') m.aadhaarDetails = b.aadhaarOkycData;
+  }
+  if (b.panVerified) {
+    m.panVerifiedAt = new Date();
+    if (b.panHolderName) m.panHolderName = asString(b.panHolderName);
+  }
+  if (b.voterVerified) {
+    m.voterVerifiedAt = new Date();
+    if (b.voterDetails && typeof b.voterDetails === 'object') m.voterDetails = b.voterDetails;
+  }
+  if (b.accountVerified) {
+    m.accountVerifiedAt = m.accountVerifiedAt || new Date();
+    if (b.accountHolderName) m.accountHolderName = asString(b.accountHolderName);
+    if (b.bankVerifiedDetails && typeof b.bankVerifiedDetails === 'object') m.bankVerifiedDetails = b.bankVerifiedDetails;
+  }
   if (mobileCh) m.mobileVerifiedAt = mobileCh.verifiedAt;
   // new or replaced photos go to KYC approval
   const photoKeys = Object.keys(photoSet);
