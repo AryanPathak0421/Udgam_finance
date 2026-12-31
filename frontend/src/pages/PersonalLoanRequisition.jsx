@@ -746,6 +746,21 @@ function RequisitionForm({ kind }) {
           <strong>Sunday Weekly Off:</strong> Loan Requisitions and EMI collections are strictly blocked on Sundays &amp; Company Holidays.
         </div>
       )}
+      {errors.guarantorChangeRequired === 'true' && (
+        <div className="notice danger" style={{ marginBottom: 14, display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 12, flexWrap: 'wrap' }}>
+          <div>
+            <strong>Guarantor Change Required</strong>
+            <div>{errors.member || errors.memberIds || 'इस सदस्य के पुराने लोन में दर्ज पति/गारंटर की मृत्यु हो चुकी है। नया लोन रिक्विजिशन बनाने से पहले नया गारंटर जोड़ना अनिवार्य है।'}</div>
+          </div>
+          <button
+            type="button"
+            className="btn primary"
+            onClick={() => navigate(`/members/guarantor-change${errors.memberId ? `?memberId=${errors.memberId}` : ''}`)}
+          >
+            Change Guarantor
+          </button>
+        </div>
+      )}
 
       <form onSubmit={review} noValidate>
         <div className="panel" style={{ padding: 18, marginBottom: 14 }}>

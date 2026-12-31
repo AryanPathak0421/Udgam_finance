@@ -2,7 +2,7 @@ import { Router } from 'express';
 import rateLimit from 'express-rate-limit';
 import { requireAuth, requireMenu, requireRole } from '../middleware/auth.js';
 import { asyncHandler as h } from '../utils/http.js';
-import { checkAccount, checkMemberDuplicate, memberOptions, districts, sendOtp, verifyOtp, createMember, listMembers, getMember, savePerson, employeeOptions, changeGuarantor, setBlocked, revertUnblockCredit, synopsis, updateMember, completeMember, pincodeInfo, ifscInfo, listKyc, getKyc, reviewKyc, reuploadKyc, sendPhoneUpdateOtp, requestPhoneUpdate, getJoiningFeeSettings, saveJoiningFeeSettings, deleteMember } from '../controllers/memberController.js';
+import { checkAccount, checkMemberDuplicate, memberOptions, districts, sendOtp, verifyOtp, createMember, listMembers, getMember, savePerson, employeeOptions, changeGuarantor, decideGuarantorChange, listPendingGuarantorChanges, setBlocked, revertUnblockCredit, synopsis, updateMember, completeMember, pincodeInfo, ifscInfo, listKyc, getKyc, reviewKyc, reuploadKyc, sendPhoneUpdateOtp, requestPhoneUpdate, getJoiningFeeSettings, saveJoiningFeeSettings, deleteMember } from '../controllers/memberController.js';
 
 const router = Router();
 
@@ -33,7 +33,9 @@ router.get('/members/:id/kyc', requireAuth, requireRole(...READ), h(getKyc));
 router.post('/members/:id/kyc/review', requireAuth, requireRole(...REVIEWERS), h(reviewKyc));
 router.post('/members/:id/kyc/reupload', requireAuth, requireRole(...CREATE), h(reuploadKyc));
 // guarantor change: admins, and the ranks that have the Guarantor Change menu ticked in Menu Permission
+router.get('/members/guarantor-changes/pending', requireAuth, requireRole(...READ), h(listPendingGuarantorChanges));
 router.put('/members/:id/guarantor/change', requireAuth, requireMenu('/members/guarantor-change', 'view'), h(changeGuarantor));
+router.post('/members/:id/guarantor/change/decide', requireAuth, requireRole('super_admin', 'admin', 'branch_manager'), h(decideGuarantorChange));
 router.get('/members/:id/synopsis', requireAuth, requireRole(...READ), h(synopsis));
 router.post('/members/:id/block', requireAuth, requireRole(...READ), h(setBlocked));
 router.delete('/members/:id/unblock-credit/:creditId', requireAuth, requireRole(...REVIEWERS), h(revertUnblockCredit));

@@ -1,6 +1,9 @@
 import { useCallback, useEffect, useState } from 'react';
+import { useSearchParams } from 'react-router-dom';
 import { api } from '../api/client.js';
+import { useAuth } from '../context/AuthContext.jsx';
 import FormField from '../components/ui/FormField.jsx';
+import Modal from '../components/ui/Modal.jsx';
 import { DetailList, EmptyState, PageHeader, Spinner } from '../components/ui/Feedback.jsx';
 import { useToast } from '../components/ui/Toast.jsx';
 import useDebounce from '../hooks/useDebounce.js';
@@ -10,16 +13,25 @@ import { MemberVerificationSummary, PanDetailsCard, PanHolderBadge, VoterDetails
 
 const EMPTY = { employeeCode: '', name: '', mobile: '', aadhaar: '', pan: '', voterId: '', photo: '', signature: '', aadhaarPhoto: '', aadhaarBackPhoto: '', panPhoto: '', voterPhoto: '', jointPhoto: '', reason: '' };
 const fmtTime = (d) => (d ? new Date(d).toLocaleString('en-IN') : '—');
+const MANAGERS = ['super_admin', 'admin', 'branch_manager'];
 
 function PersonCard({ title, p, note }) {
   return (
     <div className="panel" style={{ padding: 16 }}>
-      <h3 className="section-title">{title}</h3>
+      <h3 className="section-title">
+        {title}{' '}
+        {p.deceasedOn && <span className="badge danger" style={{ marginLeft: 8 }}>Deceased ({new Date(p.deceasedOn).toLocaleDateString('en-IN')})</span>}
+      </h3>
       {note && <div className="field-hint" style={{ marginBottom: 8 }}>{note}</div>}
+      {p.deceasedOn && p.deathRemark && (
+        <div className="small" style={{ marginBottom: 8, color: '#b91c1c' }}>
+          Death Remark: {p.deathRemark}{p.deathRecordedByCode ? ` (Recorded by ${p.deathRecordedByCode})` : ''}
+        </div>
+      )}
       <DetailList items={[['Name', p.name], ['Phone', p.mobile ? `${p.mobile}${p.mobileVerified ? ' ✓' : ''}` : ''], ['Aadhaar', p.aadhaar], ['PAN', p.pan ? `${p.pan}${p.panVerified ? ' ✓ verified' : ''}${p.panHolderName ? ` (${p.panHolderName})` : ''}` : ''], ['Voter ID', p.voterId || ''], ['Employee ID', p.employeeCode]]} />
       <MemberVerificationSummary member={p} title="Saved Verification Details" />
       <div className="stamp-view sign-row" style={{ marginTop: 12 }}>
-        {[['Photo', p.photo], ['Signature', p.signature], ['Aadhaar front', p.aadhaarPhoto], ['Aadhaar back', p.aadhaarBackPhoto], ['PAN', p.panPhoto], ['Voter ID', p.voterPhoto], ['Joint photo', p.jointPhoto]].map(([l, src]) => (
+        {[['Photo', p.photo], ['Signature', p.signature], ['Aadhaar front', p.aadhaarPhoto], ['Aadhaar back', p.aadhaarBackPhoto], ['PAN', p.panPhoto], ['Voter ID', p.voterPhoto], ['Joint photo', p.jointPhoto], ...(p.deathCertificate ? [['Death Certificate', p.deathCertificate]] : [])].map(([l, src]) => (
           <div key={l}>
             <div className="detail-label">{l}</div>
             {src ? <img src={src} alt={l} className="stamp-img" /> : <span className="muted">—</span>}
@@ -32,9 +44,19 @@ function PersonCard({ title, p, note }) {
 
 export default function GuarantorChange() {
   const toast = useToast();
+  const { user } = useAuth();
+  const isManager = MANAGERS.includes(user?.role);
+  const [searchParams, setSearchParams] = useSearchParams();
   const [search, setSearch] = useState('');
   const [results, setResults] = useState([]);
   const [searching, setSearching] = useState(false);
+  const [pendingList, setPendingList] = useState([]);
+  const [rejectTarget, setRejectTarget] = useState(null);
+  const [rejectReason, setRejectReason] = useState('');
+  const [decidingId, setDecidingId] = useState('');
+  const [memberLookupCode, setMemberLookupCode] = useState('');
+  const [lookupBusy, setLookupBusy] = useState(false);
+  const [lookedUpKyc, setLookedUpKyc] = useState(null);
   const [member, setMember] = useState(null);
   const [form, setForm] = useState(EMPTY);
   const [errors, setErrors] = useState({});
@@ -52,6 +74,24 @@ export default function GuarantorChange() {
       setErrors((er) => ({ ...er, pan: undefined }));
     },
   });
+
+  const loadPending = useCallback(() => {
+    api.members
+      .pendingGuarantorChanges()
+      .then((r) => setPendingList(r.items || []))
+      .catch(() => setPendingList([]));
+  }, []);
+
+  useEffect(() => {
+    loadPending();
+  }, [loadPending]);
+
+  useEffect(() => {
+    const mid = searchParams.get('memberId');
+    if (mid && !member) {
+      choose(mid);
+    }
+  }, [searchParams]); // eslint-disable-line react-hooks/exhaustive-deps
 
   useEffect(() => {
     if (member) return undefined;
@@ -75,8 +115,61 @@ export default function GuarantorChange() {
       setErrors({});
       setChallenge('');
       setChanged(false);
+      setLookedUpKyc(null);
+      setMemberLookupCode('');
     } catch (err) {
       toast.error(err.message);
+    }
+  }
+
+  async function fetchNewGuarantorByMemberId() {
+    const code = memberLookupCode.trim().toUpperCase();
+    if (!code) return toast.error('Enter a Member ID / Code to look up');
+    setLookupBusy(true);
+    try {
+      const list = await api.members.list({ q: code, limit: 5 });
+      const hit = (list.items || []).find((x) => String(x.code).toUpperCase() === code) || list.items?.[0];
+      if (!hit) return toast.error(`No member found for "${code}"`);
+      const detail = await api.members.get(hit.id);
+      const gm = detail.member;
+      setLookedUpKyc(gm);
+      setForm((f) => ({
+        ...f,
+        name: gm.name || f.name,
+        aadhaar: /^\d{12}$/.test(gm.aadhaar || '') ? gm.aadhaar : f.aadhaar,
+        pan: gm.pan && !String(gm.pan).includes('X') ? gm.pan : f.pan,
+        voterId: gm.voterId || f.voterId,
+        photo: gm.memberPhoto || gm.photo || f.photo,
+        signature: gm.signaturePhoto || f.signature,
+        aadhaarPhoto: gm.aadhaarPhoto || f.aadhaarPhoto,
+        aadhaarBackPhoto: gm.aadhaarBackPhoto || f.aadhaarBackPhoto,
+        panPhoto: gm.panPhoto || f.panPhoto,
+        voterPhoto: gm.voterPhoto || f.voterPhoto,
+      }));
+      toast.success(`Loaded details & KYC for ${gm.code} (${gm.name})`);
+    } catch (err) {
+      toast.error(err.message);
+    } finally {
+      setLookupBusy(false);
+    }
+  }
+
+  async function handleDecide(id, decision, reason = '') {
+    setDecidingId(id);
+    try {
+      const res = await api.members.decideGuarantorChange(id, { decision, ...(reason ? { reason } : {}) });
+      toast.success(res.message || 'Updated');
+      setRejectTarget(null);
+      setRejectReason('');
+      loadPending();
+      if (member && member.id === id) {
+        const r = await api.members.get(id);
+        setMember(r.member);
+      }
+    } catch (err) {
+      toast.error(err.message);
+    } finally {
+      setDecidingId('');
     }
   }
 
@@ -117,13 +210,14 @@ export default function GuarantorChange() {
 
     setSaving(true);
     try {
-      await api.members.changeGuarantor(member.id, { ...form, ...cgpay.submissionMeta, reason: form.reason.trim(), mobileChallengeId: challenge || undefined });
-      toast.success('Guarantor changed');
+      const res = await api.members.changeGuarantor(member.id, { ...form, ...cgpay.submissionMeta, reason: form.reason.trim(), mobileChallengeId: challenge || undefined });
+      toast.success(res.message || 'New guarantor saved and sent for BM/Admin approval');
       const r = await api.members.get(member.id);
       setMember(r.member);
       setForm(EMPTY);
       setChallenge('');
       setChanged(true);
+      loadPending();
     } catch (err) {
       setErrors(err.errors || {});
       toast.error(err.message);
@@ -137,6 +231,49 @@ export default function GuarantorChange() {
     return (
       <>
         <PageHeader title="Guarantor Change" description="Search the member by member code to see the details and change the guarantor." />
+        {pendingList.length > 0 && (
+          <div className="panel" style={{ padding: 16, marginBottom: 14 }}>
+            <h3 className="section-title">Pending BM / Admin Approval ({pendingList.length})</h3>
+            <div className="table-wrap">
+              <table className="data-table">
+                <thead>
+                  <tr><th>Member</th><th>Branch</th><th>Old Guarantor</th><th>New Guarantor</th><th>Reason / By</th><th className="actions-col">Actions</th></tr>
+                </thead>
+                <tbody>
+                  {pendingList.map((item) => (
+                    <tr key={item.id}>
+                      <td><strong>{item.code}</strong><div className="small">{item.name}</div></td>
+                      <td>{item.branch?.name || '—'}</td>
+                      <td>
+                        {item.oldGuarantor?.name || '—'}
+                        {item.oldGuarantor?.deceasedOn && <span className="badge danger" style={{ marginLeft: 6 }}>Deceased</span>}
+                      </td>
+                      <td>
+                        <strong>{item.guarantorChangeRequest?.newGuarantor?.name || '—'}</strong>
+                        <div className="small">{item.guarantorChangeRequest?.newGuarantor?.aadhaar || ''}</div>
+                      </td>
+                      <td>
+                        <div className="small">{item.guarantorChangeRequest?.reason}</div>
+                        <div className="small muted">by {item.guarantorChangeRequest?.requestedByCode || '—'}</div>
+                      </td>
+                      <td className="actions-col">
+                        <div className="row-actions">
+                          <button className="btn sm" onClick={() => choose(item.id)}>View</button>
+                          {isManager && (
+                            <>
+                              <button className="btn sm primary" disabled={decidingId === item.id} onClick={() => handleDecide(item.id, 'approve')}>Approve</button>
+                              <button className="btn sm danger-outline" disabled={decidingId === item.id} onClick={() => { setRejectTarget(item); setRejectReason(''); }}>Reject</button>
+                            </>
+                          )}
+                        </div>
+                      </td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            </div>
+          </div>
+        )}
         <div className="panel">
           <div className="toolbar">
             <input type="search" className="toolbar-search" placeholder="Search by name, member code, form ID, mobile, last 4 digits of Aadhaar or PAN (guarantor details too)" value={search} onChange={(e) => setSearch(e.target.value)} autoFocus aria-label="Search member" />
@@ -178,11 +315,27 @@ export default function GuarantorChange() {
         actions={
           <>
             <button className="btn" onClick={() => downloadMemberPdf(member)}>Download PDF</button>
-            <button className="btn" onClick={() => setMember(null)}>Change member</button>
+            <button className="btn" onClick={() => { setMember(null); setSearchParams({}); }}>Change member</button>
           </>
         }
       />
-      {changed && <div className="notice ok">Guarantor changed. The previous guarantor is kept in the history below, and the new guarantor's documents are sent for KYC approval.</div>}
+      {changed && <div className="notice ok">New guarantor saved and sent for BM/Admin approval. Once approved, the old guarantor and death certificate stay in history and new loans will be allowed.</div>}
+      {member.guarantorChangeRequest?.status === 'pending' && (
+        <div className="notice warn" style={{ marginBottom: 14 }}>
+          <div><strong>Pending BM Approval:</strong> New guarantor <strong>{member.guarantorChangeRequest.newGuarantor?.name}</strong> (requested by {member.guarantorChangeRequest.requestedByCode || '—'} — {member.guarantorChangeRequest.reason}).</div>
+          {isManager && (
+            <div style={{ display: 'flex', gap: 8, marginTop: 8 }}>
+              <button className="btn sm primary" disabled={decidingId === member.id} onClick={() => handleDecide(member.id, 'approve')}>Approve Guarantor Change</button>
+              <button className="btn sm danger-outline" disabled={decidingId === member.id} onClick={() => { setRejectTarget(member); setRejectReason(''); }}>Reject</button>
+            </div>
+          )}
+        </div>
+      )}
+      {member.guarantorChangeRequest?.status === 'rejected' && (
+        <div className="notice danger" style={{ marginBottom: 14 }}>
+          <strong>Last Guarantor Change Rejected:</strong> {member.guarantorChangeRequest.rejectReason || '—'}
+        </div>
+      )}
 
       <div className="panel" style={{ padding: 16, marginBottom: 14 }}>
         <h3 className="section-title">Member details</h3>
@@ -223,6 +376,26 @@ export default function GuarantorChange() {
           <form onSubmit={submit} noValidate style={{ marginTop: 14 }}>
             <div className="panel" style={{ padding: 18, marginBottom: 14 }}>
               <h3 className="section-title">New guarantor</h3>
+              <div style={{ display: 'flex', gap: 8, alignItems: 'flex-end', flexWrap: 'wrap', marginBottom: 14, padding: 12, background: '#f8fafc', borderRadius: 8, border: '1px solid #e2e8f0' }}>
+                <div style={{ flex: 1, minWidth: 220 }}>
+                  <FormField id="memberLookup" label="New Guarantor Member ID (Optional — auto-fill details & KYC)">
+                    <input
+                      id="memberLookup"
+                      value={memberLookupCode}
+                      onChange={(e) => setMemberLookupCode(e.target.value.toUpperCase())}
+                      placeholder="Enter Member Code (e.g. UD11524)"
+                    />
+                  </FormField>
+                </div>
+                <button type="button" className="btn secondary" disabled={lookupBusy} onClick={fetchNewGuarantorByMemberId}>
+                  {lookupBusy ? 'Fetching…' : 'Fetch Member & KYC'}
+                </button>
+              </div>
+              {lookedUpKyc && (
+                <div style={{ marginBottom: 14 }}>
+                  <MemberVerificationSummary member={lookedUpKyc} title={`KYC Summary — ${lookedUpKyc.code} (${lookedUpKyc.name})`} />
+                </div>
+              )}
               <div className="form-grid">
                 <EmployeeSelect branch={member.branchId} value={form.employeeCode} error={errors.employeeCode}
                   onChange={(code) => { setForm((f) => ({ ...f, employeeCode: code })); setErrors((er) => ({ ...er, employeeCode: undefined })); }} />
@@ -282,10 +455,35 @@ export default function GuarantorChange() {
               </div>
             </div>
             <div style={{ display: 'flex', justifyContent: 'flex-end' }}>
-              <button type="submit" className="btn primary" disabled={saving || member.isBlocked}>{saving ? 'Saving…' : 'Change guarantor'}</button>
+              <button type="submit" className="btn primary" disabled={saving || member.isBlocked}>{saving ? 'Saving…' : 'Save & Send for BM Approval'}</button>
             </div>
           </form>
         </>
+      )}
+
+      {rejectTarget && (
+        <Modal
+          open
+          title={`Reject Guarantor Change — ${rejectTarget.code}`}
+          onClose={() => setRejectTarget(null)}
+          busy={Boolean(decidingId)}
+          footer={
+            <>
+              <button className="btn" onClick={() => setRejectTarget(null)}>Cancel</button>
+              <button
+                className="btn danger-outline"
+                disabled={Boolean(decidingId) || rejectReason.trim().length < 3}
+                onClick={() => handleDecide(rejectTarget.id, 'reject', rejectReason.trim())}
+              >
+                Reject
+              </button>
+            </>
+          }
+        >
+          <FormField id="gcr-reject" label="Reason for rejection" required>
+            <input id="gcr-reject" value={rejectReason} maxLength={200} autoFocus onChange={(e) => setRejectReason(e.target.value)} />
+          </FormField>
+        </Modal>
       )}
 
       {history.length > 0 && (

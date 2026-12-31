@@ -72,8 +72,12 @@ export function verhoeff(num) {
 
 // ---- helpers ---------------------------------------------------------------------------------
 const MANAGERS = ['super_admin', 'admin', 'branch_manager'];
-const HISTORY_PHOTOS = ['photo', 'signature', 'aadhaarPhoto', 'aadhaarBackPhoto', 'panPhoto', 'voterPhoto', 'jointPhoto'].map((f) => `+guarantorHistory.${f}`).join(' ');
-const PARTY_PHOTOS = ['guarantor', 'nominee'].flatMap((k) => ['photo', 'signature', 'aadhaarPhoto', 'aadhaarBackPhoto', 'panPhoto', 'voterPhoto', 'jointPhoto'].map((f) => `+${k}.${f}`)).join(' ');
+const HISTORY_PHOTOS = ['photo', 'signature', 'aadhaarPhoto', 'aadhaarBackPhoto', 'panPhoto', 'voterPhoto', 'jointPhoto', 'deathCertificate'].map((f) => `+guarantorHistory.${f}`).join(' ');
+const PARTY_PHOTOS = [
+  ...['guarantor', 'nominee'].flatMap((k) => ['photo', 'signature', 'aadhaarPhoto', 'aadhaarBackPhoto', 'panPhoto', 'voterPhoto', 'jointPhoto'].map((f) => `+${k}.${f}`)),
+  '+guarantor.deathCertificate',
+  ...['photo', 'signature', 'aadhaarPhoto', 'aadhaarBackPhoto', 'panPhoto', 'voterPhoto', 'jointPhoto'].map((f) => `+guarantorChangeRequest.newGuarantor.${f}`),
+].join(' ');
 const maskAadhaar = (a) => (a ? `XXXXXXXX${a.slice(-4)}` : '');
 const maskPan = (p) => (p ? `${p.slice(0, 2)}XXXXX${p.slice(-3)}` : '');
 const dateOnly = (d) => (d ? d.toISOString().slice(0, 10) : null);
@@ -185,6 +189,18 @@ const present = (m, user, { detail = false } = {}) => {
       signaturePhoto: m.signaturePhoto || null,
       guarantor: presentPerson(m.guarantor, full),
       nominee: presentPerson(m.nominee, full),
+      guarantorChangeRequest: m.guarantorChangeRequest?.status
+        ? {
+            status: m.guarantorChangeRequest.status,
+            reason: m.guarantorChangeRequest.reason || '',
+            requestedAt: m.guarantorChangeRequest.requestedAt || null,
+            requestedByCode: m.guarantorChangeRequest.requestedByCode || '',
+            rejectReason: m.guarantorChangeRequest.rejectReason || '',
+            decidedAt: m.guarantorChangeRequest.decidedAt || null,
+            decidedByCode: m.guarantorChangeRequest.decidedByCode || '',
+            newGuarantor: presentPerson(m.guarantorChangeRequest.newGuarantor, full),
+          }
+        : null,
       guarantorHistory: (m.guarantorHistory || [])
         .map((h) => ({
           ...presentPerson(h, full),
@@ -236,6 +252,11 @@ const presentPerson = (p, full) =>
         sameAsGuarantor: Boolean(p.sameAsGuarantor),
         employeeCode: p.employeeCode || '',
         savedAt: p.savedAt,
+        deceasedOn: p.deceasedOn || null,
+        deathRemark: p.deathRemark || '',
+        deathRecordedAt: p.deathRecordedAt || null,
+        deathRecordedByCode: p.deathRecordedByCode || '',
+        deathCertificate: p.deathCertificate || null,
       }
     : null;
 
@@ -1235,12 +1256,117 @@ export async function changeGuarantor(req, res) {
     });
   }
 
+  const requestedByCode = await staffId(req.user);
+  m.guarantorChangeRequest = {
+    status: 'pending',
+    reason,
+    newGuarantor: person,
+    requestedAt: new Date(),
+    requestedBy: req.user._id,
+    requestedByCode,
+  };
+  m.updatedBy = req.user._id;
+  await m.save();
+  await audit(req, {
+    action: 'member.guarantorChangeRequested',
+    entity: 'Member',
+    entityId: m._id,
+    after: { code: m.code, reason, requestedByCode, newGuarantor: { name: person.name, aadhaar: maskAadhaar(person.aadhaar) } },
+  });
+  res.json({
+    pendingApproval: true,
+    message: 'New guarantor saved and sent for BM/Admin approval.',
+    employeeCode: person.employeeCode,
+  });
+}
+
+export async function listPendingGuarantorChanges(req, res) {
+  const filter = {
+    isDeleted: false,
+    'guarantorChangeRequest.status': 'pending',
+    ...branchFilter(req.user),
+  };
+  const items = await Member.find(filter)
+    .select('code name branch mobile guarantor guarantorChangeRequest')
+    .populate(POPULATE)
+    .sort({ 'guarantorChangeRequest.requestedAt': -1 })
+    .lean();
+  res.json({
+    items: items.map((m) => ({
+      id: m._id,
+      code: m.code,
+      name: m.name,
+      mobile: m.mobile,
+      branch: m.branch ? { id: m.branch._id, code: m.branch.code, name: m.branch.name } : null,
+      oldGuarantor: m.guarantor ? { name: m.guarantor.name, mobile: m.guarantor.mobile || '', deceasedOn: m.guarantor.deceasedOn || null } : null,
+      guarantorChangeRequest: {
+        status: m.guarantorChangeRequest.status,
+        reason: m.guarantorChangeRequest.reason || '',
+        requestedAt: m.guarantorChangeRequest.requestedAt,
+        requestedByCode: m.guarantorChangeRequest.requestedByCode || '',
+        newGuarantor: m.guarantorChangeRequest.newGuarantor
+          ? {
+              name: m.guarantorChangeRequest.newGuarantor.name,
+              mobile: m.guarantorChangeRequest.newGuarantor.mobile || '',
+              aadhaar: maskAadhaar(m.guarantorChangeRequest.newGuarantor.aadhaar),
+              pan: m.guarantorChangeRequest.newGuarantor.pan ? maskPan(m.guarantorChangeRequest.newGuarantor.pan) : '',
+              voterId: m.guarantorChangeRequest.newGuarantor.voterId || '',
+            }
+          : null,
+      },
+    })),
+  });
+}
+
+export async function decideGuarantorChange(req, res) {
+  if (!MANAGERS.includes(req.user.role)) {
+    throw new HttpError(403, 'Only BM or Admin can approve or reject guarantor changes');
+  }
+  const m = await loadMemberFor(req, { photos: true });
+  if (m.guarantorChangeRequest?.status !== 'pending' || !m.guarantorChangeRequest?.newGuarantor?.name) {
+    throw new HttpError(409, 'No pending guarantor change request for this member');
+  }
+  const decision = asString(req.body?.decision);
+  if (!['approve', 'reject'].includes(decision)) {
+    throw new HttpError(422, 'Choose approve or reject');
+  }
+  const decidedByCode = await staffId(req.user);
+
+  if (decision === 'reject') {
+    const reason = asString(req.body?.reason);
+    if (reason.length < 3 || reason.length > 200) {
+      throw new HttpError(422, 'Please correct the highlighted fields', { reason: 'Enter the reason for rejection (3–200 characters)' });
+    }
+    m.guarantorChangeRequest.status = 'rejected';
+    m.guarantorChangeRequest.rejectReason = reason;
+    m.guarantorChangeRequest.decidedAt = new Date();
+    m.guarantorChangeRequest.decidedBy = req.user._id;
+    m.guarantorChangeRequest.decidedByCode = decidedByCode;
+    m.updatedBy = req.user._id;
+    await m.save();
+    await audit(req, {
+      action: 'member.guarantorChangeRejected',
+      entity: 'Member',
+      entityId: m._id,
+      after: { code: m.code, reason, decidedByCode },
+    });
+    return res.json({ message: 'Guarantor change request rejected' });
+  }
+
   const old = m.guarantor.toObject();
-  m.guarantorHistory.push({ ...old, replacedAt: new Date(), replacedBy: req.user._id, replacedByCode: person.employeeCode, reason });
-  m.guarantor = person;
-  // A nominee that was copied from the old guarantor stays that person; it is no longer "the guarantor".
+  const newG = m.guarantorChangeRequest.newGuarantor.toObject();
+  const reason = m.guarantorChangeRequest.reason || 'Guarantor change approved';
+  m.guarantorHistory.push({
+    ...old,
+    replacedAt: new Date(),
+    replacedBy: req.user._id,
+    replacedByCode: decidedByCode,
+    reason,
+  });
+  m.guarantor = newG;
   if (m.nominee?.sameAsGuarantor) m.nominee.sameAsGuarantor = false;
-  resetKyc(m, 'guarantor.', person);
+  resetKyc(m, 'guarantor.', newG);
+  m.guarantorChangeRequest = undefined;
   m.updatedBy = req.user._id;
   await m.save();
   await audit(req, {
@@ -1248,9 +1374,9 @@ export async function changeGuarantor(req, res) {
     entity: 'Member',
     entityId: m._id,
     before: { guarantor: { name: old.name, aadhaar: maskAadhaar(old.aadhaar) } },
-    after: { code: m.code, reason, guarantor: { name: person.name, aadhaar: maskAadhaar(person.aadhaar) } },
+    after: { code: m.code, reason, approvedBy: decidedByCode, guarantor: { name: newG.name, aadhaar: maskAadhaar(newG.aadhaar) } },
   });
-  res.json({ message: 'Guarantor changed', employeeCode: person.employeeCode });
+  res.json({ message: 'Guarantor change approved. Member can now apply for a new loan requisition.' });
 }
 
 // ---- KYC approval ---------------------------------------------------------------------------------

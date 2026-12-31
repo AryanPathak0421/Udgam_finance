@@ -516,7 +516,21 @@ export async function groups(req, res) {
 }
 
 // What a member needs before a loan can be asked for.
-const MEMBER_PICK = 'code name isBlocked joiningApproval kycKeys kycDocs nominee.name nominee.sameAsGuarantor guarantor.name guarantor.relation guarantor.mobile guarantor.aadhaar guarantor.photo guarantor.signature guarantor.aadhaarPhoto guarantor.aadhaarBackPhoto guarantor.jointPhoto guarantor.deceasedOn guarantor.pan guarantor.voterId guarantorHistory.aadhaar guarantorHistory.pan guarantorHistory.deceasedOn voterId writeOff legacyImport pan mobile mobileVerifiedAt husbandName occupation education address pincode district state area dob gender aadhaar bankName ifsc accountNumber';
+const MEMBER_PICK = 'code name isBlocked joiningApproval kycKeys kycDocs nominee.name nominee.sameAsGuarantor guarantor.name guarantor.relation guarantor.mobile guarantor.aadhaar guarantor.photo guarantor.signature guarantor.aadhaarPhoto guarantor.aadhaarBackPhoto guarantor.jointPhoto guarantor.deceasedOn guarantor.pan guarantor.voterId guarantorHistory.aadhaar guarantorHistory.pan guarantorHistory.deceasedOn guarantorChangeRequest.status voterId writeOff legacyImport pan mobile mobileVerifiedAt husbandName occupation education address pincode district state area dob gender aadhaar bankName ifsc accountNumber';
+
+function guarantorDeathBlockMessage(m) {
+  if (m.guarantorChangeRequest?.status === 'pending') {
+    return 'Guarantor Change Required: इस सदस्य का नया गारंटर BM Approval के लिए लंबित है। BM Approval के बाद ही नया Loan Requisition बनाने की अनुमति मिलेगी।';
+  }
+  if (m.guarantor?.deceasedOn) {
+    return 'Guarantor Change Required: इस सदस्य के पुराने लोन में दर्ज पति/गारंटर की मृत्यु हो चुकी है। नया लोन रिक्विजिशन बनाने से पहले नया गारंटर जोड़ना अनिवार्य है।';
+  }
+  if ((m.guarantorHistory || []).some((h) => h.deceasedOn && ((h.aadhaar && m.guarantor?.aadhaar && h.aadhaar === m.guarantor.aadhaar) || (h.pan && m.guarantor?.pan && h.pan === m.guarantor.pan)))) {
+    return 'Guarantor Change Required: वर्तमान गारंटर का Aadhaar/PAN मृत गारंटर से मेल खाता है। नया जीवित गारंटर जोड़ना अनिवार्य है।';
+  }
+  return '';
+}
+
 export function notReady(m) {
   const out = [];
   // a member registered in the app is not a member until the admin approves the joining
@@ -530,9 +544,9 @@ export function notReady(m) {
   const partyTodo = partyGaps(m);
   if (partyTodo.length) out.push(`Complete the guarantor and nominee details (Member Details → Guarantor & Nominee): ${partyTodo.join('; ')}`);
   if (!m.guarantor?.name) out.push('Add the guarantor first (Member Details → Guarantor & Nominee)');
-  else if (m.guarantor.deceasedOn) out.push('The guarantor has died. Change the guarantor first (Member Details → Guarantor & Nominee) before a new loan requisition');
-  else if ((m.guarantorHistory || []).some((h) => h.deceasedOn && ((h.aadhaar && m.guarantor.aadhaar && h.aadhaar === m.guarantor.aadhaar) || (h.pan && m.guarantor.pan && h.pan === m.guarantor.pan)))) {
-    out.push('The current guarantor matches a deceased guarantor (same Aadhaar/PAN). Change to a different living guarantor first.');
+  else {
+    const gErr = guarantorDeathBlockMessage(m);
+    if (gErr) out.push(gErr);
   }
   if (!m.nominee?.name) out.push('Add the nominee first (Member Details → Guarantor & Nominee)');
 
@@ -1150,7 +1164,7 @@ export function createRequisition(kind) {
     let groupMembers = [];
     if (kind === 'group') {
       if (!mongoose.isValidObjectId(String(b.group || ''))) throw invalid({ group: 'Select the group' });
-      g = await Group.findOne({ _id: b.group, isDeleted: false, branch: branchId }).populate('members.member', 'code name isBlocked');
+      g = await Group.findOne({ _id: b.group, isDeleted: false, branch: branchId }).populate('members.member', MEMBER_PICK);
       if (!g) throw invalid({ group: 'Group not found in this branch' });
       if (!g.isActive) throw new HttpError(409, 'This group is inactive', { group: 'This group is inactive' });
       groupMembers = g.members.filter((x) => x.member).map((x) => x.member);
@@ -1162,14 +1176,31 @@ export function createRequisition(kind) {
       if (chosen.length !== ids.length) throw invalid({ memberIds: 'A selected member is not in this group' });
       const blocked = chosen.filter((x) => x.isBlocked);
       if (blocked.length) throw new HttpError(409, `Blocked members cannot get a loan: ${blocked.map((x) => x.code).join(', ')}`, { memberIds: 'A selected member is blocked' });
-      const deceased = chosen.filter((x) => x.guarantor?.deceasedOn);
-      if (deceased.length) throw new HttpError(409, `Guarantor has died for ${deceased.map((x) => x.code).join(', ')}. Change guarantor before a new loan requisition.`, { memberIds: 'A selected member has a deceased guarantor' });
+      const deceased = chosen.find((x) => guarantorDeathBlockMessage(x));
+      if (deceased) {
+        const msg = guarantorDeathBlockMessage(deceased);
+        throw new HttpError(409, `${deceased.code}: ${msg}`, {
+          memberIds: msg,
+          guarantorChangeRequired: 'true',
+          memberId: String(deceased._id),
+          memberCode: deceased.code,
+        });
+      }
       groupMembers = chosen;
     } else {
       if (!mongoose.isValidObjectId(String(b.member || ''))) throw invalid({ member: 'Select the borrower' });
       m = await Member.findOne({ _id: b.member, isDeleted: false, branch: branchId });
       if (!m) throw invalid({ member: 'Borrower not found in this branch' });
       if (m.isBlocked) throw new HttpError(409, 'This borrower is blocked', { member: 'This borrower is blocked' });
+      const gErr = guarantorDeathBlockMessage(m);
+      if (gErr) {
+        throw new HttpError(409, gErr, {
+          member: gErr,
+          guarantorChangeRequired: 'true',
+          memberId: String(m._id),
+          memberCode: m.code,
+        });
+      }
       const reasons = notReady(m);
       if (reasons.length) throw new HttpError(409, `${m.code} is not ready for a loan: ${reasons.join('; ')}`, { member: reasons[0] });
     }
@@ -2355,12 +2386,21 @@ export async function createDirectProductSell(req, res) {
     const memberId = asString(b.memberId);
     const codeInput = asString(b.memberCode).toUpperCase();
     if (memberId && mongoose.isValidObjectId(memberId)) {
-      memberDoc = await Member.findOne({ _id: memberId, branch: branchObjId, isDeleted: false }).select('code name mobile husbandName address isBlocked');
+      memberDoc = await Member.findOne({ _id: memberId, branch: branchObjId, isDeleted: false }).select('code name mobile husbandName address isBlocked guarantor.deceasedOn guarantor.aadhaar guarantor.pan guarantorHistory.aadhaar guarantorHistory.pan guarantorHistory.deceasedOn guarantorChangeRequest.status');
     } else if (codeInput) {
-      memberDoc = await Member.findOne({ code: codeInput, branch: branchObjId, isDeleted: false }).select('code name mobile husbandName address isBlocked');
+      memberDoc = await Member.findOne({ code: codeInput, branch: branchObjId, isDeleted: false }).select('code name mobile husbandName address isBlocked guarantor.deceasedOn guarantor.aadhaar guarantor.pan guarantorHistory.aadhaar guarantorHistory.pan guarantorHistory.deceasedOn guarantorChangeRequest.status');
     }
     if (!memberDoc) throw invalid({ memberId: 'Select a valid member from this branch' });
     if (memberDoc.isBlocked) throw invalid({ memberId: 'This member is blocked' });
+    const gErr = guarantorDeathBlockMessage(memberDoc);
+    if (gErr) {
+      throw new HttpError(409, gErr, {
+        memberId: gErr,
+        guarantorChangeRequired: 'true',
+        memberIdValue: String(memberDoc._id),
+        memberCode: memberDoc.code,
+      });
+    }
     memberCode = memberDoc.code;
     memberName = memberDoc.name;
     husbandName = memberDoc.husbandName || '';
