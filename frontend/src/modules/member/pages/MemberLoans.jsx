@@ -27,8 +27,8 @@ export default function MemberLoans() {
   }
 
   const filteredLoans = loans.filter((l) => {
-    if (tab === 'active') return l.status === 'active';
-    if (tab === 'completed') return l.status === 'completed';
+    if (tab === 'active') return l.status === 'active' && !l.isSettled;
+    if (tab === 'completed') return l.status === 'completed' || l.status === 'settled' || l.isSettled;
     return true;
   });
 
@@ -52,8 +52,8 @@ export default function MemberLoans() {
       <div style={{ display: 'flex', gap: 8, marginBottom: 14 }}>
         {[
           { key: 'all', label: `All (${loans.length})` },
-          { key: 'active', label: `Active (${loans.filter((l) => l.status === 'active').length})` },
-          { key: 'completed', label: `Closed (${loans.filter((l) => l.status === 'completed').length})` },
+          { key: 'active', label: `Active (${loans.filter((l) => l.status === 'active' && !l.isSettled).length})` },
+          { key: 'completed', label: `Closed / Settled (${loans.filter((l) => l.status === 'completed' || l.status === 'settled' || l.isSettled).length})` },
         ].map((t) => (
           <button
             key={t.key}
@@ -109,8 +109,8 @@ export default function MemberLoans() {
                       {l.schemeName}
                     </div>
                   </div>
-                  <span className={`mem-badge ${l.status === 'active' ? 'active' : 'completed'}`}>
-                    {l.status}
+                  <span className={`mem-badge ${l.status === 'active' && !l.isSettled ? 'active' : 'completed'}`} style={{ textTransform: 'capitalize' }}>
+                    {l.isSettled || l.status === 'settled' ? 'Settled' : l.status}
                   </span>
                 </div>
 
@@ -123,6 +123,18 @@ export default function MemberLoans() {
                     <span style={{ color: 'var(--mem-text-muted)' }}>EMI Amount:</span>{' '}
                     <strong style={{ color: 'var(--mem-primary)' }}>₹{((l.installmentPaise || 0) / 100).toLocaleString('en-IN')}</strong>
                   </div>
+                  {(l.requestAmountPaise > 0 || l.approvalAmountPaise > 0) && (
+                    <>
+                      <div>
+                        <span style={{ color: 'var(--mem-text-muted)' }}>Request / Value:</span>{' '}
+                        <span>₹{((l.requestAmountPaise || 0) / 100).toLocaleString('en-IN')} / ₹{((l.valueAmountPaise || 0) / 100).toLocaleString('en-IN')}</span>
+                      </div>
+                      <div style={{ textAlign: 'right' }}>
+                        <span style={{ color: 'var(--mem-text-muted)' }}>Approval / Paid:</span>{' '}
+                        <span>₹{((l.approvalAmountPaise || 0) / 100).toLocaleString('en-IN')} / ₹{((l.paymentAmountPaise || l.borrowedAmountPaise || 0) / 100).toLocaleString('en-IN')}</span>
+                      </div>
+                    </>
+                  )}
                   <div>
                     <span style={{ color: 'var(--mem-text-muted)' }}>Mode:</span>{' '}
                     <span>{l.modeLabel}</span>
@@ -131,6 +143,13 @@ export default function MemberLoans() {
                     <span style={{ color: 'var(--mem-text-muted)' }}>Disbursed On:</span>{' '}
                     <span>{l.disbursedOn ? new Date(l.disbursedOn).toLocaleDateString('en-IN') : '—'}</span>
                   </div>
+                  {(l.receiptNo || l.settlementReceiptNo) && (
+                    <div style={{ gridColumn: '1 / -1', fontSize: '0.74rem', color: '#065f46', fontWeight: 700 }}>
+                      {l.receiptNo ? `Payment Receipt: ${l.receiptNo}` : ''}
+                      {l.receiptNo && l.settlementReceiptNo ? ' • ' : ''}
+                      {l.settlementReceiptNo ? `Settlement Receipt: ${l.settlementReceiptNo}` : ''}
+                    </div>
+                  )}
                 </div>
 
                 {/* Progress bar */}
@@ -140,18 +159,27 @@ export default function MemberLoans() {
                     <strong>{l.paidInstallments} of {l.totalInstallments} ({pct}%)</strong>
                   </div>
                   <div style={{ width: '100%', height: 6, background: '#e2e8f0', borderRadius: 4, overflow: 'hidden' }}>
-                    <div style={{ width: `${pct}%`, height: '100%', background: l.status === 'completed' ? 'var(--mem-success)' : 'var(--mem-primary)', borderRadius: 4 }} />
+                    <div style={{ width: `${pct}%`, height: '100%', background: l.status === 'completed' || l.isSettled || l.status === 'settled' ? 'var(--mem-success)' : 'var(--mem-primary)', borderRadius: 4 }} />
                   </div>
                 </div>
 
-                <div style={{ marginTop: 14 }}>
+                <div style={{ marginTop: 14, display: 'flex', gap: 8 }}>
                   <Link
                     to={`/member/loans/${l.id}`}
                     className="mem-btn sm secondary"
-                    style={{ fontWeight: 700 }}
+                    style={{ fontWeight: 700, flex: 1 }}
                   >
                     View Schedule & Receipts &rarr;
                   </Link>
+                  {(l.isSettled || l.status === 'settled' || l.status === 'completed') && (
+                    <Link
+                      to={`/member/noc/${l.id}`}
+                      className="mem-btn sm"
+                      style={{ width: 'auto', fontWeight: 700, background: '#059669' }}
+                    >
+                      NOC
+                    </Link>
+                  )}
                 </div>
               </div>
             );

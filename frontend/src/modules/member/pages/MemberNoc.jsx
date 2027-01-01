@@ -23,7 +23,7 @@ export default function MemberNoc() {
       const allLoans = res.loans || [];
       setLoans(allLoans);
 
-      const targetId = paramId || (allLoans.find((l) => l.status === 'completed')?.id || allLoans[0]?.id);
+      const targetId = paramId || (allLoans.find((l) => l.status === 'completed' || l.status === 'settled' || l.isSettled)?.id || allLoans[0]?.id);
       if (targetId) {
         setSelectedLoanId(targetId);
         await fetchNoc(targetId);
@@ -94,7 +94,7 @@ export default function MemberNoc() {
         >
           {loans.map((l) => (
             <option key={l.id} value={l.id}>
-              {l.schemeName} ({l.loanId}) &bull; {l.status === 'completed' ? '✓ Closed (Eligible for NOC)' : 'Active (Running)'}
+              {l.schemeName} ({l.loanId}) &bull; {l.isSettled || l.status === 'settled' ? '✓ Settled (Eligible for NOC)' : l.status === 'completed' ? '✓ Closed (Eligible for NOC)' : 'Active (Running)'}
             </option>
           ))}
           {loans.length === 0 && <option value="">No loan accounts found</option>}

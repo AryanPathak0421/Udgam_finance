@@ -8,11 +8,14 @@ import { LoanPayment } from '../../models/LoanPayment.js';
 import { EmiPayment } from '../../models/EmiPayment.js';
 import { LoanRequisition } from '../../models/LoanRequisition.js';
 import { LoanScheme } from '../../models/LoanScheme.js';
+import { LoanSettlement } from '../../models/LoanSettlement.js';
 import { SecurityWithdrawal } from '../../models/SecurityWithdrawal.js';
 import { StockProduct } from '../../models/StockProduct.js';
 import { ProductSaleOrder } from '../employee/employeeAppModel.js';
 import { Complaint } from '../../models/HrExtra.js';
-import { Holiday } from '../../models/SuperAdmin.js';
+import { Employee as HrEmployee } from '../../models/Hr.js';
+import { Holiday, Notification } from '../../models/SuperAdmin.js';
+import { KYC_DOCS } from '../../controllers/memberController.js';
 import { generateCode } from '../../services/codeSequence.js';
 import { HttpError, startOfToday } from '../../utils/http.js';
 import { audit } from '../../utils/audit.js';
@@ -337,6 +340,109 @@ export async function forgotMemberMpinVerify(req, res) {
 // 2. DASHBOARD & FINANCIAL OVERVIEW (GRAPH, HOLIDAYS, SECURITY + INTEREST)
 // -----------------------------------------------------------------------------
 
+function fullYears(from, to) {
+  let y = to.getUTCFullYear() - from.getUTCFullYear();
+  if (to.getUTCMonth() < from.getUTCMonth() || (to.getUTCMonth() === from.getUTCMonth() && to.getUTCDate() < from.getUTCDate())) y -= 1;
+  return Math.max(y, 0);
+}
+
+async function computeMemberSecurity(member, loans, withdrawals) {
+  const asOf = startOfToday();
+  let depositedPaise = 0;
+  let interestAllPaise = 0;
+  const entries = [];
+
+  for (const l of loans) {
+    const mLine = (l.lines || []).find((x) => String(x.member) === String(member._id) || x.code === member.code);
+    if (mLine?.securityPaise > 0) {
+      depositedPaise += mLine.securityPaise;
+      const years = fullYears(new Date(l.paidOn || l.createdAt), asOf);
+      const interest = Math.round((mLine.securityPaise * years * 10) / 100);
+      interestAllPaise += interest;
+      entries.push({
+        type: 'credit',
+        amountPaise: mLine.securityPaise,
+        interestPaise: interest,
+        years,
+        date: l.paidOn || l.createdAt,
+        reference: l.loanId || l.formId || String(l._id),
+        remark: `Security deposit on Loan #${l.loanId || l.formId}`,
+      });
+    }
+  }
+
+  for (const c of (member.unblockSecurityCredits || [])) {
+    if (!c.isDeleted && c.amountPaise > 0) {
+      depositedPaise += c.amountPaise;
+      const years = c.creditedAt ? fullYears(new Date(c.creditedAt), asOf) : 0;
+      const interest = Math.round((c.amountPaise * years * 10) / 100);
+      interestAllPaise += interest;
+      entries.push({
+        type: 'credit',
+        amountPaise: c.amountPaise,
+        interestPaise: interest,
+        years,
+        date: c.creditedAt || member.updatedAt,
+        reference: 'SEC-UNBLOCK',
+        remark: 'Security deposit on unblock',
+      });
+    }
+  }
+
+  let withdrawnPrincipalPaise = 0;
+  let withdrawnInterestPaise = 0;
+  let pendingPrincipalPaise = 0;
+  for (const w of withdrawals) {
+    if (w.status === 'approved') {
+      withdrawnPrincipalPaise += (w.amountPaise || 0);
+      withdrawnInterestPaise += (w.interestPaise || 0);
+      entries.push({
+        type: 'debit',
+        amountPaise: w.amountPaise || 0,
+        interestPaise: w.interestPaise || 0,
+        date: w.decidedAt || w.createdAt,
+        reference: w.receiptNo || String(w._id),
+        remark: `Security ${w.kind === 'adjust' ? 'adjusted against EMI' : 'withdrawal'}`,
+      });
+    } else if (w.status === 'pending') {
+      pendingPrincipalPaise += (w.amountPaise || 0);
+    }
+  }
+
+  const netPrincipalPaise = Math.max(0, depositedPaise - withdrawnPrincipalPaise);
+  const availablePrincipalPaise = Math.max(0, netPrincipalPaise - pendingPrincipalPaise);
+  const netInterestPaise = Math.max(0, interestAllPaise - withdrawnInterestPaise);
+  return {
+    depositedPaise,
+    withdrawnPrincipalPaise,
+    pendingPrincipalPaise,
+    netPrincipalPaise,
+    availablePrincipalPaise,
+    interestPaise: netInterestPaise,
+    totalBalancePaise: netPrincipalPaise + netInterestPaise,
+    entries: entries.sort((a, b) => new Date(b.date) - new Date(a.date)),
+  };
+}
+
+async function settledLoansMap(member, loans) {
+  const loanIds = loans.map((l) => l._id);
+  const settlements = await LoanSettlement.find({
+    status: 'active',
+    $or: [
+      ...(loanIds.length ? [{ loanPayment: { $in: loanIds } }] : []),
+      { member: member._id },
+      { memberCode: member.code },
+    ],
+  }).lean();
+  const byPaymentId = new Map();
+  const byLoanCode = new Map();
+  for (const s of settlements) {
+    if (s.loanPayment) byPaymentId.set(String(s.loanPayment), s);
+    if (s.loanId) byLoanCode.set(String(s.loanId), s);
+  }
+  return { byPaymentId, byLoanCode };
+}
+
 export async function getMemberDashboard(req, res) {
   const member = req.member;
 
@@ -350,14 +456,16 @@ export async function getMemberDashboard(req, res) {
   let totalPaidPaise = 0;
   let activeLoansCount = 0;
   let closedLoansCount = 0;
-  let totalSecurityPrincipalPaise = 0;
-  let totalInterestAccruedPaise = 0;
 
   // 2. All EMIs paid by this member
-  const emiList = await EmiPayment.find({
-    status: 'paid',
-    $or: [{ member: member._id }, { memberCode: member.code }],
-  }).sort({ paidOn: -1 }).lean();
+  const [emiList, withdrawals, settledMaps] = await Promise.all([
+    EmiPayment.find({
+      status: 'paid',
+      $or: [{ member: member._id }, { memberCode: member.code }],
+    }).sort({ paidOn: -1 }).lean(),
+    SecurityWithdrawal.find({ member: member._id }).lean(),
+    settledLoansMap(member, loans),
+  ]);
 
   for (const emi of emiList) {
     totalPaidPaise += (emi.amountPaise || 0);
@@ -365,7 +473,6 @@ export async function getMemberDashboard(req, res) {
 
   let nextEmi = null;
   const activeLoansList = [];
-  const now = new Date();
 
   for (const loan of loans) {
     const memberLine = (loan.lines || []).find(
@@ -374,23 +481,14 @@ export async function getMemberDashboard(req, res) {
     const borrowedAmount = memberLine?.amountPaise || loan.totalAmountPaise || 0;
     totalBorrowedPaise += borrowedAmount;
 
-    // Security calculation & 10% annual interest
-    if (memberLine?.securityPaise) {
-      totalSecurityPrincipalPaise += memberLine.securityPaise;
-      const loanDate = new Date(loan.paidOn || loan.createdAt);
-      const diffYears = Math.max(0, (now.getTime() - loanDate.getTime()) / (365.25 * 24 * 3600 * 1000));
-      // 10% simple annual interest on security deposit
-      const interest = Math.round(memberLine.securityPaise * 0.10 * diffYears);
-      totalInterestAccruedPaise += interest;
-    }
-
     const loanEmis = emiList.filter((e) => String(e.loanPayment) === String(loan._id) || e.loanId === loan.loanId);
     const paidInstallmentNos = new Set();
     loanEmis.forEach((e) => (e.installments || []).forEach((n) => paidInstallmentNos.add(n)));
 
     const schedule = loan.schedule || [];
     const totalInstallments = loan.installments || schedule.length || 0;
-    const isCompleted = totalInstallments > 0 && paidInstallmentNos.size >= totalInstallments;
+    const settled = Boolean(settledMaps.byPaymentId.get(String(loan._id)) || (loan.loanId && settledMaps.byLoanCode.get(String(loan.loanId))));
+    const isCompleted = settled || (totalInstallments > 0 && paidInstallmentNos.size >= totalInstallments);
 
     if (isCompleted) {
       closedLoansCount++;
@@ -425,19 +523,10 @@ export async function getMemberDashboard(req, res) {
     }
   }
 
-  // Deduct approved withdrawals from security
-  const withdrawals = await SecurityWithdrawal.find({
-    member: member._id,
-    status: 'approved',
-  }).lean();
-
-  let totalWithdrawnPaise = 0;
-  for (const w of withdrawals) {
-    totalWithdrawnPaise += (w.amountPaise || 0);
-  }
-
-  const netSecurityPrincipalPaise = Math.max(0, totalSecurityPrincipalPaise - totalWithdrawnPaise);
-  const totalSecurityWithInterestPaise = netSecurityPrincipalPaise + totalInterestAccruedPaise;
+  const sec = await computeMemberSecurity(member, loans, withdrawals);
+  const netSecurityPrincipalPaise = sec.netPrincipalPaise;
+  const totalInterestAccruedPaise = sec.interestPaise;
+  const totalSecurityWithInterestPaise = sec.totalBalancePaise;
 
   // 3. Upcoming Holidays (Branch + General)
   const today = new Date();
@@ -452,15 +541,27 @@ export async function getMemberDashboard(req, res) {
     $or: [{ branch: null }, { branch: member.branch._id }],
   }).sort({ date: 1 }).limit(5).lean();
 
-  // 4. Recent Loan Requisition / Approval Statuses
-  const requisitions = await LoanRequisition.find({
-    $or: [{ member: member._id }, { memberCode: member.code }, { 'borrower.mobile': member.mobile }],
-  }).sort({ createdAt: -1 }).limit(3).lean();
+  // 4. Recent Loan Requisition / Approval Statuses & Broadcasts
+  const branchId = member.branch?._id || member.branch;
+  const [requisitions, broadcasts] = await Promise.all([
+    LoanRequisition.find({
+      isDeleted: false,
+      $or: [{ member: member._id }, { members: member._id }, { memberCode: member.code }],
+    }).sort({ createdAt: -1 }).limit(5).lean(),
+    Notification.find({
+      $or: [
+        { audience: 'all_members' },
+        ...(branchId ? [{ audience: 'branch_members', branch: branchId }] : []),
+      ],
+    }).sort({ createdAt: -1 }).limit(5).lean(),
+  ]);
 
-  // 5. KYC Status
+  // 5. KYC Status (aligned with Borrower Synopsis)
   let kycStatus = 'pending';
   if (member.kycRejected) kycStatus = 'rejected';
-  else if (!member.kycPending) kycStatus = 'approved';
+  else if (member.isKycApproved) kycStatus = 'approved';
+
+  const loanByFormId = new Map(loans.filter((l) => l.formId).map((l) => [String(l.formId), l]));
 
   // 6. Graph Breakdown
   const graph = {
@@ -496,15 +597,32 @@ export async function getMemberDashboard(req, res) {
       name: h.name,
       date: h.date,
     })),
-    loanApprovalNotifications: requisitions.map((r) => ({
-      id: r._id,
-      requisitionNo: r.requisitionNo || r.formId,
-      schemeName: r.schemeName || 'Micro Loan',
-      appliedAmountPaise: r.appliedAmountPaise || 0,
-      approvedAmountPaise: r.approvedAmountPaise || 0,
-      status: r.status,
-      appliedDate: r.createdAt,
-      remark: r.remark || '',
+    loanApprovalNotifications: requisitions.map((r) => {
+      const lp = loanByFormId.get(String(r.formId));
+      const lpLine = lp ? (lp.lines || []).find((l) => String(l.member) === String(member._id) || l.code === member.code) : null;
+      return {
+        id: r._id,
+        requisitionNo: r.requisitionNo || r.formId,
+        formId: r.formId,
+        schemeName: r.schemeName || 'Micro Loan',
+        appliedAmountPaise: r.amountPaise || r.appliedAmountPaise || 0,
+        valueAmountPaise: r.verification?.valueAmountPaise || r.amountPaise || 0,
+        approvedAmountPaise: r.approval?.amountPaise || r.approvedAmountPaise || 0,
+        paymentAmountPaise: lpLine?.amountPaise || lp?.totalAmountPaise || 0,
+        receiptNo: lp?.receiptNo || '',
+        loanId: lp?.loanId || '',
+        paidOn: lp?.paidOn || null,
+        status: r.status,
+        appliedDate: r.createdAt,
+        remark: r.remark || '',
+      };
+    }),
+    broadcasts: broadcasts.map((b) => ({
+      id: b._id,
+      title: b.title,
+      message: b.message,
+      date: b.createdAt,
+      audience: b.audience,
     })),
     recentTransactions: emiList.slice(0, 5).map((e) => ({
       id: e._id,
@@ -721,14 +839,23 @@ export async function getMemberLoans(req, res) {
     $or: [{ 'lines.member': member._id }, { 'lines.code': member.code }],
   }).populate('branch', 'code name city').sort({ paidOn: -1 }).lean();
 
-  const emiList = await EmiPayment.find({
-    status: 'paid',
-    $or: [{ member: member._id }, { memberCode: member.code }],
-  }).lean();
+  const [emiList, settledMaps, reqs] = await Promise.all([
+    EmiPayment.find({
+      status: 'paid',
+      $or: [{ member: member._id }, { memberCode: member.code }],
+    }).lean(),
+    settledLoansMap(member, loans),
+    LoanRequisition.find({
+      isDeleted: false,
+      $or: [{ member: member._id }, { members: member._id }, { memberCode: member.code }],
+    }).select('formId amountPaise verification.valueAmountPaise approval.amountPaise').lean(),
+  ]);
+  const reqByFormId = new Map(reqs.filter((r) => r.formId).map((r) => [String(r.formId), r]));
 
   const result = loans.map((loan) => {
     const memberLine = (loan.lines || []).find((l) => String(l.member) === String(member._id) || l.code === member.code);
     const borrowedAmount = memberLine?.amountPaise || loan.totalAmountPaise || 0;
+    const reqDoc = loan.formId ? reqByFormId.get(String(loan.formId)) : null;
 
     const loanEmis = emiList.filter((e) => String(e.loanPayment) === String(loan._id) || e.loanId === loan.loanId);
     let totalEmiPaid = 0;
@@ -739,22 +866,32 @@ export async function getMemberLoans(req, res) {
     });
 
     const totalInstallments = loan.installments || (loan.schedule || []).length || 0;
-    const isCompleted = totalInstallments > 0 && paidNos.size >= totalInstallments;
+    const settlement = settledMaps.byPaymentId.get(String(loan._id)) || (loan.loanId ? settledMaps.byLoanCode.get(String(loan.loanId)) : null);
+    const isSettled = Boolean(settlement);
+    const isCompleted = isSettled || (totalInstallments > 0 && paidNos.size >= totalInstallments);
 
     return {
       id: loan._id,
       loanId: loan.loanId || loan.receiptNo,
+      formId: loan.formId || '',
       receiptNo: loan.receiptNo,
       schemeName: loan.schemeName || 'Standard Loan',
       loanType: loan.loanType || 'Personal',
       disbursedOn: loan.paidOn,
       modeLabel: loan.modeLabel || loan.mode || 'Monthly',
       borrowedAmountPaise: borrowedAmount,
+      requestAmountPaise: reqDoc?.amountPaise || borrowedAmount,
+      valueAmountPaise: reqDoc?.verification?.valueAmountPaise || reqDoc?.amountPaise || borrowedAmount,
+      approvalAmountPaise: reqDoc?.approval?.amountPaise || borrowedAmount,
+      paymentAmountPaise: borrowedAmount,
       installmentPaise: loan.installmentPaise || 0,
       totalInstallments,
       paidInstallments: paidNos.size,
       totalEmiPaidPaise: totalEmiPaid,
-      status: isCompleted ? 'completed' : 'active',
+      isSettled,
+      settlementReceiptNo: settlement?.receiptNo || '',
+      settledOn: settlement?.settledOn || null,
+      status: isSettled ? 'settled' : isCompleted ? 'completed' : 'active',
       branch: loan.branch ? { code: loan.branch.code, name: loan.branch.name } : null,
     };
   });
@@ -777,20 +914,42 @@ export async function getMemberLoanDetail(req, res) {
   const memberLine = (loan.lines || []).find((l) => String(l.member) === String(member._id) || l.code === member.code);
   const borrowedAmount = memberLine?.amountPaise || loan.totalAmountPaise || 0;
 
-  const emiList = await EmiPayment.find({
-    loanPayment: loan._id,
-    status: 'paid',
-    $or: [{ member: member._id }, { memberCode: member.code }],
-  }).sort({ paidOn: 1 }).lean();
+  const [emiList, settledMaps, reqDoc] = await Promise.all([
+    EmiPayment.find({
+      loanPayment: loan._id,
+      status: 'paid',
+      $or: [{ member: member._id }, { memberCode: member.code }],
+    }).sort({ paidOn: 1 }).lean(),
+    settledLoansMap(member, [loan]),
+    loan.formId
+      ? LoanRequisition.findOne({ formId: loan.formId, isDeleted: false }).select('amountPaise verification.valueAmountPaise approval.amountPaise').lean()
+      : null,
+  ]);
+
+  const collectorCodes = [...new Set(emiList.map((e) => String(e.employeeCode || e.createdByCode || '').trim().toUpperCase()).filter(Boolean))];
+  const collectorNameMap = new Map();
+  if (collectorCodes.length) {
+    const codeRx = collectorCodes.map((c) => new RegExp(`^${c.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}$`, 'i'));
+    const [emps, users] = await Promise.all([
+      HrEmployee.find({ employeeCode: { $in: codeRx }, isDeleted: false }).select('employeeCode name').lean(),
+      User.find({ employeeCode: { $in: codeRx } }).select('employeeCode name').lean(),
+    ]);
+    users.forEach((u) => u.employeeCode && u.name && collectorNameMap.set(String(u.employeeCode).toUpperCase(), u.name));
+    emps.forEach((e) => e.employeeCode && e.name && collectorNameMap.set(String(e.employeeCode).toUpperCase(), e.name));
+  }
 
   const paidMap = new Map();
   emiList.forEach((e) => {
+    const colCode = String(e.employeeCode || e.createdByCode || '').trim().toUpperCase();
+    const colName = e.employeeName || collectorNameMap.get(colCode) || '';
     (e.installments || []).forEach((n) => {
       paidMap.set(n, {
         receiptNo: e.receiptNo,
         paidOn: e.paidOn,
         payMode: e.payMode,
         amountPaise: e.amountPaise,
+        collectedByCode: colCode,
+        collectedByName: colName,
       });
     });
   });
@@ -809,12 +968,15 @@ export async function getMemberLoanDetail(req, res) {
     };
   });
 
-  const isCompleted = schedule.length > 0 && paidMap.size >= schedule.length;
+  const settlement = settledMaps.byPaymentId.get(String(loan._id)) || (loan.loanId ? settledMaps.byLoanCode.get(String(loan.loanId)) : null);
+  const isSettled = Boolean(settlement);
+  const isCompleted = isSettled || (schedule.length > 0 && paidMap.size >= schedule.length);
 
   res.json({
     loan: {
       id: loan._id,
       loanId: loan.loanId || loan.receiptNo,
+      formId: loan.formId || '',
       receiptNo: loan.receiptNo,
       schemeName: loan.schemeName,
       loanType: loan.loanType,
@@ -823,21 +985,34 @@ export async function getMemberLoanDetail(req, res) {
       emiEndDate: loan.emiEndDate,
       modeLabel: loan.modeLabel,
       borrowedAmountPaise: borrowedAmount,
+      requestAmountPaise: reqDoc?.amountPaise || borrowedAmount,
+      valueAmountPaise: reqDoc?.verification?.valueAmountPaise || reqDoc?.amountPaise || borrowedAmount,
+      approvalAmountPaise: reqDoc?.approval?.amountPaise || borrowedAmount,
+      paymentAmountPaise: borrowedAmount,
       installmentPaise: loan.installmentPaise,
       annualRateBp: loan.annualRateBp,
       totalInstallments: loan.installments || schedule.length,
       paidCount: paidMap.size,
-      status: isCompleted ? 'completed' : 'active',
+      isSettled,
+      settlementReceiptNo: settlement?.receiptNo || '',
+      settledOn: settlement?.settledOn || null,
+      status: isSettled ? 'settled' : isCompleted ? 'completed' : 'active',
       isCompleted,
       branch: loan.branch ? { code: loan.branch.code, name: loan.branch.name } : null,
       schedule,
-      emis: emiList.map((e) => ({
-        receiptNo: e.receiptNo,
-        amountPaise: e.amountPaise,
-        paidOn: e.paidOn,
-        payMode: e.payMode,
-        installments: e.installments,
-      })),
+      emis: emiList.map((e) => {
+        const colCode = String(e.employeeCode || e.createdByCode || '').trim().toUpperCase();
+        const colName = e.employeeName || collectorNameMap.get(colCode) || '';
+        return {
+          receiptNo: e.receiptNo,
+          amountPaise: e.amountPaise,
+          paidOn: e.paidOn,
+          payMode: e.payMode,
+          installments: e.installments,
+          collectedByCode: colCode,
+          collectedByName: colName,
+        };
+      }),
     },
   });
 }
@@ -858,17 +1033,21 @@ export async function getMemberLoanNoc(req, res) {
 
   if (!loan) throw new HttpError(404, 'Loan not found');
 
-  const emiList = await EmiPayment.find({
-    loanPayment: loan._id,
-    status: 'paid',
-    $or: [{ member: member._id }, { memberCode: member.code }],
-  }).lean();
+  const [emiList, settledMaps] = await Promise.all([
+    EmiPayment.find({
+      loanPayment: loan._id,
+      status: 'paid',
+      $or: [{ member: member._id }, { memberCode: member.code }],
+    }).lean(),
+    settledLoansMap(member, [loan]),
+  ]);
 
+  const settlement = settledMaps.byPaymentId.get(String(loan._id)) || (loan.loanId ? settledMaps.byLoanCode.get(String(loan.loanId)) : null);
   const totalInstallments = loan.installments || (loan.schedule || []).length || 0;
   const paidCount = new Set(emiList.flatMap((e) => e.installments || [])).size;
 
-  if (totalInstallments > 0 && paidCount < totalInstallments) {
-    throw new HttpError(400, 'NOC can only be issued for fully closed and repaid loans');
+  if (!settlement && totalInstallments > 0 && paidCount < totalInstallments) {
+    throw new HttpError(400, 'NOC can only be issued for fully closed, settled, or repaid loans');
   }
 
   const memberLine = (loan.lines || []).find((l) => String(l.member) === String(member._id) || l.code === member.code);
@@ -1491,47 +1670,31 @@ export async function createMemberComplaint(req, res) {
 export async function getMemberSecuritySummary(req, res) {
   const member = req.member;
 
-  const loans = await LoanPayment.find({
-    status: 'paid',
-    $or: [{ 'lines.member': member._id }, { 'lines.code': member.code }],
-  }).lean();
+  const [loans, withdrawals] = await Promise.all([
+    LoanPayment.find({
+      status: 'paid',
+      $or: [{ 'lines.member': member._id }, { 'lines.code': member.code }],
+    }).lean(),
+    SecurityWithdrawal.find({ member: member._id }).sort({ createdAt: -1 }).lean(),
+  ]);
 
-  let totalSecurityPrincipalPaise = 0;
-  let totalInterestAccruedPaise = 0;
-  const now = new Date();
-
-  for (const l of loans) {
-    const mLine = (l.lines || []).find((x) => String(x.member) === String(member._id) || x.code === member.code);
-    if (mLine?.securityPaise) {
-      totalSecurityPrincipalPaise += mLine.securityPaise;
-      const loanDate = new Date(l.paidOn || l.createdAt);
-      const diffYears = Math.max(0, (now.getTime() - loanDate.getTime()) / (365.25 * 24 * 3600 * 1000));
-      totalInterestAccruedPaise += Math.round(mLine.securityPaise * 0.10 * diffYears);
-    }
-  }
-
-  const withdrawals = await SecurityWithdrawal.find({
-    member: member._id,
-  }).sort({ createdAt: -1 }).lean();
-
-  let totalWithdrawnPaise = 0;
-  for (const w of withdrawals) {
-    if (w.status === 'approved') totalWithdrawnPaise += (w.amountPaise || 0);
-  }
-
-  const netPrincipalPaise = Math.max(0, totalSecurityPrincipalPaise - totalWithdrawnPaise);
-  const totalBalancePaise = netPrincipalPaise + totalInterestAccruedPaise;
+  const sec = await computeMemberSecurity(member, loans, withdrawals);
 
   res.json({
-    securityPrincipalPaise: netPrincipalPaise,
-    securityInterestPaise: totalInterestAccruedPaise,
-    totalBalancePaise,
+    securityPrincipalPaise: sec.netPrincipalPaise,
+    securityInterestPaise: sec.interestPaise,
+    totalBalancePaise: sec.totalBalancePaise,
+    depositedPaise: sec.depositedPaise,
+    withdrawnPaise: sec.withdrawnPrincipalPaise,
+    pendingPaise: sec.pendingPrincipalPaise,
+    availablePrincipalPaise: sec.availablePrincipalPaise,
     interestRatePercent: 10,
     requests: withdrawals.map((w) => ({
       id: w._id,
       receiptNo: w.receiptNo,
       kind: w.kind,
       amountPaise: w.amountPaise,
+      interestPaise: w.interestPaise || 0,
       status: w.status,
       date: w.createdAt,
       remark: w.remark || '',
@@ -1615,41 +1778,51 @@ export async function getMemberHolidays(req, res) {
 
 export async function getMemberKycReport(req, res) {
   const member = req.member;
+  const pathOf = (obj, key) => key.split('.').reduce((o, p) => (o ? o[p] : undefined), obj);
+  const kycKeysSet = new Set(member.kycKeys || []);
+  const hasDocRecords = Array.isArray(member.kycDocs) && member.kycDocs.length > 0;
+  const legacyAlreadyApproved = Boolean(member.legacyImport && member.isKycApproved && !member.kycPending && !member.kycRejected);
 
-  const docs = [
-    { key: 'aadhaarPhoto', name: 'Aadhaar Card (Front)', uploaded: Boolean(member.aadhaar) },
-    { key: 'aadhaarBackPhoto', name: 'Aadhaar Card (Back)', uploaded: true },
-    { key: 'panPhoto', name: 'PAN Card', uploaded: Boolean(member.pan) },
-    { key: 'memberPhoto', name: 'Member Photo', uploaded: true },
-    { key: 'signaturePhoto', name: 'Member Signature', uploaded: true },
-  ];
+  const presentDefs = KYC_DOCS.filter((def) => {
+    if (def.key.startsWith('nominee.') && member.nominee?.sameAsGuarantor) return false;
+    return kycKeysSet.has(def.key) || Boolean(pathOf(member, def.key));
+  });
 
-  const reviewedMap = new Map((member.kycDocs || []).map((d) => [d.key, d]));
-
-  let overall = 'approved';
-  if (member.kycRejected) overall = 'rejected';
-  else if (member.kycPending) overall = 'pending';
-
-  const docList = docs.map((d) => {
-    const rev = reviewedMap.get(d.key);
+  const reviewedMap = new Map((member.kycDocs || []).map((d) => [d.key || d.field, d]));
+  const docList = presentDefs.map((def) => {
+    const rev = reviewedMap.get(def.key);
+    const defaultStatus = !hasDocRecords && legacyAlreadyApproved ? 'approved' : 'pending';
     return {
-      key: d.key,
-      name: d.name,
-      status: rev ? rev.status : (member.legacyImport ? 'approved' : 'pending'),
+      key: def.key,
+      who: def.who,
+      name: `${def.who}: ${def.label}`,
+      status: rev?.status || defaultStatus,
       reason: rev?.reason || '',
       reviewedAt: rev?.reviewedAt || null,
+      reviewedByCode: rev?.reviewedByCode || '',
     };
   });
+
+  let overall = 'pending';
+  if (member.kycRejected || docList.some((d) => d.status === 'rejected')) overall = 'rejected';
+  else if (member.isKycApproved || (docList.length > 0 && docList.every((d) => d.status === 'approved'))) overall = 'approved';
 
   res.json({
     kycReport: {
       overallStatus: overall,
+      readOnly: true,
       aadhaarNumber: member.aadhaar ? `••••••••${member.aadhaar.slice(-4)}` : 'Not Provided',
-      panNumber: member.pan ? `••••${member.pan.slice(-4)}` : 'Not Provided',
-      rawAadhaar: member.aadhaar || '',
-      rawPan: member.pan || '',
-      aadhaarVerified: Boolean(member.aadhaarVerified),
-      panVerified: Boolean(member.panVerified),
+      panNumber: member.pan ? `${member.pan.slice(0, 2)}XXXXX${member.pan.slice(-3)}` : 'Not Provided',
+      voterId: member.voterId || 'Not Provided',
+      mobile: member.mobile || '—',
+      bankName: member.bankName || '—',
+      ifsc: member.ifsc || '—',
+      accountNumber: member.accountNumber ? `••••${member.accountNumber.slice(-4)}` : '—',
+      aadhaarVerified: Boolean(member.aadhaarVerifiedAt),
+      panVerified: Boolean(member.panVerifiedAt),
+      voterVerified: Boolean(member.voterVerifiedAt),
+      accountVerified: Boolean(member.accountVerifiedAt),
+      mobileVerified: Boolean(member.mobileVerifiedAt),
       documents: docList,
     },
   });
@@ -1748,41 +1921,14 @@ export async function getMemberPassbook(req, res) {
     SecurityWithdrawal.find({ member: member._id }).sort({ createdAt: -1 }).lean(),
   ]);
 
-  const entries = [];
-  let totalCredits = 0;
-  let totalDebits = 0;
-
-  for (const l of loans) {
-    const mLine = (l.lines || []).find((x) => String(x.member) === String(member._id) || x.code === member.code);
-    if (mLine?.securityPaise > 0) {
-      totalCredits += mLine.securityPaise;
-      entries.push({
-        type: 'credit',
-        amountPaise: mLine.securityPaise,
-        date: l.paidOn || l.createdAt,
-        reference: l.loanId || l.formId || String(l._id),
-        remark: `Security deposit on Loan #${l.loanId || l.formId}`,
-      });
-    }
-  }
-
-  for (const w of withdrawals) {
-    if (w.status === 'approved') {
-      totalDebits += (w.amountPaise || 0);
-      entries.push({
-        type: 'debit',
-        amountPaise: w.amountPaise || 0,
-        date: w.createdAt,
-        reference: w.receiptNo || String(w._id),
-        remark: `Security withdrawal (${w.kind || 'refund'})`,
-      });
-    }
-  }
-
-  entries.sort((a, b) => new Date(b.date) - new Date(a.date));
+  const sec = await computeMemberSecurity(member, loans, withdrawals);
   res.json({
-    balancePaise: Math.max(0, totalCredits - totalDebits),
-    entries,
+    balancePaise: sec.netPrincipalPaise,
+    securityPrincipalPaise: sec.netPrincipalPaise,
+    securityInterestPaise: sec.interestPaise,
+    totalBalancePaise: sec.totalBalancePaise,
+    interestRatePercent: 10,
+    entries: sec.entries,
   });
 }
 
@@ -1869,16 +2015,33 @@ export async function getMemberNotifications(req, res) {
   const branchId = member.branch?._id || member.branch;
   const today = startOfToday();
 
-  const [reqs, holidays, complaints] = await Promise.all([
+  const [reqs, holidays, complaints, broadcasts] = await Promise.all([
     LoanRequisition.find({ member: member._id }).sort({ createdAt: -1 }).limit(10).lean(),
     Holiday.find({
       date: { $gte: today },
       $or: [{ branch: null }, ...(branchId ? [{ branch: branchId }] : [])],
     }).sort({ date: 1 }).limit(5).lean(),
     Complaint.find({ memberCode: member.code }).sort({ updatedAt: -1 }).limit(5).lean(),
+    Notification.find({
+      $or: [
+        { audience: 'all_members' },
+        ...(branchId ? [{ audience: 'branch_members', branch: branchId }] : []),
+      ],
+    }).sort({ createdAt: -1 }).limit(10).lean(),
   ]);
 
   const notifications = [];
+
+  for (const b of broadcasts) {
+    notifications.push({
+      id: `bc_${b._id}`,
+      type: 'broadcast',
+      title: b.title,
+      message: b.message,
+      link: '/member',
+      date: b.createdAt,
+    });
+  }
 
   for (const d of (member.kycDocs || [])) {
     if (d.status === 'rejected') {

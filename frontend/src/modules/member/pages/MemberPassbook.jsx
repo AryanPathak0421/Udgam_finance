@@ -3,7 +3,13 @@ import { api } from '../../../api/client.js';
 import Icon from '../../../components/Icon.jsx';
 
 export default function MemberPassbook() {
-  const [passbook, setPassbook] = useState({ balancePaise: 0, entries: [] });
+  const [passbook, setPassbook] = useState({
+    balancePaise: 0,
+    securityPrincipalPaise: 0,
+    securityInterestPaise: 0,
+    totalBalancePaise: 0,
+    entries: [],
+  });
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState('');
 
@@ -18,6 +24,9 @@ export default function MemberPassbook() {
       const res = await api.memberApp.passbook();
       setPassbook({
         balancePaise: res?.balancePaise ?? res?.totalBalancePaise ?? 0,
+        securityPrincipalPaise: res?.securityPrincipalPaise ?? res?.balancePaise ?? 0,
+        securityInterestPaise: res?.securityInterestPaise ?? 0,
+        totalBalancePaise: res?.totalBalancePaise ?? res?.balancePaise ?? 0,
         entries: Array.isArray(res?.entries) ? res.entries : [],
       });
     } catch (err) {
@@ -48,14 +57,23 @@ export default function MemberPassbook() {
           padding: '18px 20px',
         }}
       >
-        <div style={{ fontSize: '0.78rem', opacity: 0.9, textTransform: 'uppercase', letterSpacing: '0.4px' }}>
-          Available Security Deposit
+        <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
+          <div style={{ fontSize: '0.78rem', opacity: 0.9, textTransform: 'uppercase', letterSpacing: '0.4px' }}>
+            Available Security Deposit (With Interest)
+          </div>
+          <span style={{ fontSize: '0.7rem', background: 'rgba(255,255,255,0.2)', padding: '2px 8px', borderRadius: 10, fontWeight: 700 }}>
+            10% p.a.
+          </span>
         </div>
         <div style={{ fontSize: '1.8rem', fontWeight: 900, marginTop: 4 }}>
-          ₹{((passbook.balancePaise || 0) / 100).toLocaleString('en-IN')}
+          ₹{((passbook.totalBalancePaise || passbook.balancePaise || 0) / 100).toLocaleString('en-IN')}
         </div>
-        <div style={{ fontSize: '0.76rem', opacity: 0.85, marginTop: 4 }}>
-          Earns interest as per microfinance policy; refundable at loan closure.
+        <div style={{ display: 'flex', gap: 14, flexWrap: 'wrap', fontSize: '0.76rem', opacity: 0.92, marginTop: 6 }}>
+          <span>Principal: <strong>₹{((passbook.securityPrincipalPaise || 0) / 100).toLocaleString('en-IN')}</strong></span>
+          <span>Accrued Interest (10%): <strong>₹{((passbook.securityInterestPaise || 0) / 100).toLocaleString('en-IN')}</strong></span>
+        </div>
+        <div style={{ fontSize: '0.72rem', opacity: 0.85, marginTop: 4 }}>
+          10% p.a. interest per completed year; refundable at loan closure.
         </div>
       </div>
 
@@ -122,6 +140,11 @@ export default function MemberPassbook() {
                       <div style={{ fontSize: '0.74rem', color: 'var(--mem-text-muted)', marginTop: 2 }}>
                         {new Date(item.date).toLocaleDateString('en-IN')} &bull; Ref: {item.reference || '—'}
                       </div>
+                      {item.interestPaise > 0 && (
+                        <div style={{ fontSize: '0.72rem', color: '#059669', fontWeight: 700, marginTop: 2 }}>
+                          Interest Earned (10% p.a.): +₹{(item.interestPaise / 100).toLocaleString('en-IN')}
+                        </div>
+                      )}
                     </div>
                   </div>
 

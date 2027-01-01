@@ -1,28 +1,11 @@
 import React, { useEffect, useState } from 'react';
 import { api } from '../../../api/client.js';
 import Icon from '../../../components/Icon.jsx';
-import { compressImage } from '../../../utils/image.js';
 
 export default function MemberKyc() {
   const [data, setData] = useState(null);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState('');
-  const [successMsg, setSuccessMsg] = useState('');
-
-  // Live Digital Verification State (CGPey)
-  const [aadhaarInput, setAadhaarInput] = useState('');
-  const [panInput, setPanInput] = useState('');
-  const [aadhaarVerified, setAadhaarVerified] = useState(false);
-  const [panVerified, setPanVerified] = useState(false);
-  const [verifying, setVerifying] = useState({ pan: false, aadhaar: false, okycOtp: false });
-  const [okycSession, setOkycSession] = useState({ open: false, sessionId: '', otp: '' });
-
-  // Upload modal/form state
-  const [showUpload, setShowUpload] = useState(false);
-  const [docType, setDocType] = useState('aadhaar');
-  const [docNumber, setDocNumber] = useState('');
-  const [docFileUrl, setDocFileUrl] = useState('');
-  const [uploading, setUploading] = useState(false);
 
   useEffect(() => {
     loadKyc();
@@ -34,121 +17,10 @@ export default function MemberKyc() {
     try {
       const res = await api.memberApp.kycReport();
       setData(res);
-      const rep = res?.kycReport || {};
-      if (rep.rawAadhaar) setAadhaarInput(rep.rawAadhaar);
-      if (rep.rawPan) setPanInput(rep.rawPan);
-      if (rep.aadhaarVerified) setAadhaarVerified(true);
-      if (rep.panVerified) setPanVerified(true);
     } catch (err) {
       setError(err.message || 'Failed to load KYC verification report');
     } finally {
       setLoading(false);
-    }
-  }
-
-  const handleVerifyPan = async () => {
-    const cleanPan = (panInput || '').trim().toUpperCase();
-    if (!cleanPan || !/^[A-Z]{5}\d{4}[A-Z]$/.test(cleanPan)) {
-      setError('Please enter a valid 10-character PAN (e.g. ABCDE1234F)');
-      return;
-    }
-    setVerifying((prev) => ({ ...prev, pan: true }));
-    setError('');
-    try {
-      const res = await api.verify.pan(cleanPan, false);
-      if (res.success || res.status === 'VERIFIED') {
-        setPanVerified(true);
-        await api.memberApp.markKycVerified({ type: 'pan', value: cleanPan }).catch(() => {});
-        setSuccessMsg(`✓ PAN verified & locked: ${res.data?.name || cleanPan}`);
-      } else {
-        setError(res.message || 'PAN verification failed');
-      }
-    } catch (err) {
-      setError(err.message || 'PAN verification error');
-    } finally {
-      setVerifying((prev) => ({ ...prev, pan: false }));
-    }
-  };
-
-  const handleInitiateAadhaarOkyc = async () => {
-    const cleanAadhaar = (aadhaarInput || '').replace(/\D/g, '');
-    if (cleanAadhaar.length !== 12) {
-      setError('Please enter a valid 12-digit Aadhaar number');
-      return;
-    }
-    setVerifying((prev) => ({ ...prev, aadhaar: true }));
-    setError('');
-    try {
-      const res = await api.verify.initiateOkyc(cleanAadhaar, false);
-      if (res.success || res.status === 'OTP_SENT') {
-        const sid = res.data?.sessionId || res.sessionId;
-        setOkycSession({ open: true, sessionId: sid, otp: '' });
-        setSuccessMsg('Aadhaar OTP sent to your UIDAI registered mobile number');
-      } else {
-        setError(res.message || 'Failed to initiate Aadhaar verification');
-      }
-    } catch (err) {
-      setError(err.message || 'Aadhaar initiation error');
-    } finally {
-      setVerifying((prev) => ({ ...prev, aadhaar: false }));
-    }
-  };
-
-  const handleVerifyAadhaarOtp = async () => {
-    if (!okycSession.otp || okycSession.otp.length < 6) {
-      setError('Enter 6-digit Aadhaar OTP');
-      return;
-    }
-    setVerifying((prev) => ({ ...prev, okycOtp: true }));
-    setError('');
-    try {
-      const res = await api.verify.verifyOkyc({
-        sessionId: okycSession.sessionId,
-        otp: okycSession.otp,
-        aadhaarNumber: aadhaarInput,
-      });
-      if (res.success || res.status === 'VERIFIED') {
-        const aData = res.data?.aadhaarData || res.aadhaarData || res.data || {};
-        setAadhaarVerified(true);
-        setOkycSession({ open: false, sessionId: '', otp: '' });
-        await api.memberApp.markKycVerified({ type: 'aadhaar', value: aadhaarInput }).catch(() => {});
-        setSuccessMsg(`✓ Aadhaar OKYC verified & locked: ${aData?.name || 'Approved'}`);
-        await loadKyc();
-      } else {
-        setError(res.message || 'Aadhaar OTP verification failed');
-      }
-    } catch (err) {
-      setError(err.message || 'Aadhaar verification error');
-    } finally {
-      setVerifying((prev) => ({ ...prev, okycOtp: false }));
-    }
-  };
-
-  async function handleReupload(e) {
-    e.preventDefault();
-    setError('');
-    setSuccessMsg('');
-
-    if (!docType || !docFileUrl) {
-      setError('Please select a rejected document and capture/upload its photo');
-      return;
-    }
-
-    setUploading(true);
-    try {
-      const res = await api.memberApp.reuploadKycDoc({
-        key: docType,
-        photoDataUrl: docFileUrl,
-      });
-      setSuccessMsg(res.message || 'Rejected KYC document re-uploaded successfully!');
-      setShowUpload(false);
-      setDocNumber('');
-      setDocFileUrl('');
-      await loadKyc();
-    } catch (err) {
-      setError(err.message || 'Failed to upload document');
-    } finally {
-      setUploading(false);
     }
   }
 
@@ -164,7 +36,6 @@ export default function MemberKyc() {
   const rep = data?.kycReport || data || {};
   const overall = rep.overallStatus || 'pending';
   const docs = rep.documents || [];
-  const rejectedDocs = docs.filter((d) => d.status === 'rejected');
 
   return (
     <div>
@@ -181,13 +52,6 @@ export default function MemberKyc() {
         <div className="mem-alert danger">
           <Icon name="alert" size={16} />
           <span>{error}</span>
-        </div>
-      )}
-
-      {successMsg && (
-        <div className="mem-alert success">
-          <Icon name="checkcircle" size={16} />
-          <span>{successMsg}</span>
         </div>
       )}
 
@@ -232,192 +96,15 @@ export default function MemberKyc() {
         </div>
       </div>
 
-      {/* Instant Digital Verification (CGPey OKYC & PAN) */}
-      <div className="mem-card" style={{ borderTop: '4px solid #059669', marginBottom: 16 }}>
-        <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: 12 }}>
-          <div>
-            <strong style={{ fontSize: '0.98rem', color: '#065f46' }}>Instant Self-Verification (UIDAI &amp; NSDL)</strong>
-            <div style={{ fontSize: '0.74rem', color: 'var(--mem-text-muted)' }}>
-              Verify instantly using OTP — no branch visit or physical paper needed
-            </div>
-          </div>
-          <span style={{ fontSize: '0.7rem', background: '#dcfce7', color: '#166534', padding: '2px 8px', borderRadius: 12, fontWeight: 700 }}>
-            Automated
-          </span>
-        </div>
-
-        {/* Aadhaar OKYC Block */}
-        <div style={{ background: '#f8fafc', border: '1px solid var(--mem-border)', borderRadius: 10, padding: 12, marginBottom: 12 }}>
-          <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: 6 }}>
-            <span style={{ fontSize: '0.84rem', fontWeight: 700, color: 'var(--mem-text)' }}>
-              1. Aadhaar Card (UIDAI OKYC)
-            </span>
-            {aadhaarVerified && (
-              <span style={{ fontSize: '0.72rem', color: '#166534', fontWeight: 800 }}>
-                ✓ UIDAI Verified
-              </span>
-            )}
-          </div>
-          <div style={{ display: 'flex', gap: 8 }}>
-            <input
-              type="tel"
-              maxLength={12}
-              className="mem-input"
-              placeholder="Enter 12-digit Aadhaar Number"
-              value={aadhaarInput}
-              disabled={aadhaarVerified}
-              onChange={(e) => {
-                if (aadhaarVerified) return;
-                setAadhaarInput(e.target.value.replace(/\D/g, '').slice(0, 12));
-              }}
-              style={{ flex: 1, borderColor: aadhaarVerified ? '#10b981' : undefined, background: aadhaarVerified ? '#f0fdf4' : undefined }}
-            />
-            <button
-              type="button"
-              className="mem-btn sm"
-              style={{
-                width: 'auto',
-                padding: '6px 12px',
-                fontSize: '0.76rem',
-                whiteSpace: 'nowrap',
-                background: aadhaarVerified ? '#dcfce7' : undefined,
-                color: aadhaarVerified ? '#166534' : undefined,
-                border: aadhaarVerified ? '1px solid #86efac' : undefined,
-              }}
-              disabled={aadhaarVerified || verifying.aadhaar || aadhaarInput.length !== 12}
-              onClick={handleInitiateAadhaarOkyc}
-            >
-              {verifying.aadhaar ? 'Sending OTP…' : aadhaarVerified ? '🔒 Verified (Locked)' : 'Verify with OTP'}
-            </button>
-          </div>
-        </div>
-
-        {/* PAN Card Block */}
-        <div style={{ background: '#f8fafc', border: '1px solid var(--mem-border)', borderRadius: 10, padding: 12 }}>
-          <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: 6 }}>
-            <span style={{ fontSize: '0.84rem', fontWeight: 700, color: 'var(--mem-text)' }}>
-              2. PAN Card (NSDL Registry)
-            </span>
-            {panVerified && (
-              <span style={{ fontSize: '0.72rem', color: '#166534', fontWeight: 800 }}>
-                ✓ Active &amp; Verified
-              </span>
-            )}
-          </div>
-          <div style={{ display: 'flex', gap: 8 }}>
-            <input
-              type="text"
-              maxLength={10}
-              className="mem-input"
-              placeholder="e.g. ABCDE1234F"
-              value={panInput}
-              disabled={panVerified}
-              onChange={(e) => {
-                if (panVerified) return;
-                setPanInput(e.target.value.toUpperCase());
-              }}
-              style={{ flex: 1, borderColor: panVerified ? '#10b981' : undefined, background: panVerified ? '#f0fdf4' : undefined }}
-            />
-            <button
-              type="button"
-              className="mem-btn sm"
-              style={{
-                width: 'auto',
-                padding: '6px 12px',
-                fontSize: '0.76rem',
-                whiteSpace: 'nowrap',
-                background: panVerified ? '#dcfce7' : undefined,
-                color: panVerified ? '#166534' : undefined,
-                border: panVerified ? '1px solid #86efac' : undefined,
-              }}
-              disabled={panVerified || verifying.pan || panInput.length !== 10}
-              onClick={handleVerifyPan}
-            >
-              {verifying.pan ? 'Verifying…' : panVerified ? '🔒 Verified (Locked)' : 'Verify PAN'}
-            </button>
-          </div>
-        </div>
-      </div>
-
-      {/* Re-upload Action Form (Strictly for REJECTED documents only; approved docs cannot be edited) */}
-      <div style={{ marginBottom: 16 }}>
-        {rejectedDocs.length === 0 ? (
-          <div style={{ padding: '10px 12px', background: '#f0fdf4', border: '1px solid #bbf7d0', borderRadius: 10, fontSize: '0.8rem', color: '#166534', fontWeight: 700 }}>
-            🔒 No rejected documents. Approved / verified documents cannot be edited.
-          </div>
-        ) : !showUpload ? (
-          <button
-            type="button"
-            className="mem-btn"
-            onClick={() => {
-              setDocType(rejectedDocs[0].key);
-              setShowUpload(true);
-            }}
-            style={{ background: 'linear-gradient(135deg, #dc2626, #b91c1c)' }}
-          >
-            <Icon name="plus" size={18} />
-            <span>Re-upload Rejected Document ({rejectedDocs.length})</span>
-          </button>
-        ) : (
-          <div className="mem-card" style={{ borderTop: '4px solid #dc2626' }}>
-            <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: 12 }}>
-              <span style={{ fontWeight: 800, fontSize: '0.96rem' }}>Re-upload Rejected KYC Document</span>
-              <button
-                type="button"
-                className="mem-btn sm secondary"
-                style={{ width: 'auto', padding: '2px 8px', fontSize: '0.72rem' }}
-                onClick={() => setShowUpload(false)}
-              >
-                Cancel
-              </button>
-            </div>
-
-            <form onSubmit={handleReupload}>
-              <div className="mem-input-group">
-                <label className="mem-label">Rejected Document *</label>
-                <select
-                  className="mem-select"
-                  value={docType}
-                  onChange={(e) => setDocType(e.target.value)}
-                >
-                  {rejectedDocs.map((d) => (
-                    <option key={d.key} value={d.key}>{d.name}</option>
-                  ))}
-                </select>
-              </div>
-
-              <div className="mem-input-group">
-                <label className="mem-label">Upload Document Photo *</label>
-                <input
-                  type="file"
-                  accept="image/*"
-                  capture="environment"
-                  className="mem-input"
-                  onChange={async (e) => {
-                    const f = e.target.files?.[0];
-                    if (!f) return;
-                    const b64 = await compressImage(f, { maxWidth: 1000, maxHeight: 1000, quality: 0.8 });
-                    setDocFileUrl(b64);
-                  }}
-                  required={!docFileUrl}
-                />
-                {docFileUrl && (
-                  <img src={docFileUrl} alt="Preview" style={{ width: 90, height: 70, objectFit: 'cover', borderRadius: 8, marginTop: 6 }} />
-                )}
-              </div>
-
-              <button type="submit" className="mem-btn" disabled={uploading || !docFileUrl}>
-                {uploading ? 'Submitting Document…' : 'Submit Rejected Document'}
-              </button>
-            </form>
-          </div>
-        )}
+      {/* Read-Only Borrower Synopsis Notice */}
+      <div style={{ padding: '10px 12px', background: '#f8fafc', border: '1px solid var(--mem-border)', borderRadius: 10, fontSize: '0.78rem', color: 'var(--mem-text-muted)', marginBottom: 14, fontWeight: 600 }}>
+        🔒 This KYC Status &amp; Report is synced directly from your <strong>Borrower Synopsis</strong> and is read-only. Members cannot edit or modify verified KYC records.
       </div>
 
       {/* Document verification status list */}
       <div className="mem-card">
         <div className="mem-card-title">
-          <span>Verification Checklist ({docs.length})</span>
+          <span>Borrower Synopsis KYC Checklist ({docs.length})</span>
         </div>
 
         <div>
@@ -434,11 +121,21 @@ export default function MemberKyc() {
               >
                 <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'flex-start' }}>
                   <div>
-                    <div style={{ fontWeight: 800, fontSize: '0.9rem' }}>{d.title}</div>
+                    <div style={{ fontWeight: 800, fontSize: '0.9rem' }}>{d.title || d.name}</div>
                     {d.docNumber && (
                       <div style={{ fontSize: '0.74rem', color: 'var(--mem-text-muted)', fontFamily: 'monospace' }}>
                         ID: {d.docNumber}
                       </div>
+                    )}
+                    {(d.fileUrl || d.url) && (
+                      <a
+                        href={d.fileUrl || d.url}
+                        target="_blank"
+                        rel="noreferrer"
+                        style={{ display: 'inline-block', marginTop: 4, fontSize: '0.72rem', color: 'var(--mem-primary)', fontWeight: 700, textDecoration: 'none' }}
+                      >
+                        View Document &rarr;
+                      </a>
                     )}
                   </div>
                   <span className={`mem-badge ${badgeClass}`} style={{ textTransform: 'capitalize' }}>

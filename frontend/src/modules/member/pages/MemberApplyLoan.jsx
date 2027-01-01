@@ -216,26 +216,56 @@ export default function MemberApplyLoan() {
           <div className="mem-input-group">
             <label className="mem-label">Select Loan Scheme *</label>
             {schemes.length > 0 ? (
-              <select
-                className="mem-select"
-                value={selectedSchemeId}
-                onChange={(e) => {
-                  const sId = e.target.value;
-                  setSelectedSchemeId(sId);
-                  const found = schemes.find((s) => s._id === sId);
-                  if (found) {
-                    setLoanType(found.loanType || 'personal');
-                    if (found.amountMin) setRequestedAmount(String(found.amountMin));
-                    if (found.termMax || found.termMin) setTenureMonths(String(found.termMax || found.termMin));
-                  }
-                }}
-              >
-                {schemes.map((s) => (
-                  <option key={s._id} value={s._id}>
-                    {s.name} ({s.code}) • ₹{(s.amountMin || 0).toLocaleString('en-IN')}–₹{(s.amountMax || 0).toLocaleString('en-IN')} • {s.roiMin || 0}%
-                  </option>
-                ))}
-              </select>
+              <>
+                <select
+                  className="mem-select"
+                  value={selectedSchemeId}
+                  onChange={(e) => {
+                    const sId = e.target.value;
+                    setSelectedSchemeId(sId);
+                    const found = schemes.find((s) => s._id === sId);
+                    if (found) {
+                      setLoanType(found.loanType || 'personal');
+                      if (found.amountMin) setRequestedAmount(String(found.amountMin));
+                      if (found.termMax || found.termMin) setTenureMonths(String(found.termMax || found.termMin));
+                    }
+                  }}
+                >
+                  {schemes.map((s) => (
+                    <option key={s._id} value={s._id}>
+                      {s.name} ({s.code}) • ₹{(s.amountMin || 0).toLocaleString('en-IN')}–₹{(s.amountMax || 0).toLocaleString('en-IN')} • {s.termMin || 1}–{s.termMax || s.termMin || 12} {(s.modes || []).includes('weekly') && !(s.modes || []).includes('monthly') ? 'Wks' : 'Terms'}
+                    </option>
+                  ))}
+                </select>
+                {(() => {
+                  const activeScheme = schemes.find((s) => s._id === selectedSchemeId);
+                  if (!activeScheme) return null;
+                  const modeText = Array.isArray(activeScheme.modes) && activeScheme.modes.length > 0
+                    ? activeScheme.modes.map((m) => m.charAt(0).toUpperCase() + m.slice(1)).join(' / ')
+                    : 'Monthly';
+                  return (
+                    <div
+                      style={{
+                        marginTop: 8,
+                        padding: '8px 10px',
+                        background: '#f0fdf4',
+                        border: '1px solid #bbf7d0',
+                        borderRadius: 8,
+                        fontSize: '0.75rem',
+                        color: '#065f46',
+                        display: 'grid',
+                        gridTemplateColumns: 'repeat(2, 1fr)',
+                        gap: 4,
+                      }}
+                    >
+                      <div><strong>Scheme:</strong> {activeScheme.name}</div>
+                      <div><strong>Mode:</strong> {modeText}</div>
+                      <div><strong>Amount:</strong> ₹{(activeScheme.amountMin || 0).toLocaleString('en-IN')} – ₹{(activeScheme.amountMax || 0).toLocaleString('en-IN')}</div>
+                      <div><strong>Period:</strong> {activeScheme.termMin || 1} – {activeScheme.termMax || activeScheme.termMin || 12} {modeText.toLowerCase().includes('week') ? 'Weeks/Terms' : 'Months/Terms'}</div>
+                    </div>
+                  );
+                })()}
+              </>
             ) : (
               <select
                 className="mem-select"
@@ -350,16 +380,35 @@ export default function MemberApplyLoan() {
           {/* Preferred Tenure */}
           <div className="mem-input-group">
             <label className="mem-label">Preferred Repayment Period</label>
-            <select
-              className="mem-select"
-              value={tenureMonths}
-              onChange={(e) => setTenureMonths(e.target.value)}
-            >
-              <option value="6">6 Months (26 Weeks)</option>
-              <option value="12">12 Months (52 Weeks)</option>
-              <option value="18">18 Months</option>
-              <option value="24">24 Months</option>
-            </select>
+            {(() => {
+              const activeScheme = schemes.find((s) => s._id === selectedSchemeId);
+              const isWeeklyOnly = Array.isArray(activeScheme?.modes) && activeScheme.modes.includes('weekly') && !activeScheme.modes.includes('monthly');
+              const unitLabel = isWeeklyOnly ? 'Weeks' : 'Months / Terms';
+              let options = [6, 12, 18, 24];
+              if (activeScheme) {
+                const minT = Number(activeScheme.termMin || 1);
+                const maxT = Number(activeScheme.termMax || minT);
+                const candidates = [minT, 6, 12, 14, 18, 24, 26, 36, 52, maxT];
+                options = Array.from(new Set(candidates.filter((n) => n >= minT && n <= maxT))).sort((a, b) => a - b);
+                if (options.length === 0) options = [maxT || 12];
+              }
+              if (tenureMonths && !options.includes(Number(tenureMonths))) {
+                options = Array.from(new Set([...options, Number(tenureMonths)])).sort((a, b) => a - b);
+              }
+              return (
+                <select
+                  className="mem-select"
+                  value={tenureMonths}
+                  onChange={(e) => setTenureMonths(e.target.value)}
+                >
+                  {options.map((opt) => (
+                    <option key={opt} value={String(opt)}>
+                      {opt} {unitLabel}
+                    </option>
+                  ))}
+                </select>
+              );
+            })()}
           </div>
 
           {/* Purpose */}

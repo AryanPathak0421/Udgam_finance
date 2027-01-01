@@ -81,7 +81,12 @@ export default function MemberLoanDetail() {
               {loan.schemeName}
             </div>
           </div>
-          <span className="mem-badge active">{loan.loanType}</span>
+          <div style={{ display: 'flex', flexDirection: 'column', alignItems: 'flex-end', gap: 4 }}>
+            <span className={`mem-badge ${loan.isSettled || loan.status === 'settled' || loan.isCompleted || loan.status === 'completed' ? 'completed' : 'active'}`} style={{ textTransform: 'capitalize' }}>
+              {loan.isSettled || loan.status === 'settled' ? 'Settled' : loan.isCompleted || loan.status === 'completed' ? 'Completed' : 'Active'}
+            </span>
+            <span style={{ fontSize: '0.68rem', color: 'var(--mem-text-muted)', textTransform: 'uppercase' }}>{loan.loanType}</span>
+          </div>
         </div>
 
         <div style={{ display: 'grid', gridTemplateColumns: 'repeat(2, 1fr)', gap: 8, fontSize: '0.84rem', margin: '12px 0', padding: '10px 0', borderTop: '1px solid var(--mem-border)', borderBottom: '1px solid var(--mem-border)' }}>
@@ -93,6 +98,26 @@ export default function MemberLoanDetail() {
             <span style={{ color: 'var(--mem-text-muted)' }}>Installment:</span>{' '}
             <strong style={{ color: 'var(--mem-primary)' }}>₹{((loan.installmentPaise || 0) / 100).toLocaleString('en-IN')}</strong>
           </div>
+          {(loan.requestAmountPaise > 0 || loan.approvalAmountPaise > 0) && (
+            <>
+              <div>
+                <span style={{ color: 'var(--mem-text-muted)' }}>Request Amount:</span>{' '}
+                <strong>₹{((loan.requestAmountPaise || 0) / 100).toLocaleString('en-IN')}</strong>
+              </div>
+              <div style={{ textAlign: 'right' }}>
+                <span style={{ color: 'var(--mem-text-muted)' }}>Value Amount:</span>{' '}
+                <strong>₹{((loan.valueAmountPaise || 0) / 100).toLocaleString('en-IN')}</strong>
+              </div>
+              <div>
+                <span style={{ color: 'var(--mem-text-muted)' }}>Approval Amount:</span>{' '}
+                <strong style={{ color: '#059669' }}>₹{((loan.approvalAmountPaise || 0) / 100).toLocaleString('en-IN')}</strong>
+              </div>
+              <div style={{ textAlign: 'right' }}>
+                <span style={{ color: 'var(--mem-text-muted)' }}>Payment Amount:</span>{' '}
+                <strong style={{ color: '#047857' }}>₹{((loan.paymentAmountPaise || loan.borrowedAmountPaise || 0) / 100).toLocaleString('en-IN')}</strong>
+              </div>
+            </>
+          )}
           <div>
             <span style={{ color: 'var(--mem-text-muted)' }}>Disbursed Date:</span>{' '}
             <span>{loan.paidOn ? new Date(loan.paidOn).toLocaleDateString('en-IN') : '—'}</span>
@@ -101,6 +126,13 @@ export default function MemberLoanDetail() {
             <span style={{ color: 'var(--mem-text-muted)' }}>Branch:</span>{' '}
             <span>{loan.branch?.name || '—'}</span>
           </div>
+          {(loan.receiptNo || loan.settlementReceiptNo) && (
+            <div style={{ gridColumn: '1 / -1', fontSize: '0.76rem', color: '#065f46', fontWeight: 700, paddingTop: 4 }}>
+              {loan.receiptNo ? `Payment Receipt No: ${loan.receiptNo}` : ''}
+              {loan.receiptNo && loan.settlementReceiptNo ? ' • ' : ''}
+              {loan.settlementReceiptNo ? `Settlement Receipt: ${loan.settlementReceiptNo}` : ''}
+            </div>
+          )}
         </div>
 
         <div>
@@ -115,7 +147,7 @@ export default function MemberLoanDetail() {
 
         {/* Action Button: NOC or Pay EMI */}
         <div style={{ marginTop: 14, display: 'flex', gap: 10 }}>
-          {loan.paidCount >= loan.totalInstallments && loan.totalInstallments > 0 ? (
+          {loan.isSettled || loan.status === 'settled' || loan.isCompleted || loan.status === 'completed' || (loan.paidCount >= loan.totalInstallments && loan.totalInstallments > 0) ? (
             <Link
               to={`/member/noc/${loan.id}`}
               className="mem-btn sm"
@@ -195,6 +227,13 @@ export default function MemberLoanDetail() {
                     <div style={{ fontSize: '0.74rem', color: 'var(--mem-text-muted)' }}>
                       Due: {s.dueDate ? new Date(s.dueDate).toLocaleDateString('en-IN') : '—'}
                     </div>
+                    {s.isPaid && (s.paymentInfo?.collectedByName || s.paymentInfo?.collectedByCode || s.paymentInfo?.payMode) && (
+                      <div style={{ fontSize: '0.7rem', color: '#047857', fontWeight: 600, marginTop: 2 }}>
+                        Paid/Collected by: {s.paymentInfo?.collectedByName || s.paymentInfo?.collectedByCode || 'Staff'}
+                        {s.paymentInfo?.collectedByName && s.paymentInfo?.collectedByCode ? ` (${s.paymentInfo.collectedByCode})` : ''}
+                        {s.paymentInfo?.payMode ? ` • ${s.paymentInfo.payMode.toUpperCase()}` : ''}
+                      </div>
+                    )}
                   </div>
                 </div>
 

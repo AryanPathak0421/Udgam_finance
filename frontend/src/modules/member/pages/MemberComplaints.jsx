@@ -213,13 +213,14 @@ export default function MemberComplaints() {
           <div>
             {complaints.map((c) => {
               const st = c.status?.toLowerCase() || 'pending';
-              const badgeClass = st === 'resolved' ? 'completed' : st === 'rejected' ? 'rejected' : 'pending';
+              const badgeClass = st === 'resolved' || st === 'closed' ? 'completed' : st === 'rejected' ? 'rejected' : 'pending';
+              const resolvedDate = c.resolvedAt || c.closedAt || c.updatedAt;
               return (
                 <div key={c.id || c._id} style={{ padding: '12px 0', borderBottom: '1px solid var(--mem-border)' }}>
-                  <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'flex-start' }}>
+                  <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'flex-start', gap: 8 }}>
                     <div>
                       <div style={{ fontSize: '0.72rem', color: 'var(--mem-text-muted)', textTransform: 'uppercase' }}>
-                        Ticket #{c.ticketNo || c.complaintNo || 'TKT'} &bull; {new Date(c.createdAt).toLocaleDateString('en-IN')}
+                        Ticket #{c.ticketNo || c.complaintNo || 'TKT'} &bull; Filed: {new Date(c.createdAt).toLocaleDateString('en-IN')}
                       </div>
                       <div style={{ fontWeight: 800, fontSize: '0.92rem', color: 'var(--mem-text)', marginTop: 2 }}>
                         {c.subject}
@@ -234,18 +235,25 @@ export default function MemberComplaints() {
                     {c.description}
                   </p>
 
-                  {c.resolutionRemarks && (
+                  {(c.resolutionRemarks || c.resolution || st === 'resolved' || st === 'closed') && (
                     <div
                       style={{
                         background: '#f0fdf4',
                         borderLeft: '3px solid #10b981',
-                        padding: '6px 10px',
+                        padding: '8px 10px',
                         borderRadius: 6,
                         fontSize: '0.74rem',
                         color: '#065f46',
                       }}
                     >
-                      <strong>Resolution:</strong> {c.resolutionRemarks}
+                      {(c.resolutionRemarks || c.resolution) && (
+                        <div><strong>Resolution:</strong> {c.resolutionRemarks || c.resolution}</div>
+                      )}
+                      {resolvedDate && (
+                        <div style={{ marginTop: 2, fontWeight: 700 }}>
+                          Resolved Date: {new Date(resolvedDate).toLocaleDateString('en-IN')}
+                        </div>
+                      )}
                     </div>
                   )}
                 </div>

@@ -75,7 +75,10 @@ export default function MemberHome() {
   const summary = data?.summary || {};
   const nextEmi = data?.nextEmi;
   const holidays = data?.holidays || [];
-  const requisitions = data?.requisitions || [];
+  const requisitions = data?.loanApprovalNotifications || data?.requisitions || [];
+  const broadcasts = data?.broadcasts || [];
+  const memberCode = data?.member?.code || memUser?.code || '—';
+  const branchName = data?.member?.branchName || memUser?.branch?.name || 'Head Office';
   const graph = data?.graph || {};
   const recentTxns = data?.recentTransactions || [];
 
@@ -106,20 +109,94 @@ export default function MemberHome() {
           overflow: 'hidden',
         }}
       >
-        <div style={{ fontSize: '0.78rem', opacity: 0.9, textTransform: 'uppercase', letterSpacing: '0.5px' }}>
-          Welcome Back,
+        <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'flex-start', gap: 8 }}>
+          <div>
+            <div style={{ fontSize: '0.74rem', opacity: 0.9, textTransform: 'uppercase', letterSpacing: '0.6px' }}>
+              Welcome Back,
+            </div>
+            <div style={{ fontSize: '1.3rem', fontWeight: 800, marginTop: 2 }}>
+              {data?.member?.name || memUser?.name || 'Valued Member'}
+            </div>
+          </div>
+          <a
+            href="tel:1800203334"
+            style={{
+              background: 'rgba(255,255,255,0.18)',
+              border: '1px solid rgba(255,255,255,0.35)',
+              color: '#ffffff',
+              borderRadius: 999,
+              padding: '5px 10px',
+              fontSize: '0.72rem',
+              fontWeight: 800,
+              textDecoration: 'none',
+              display: 'inline-flex',
+              alignItems: 'center',
+              gap: 5,
+              whiteSpace: 'nowrap',
+            }}
+          >
+            <Icon name="phone" size={13} />
+            <span>1800203334</span>
+          </a>
         </div>
-        <div style={{ fontSize: '1.25rem', fontWeight: 800, marginTop: 2 }}>
-          {memUser?.name || 'Valued Member'}
-        </div>
-        <div style={{ fontSize: '0.8rem', opacity: 0.9, marginTop: 4, display: 'flex', alignItems: 'center', gap: 6, flexWrap: 'wrap' }}>
-          <span>Member ID: <strong>{memUser?.code}</strong></span>
-          <span>&bull;</span>
-          <span>{memUser?.branch?.name || 'Head Office'}</span>
+        <div style={{ marginTop: 10, display: 'flex', alignItems: 'center', gap: 8, flexWrap: 'wrap' }}>
+          <span
+            style={{
+              background: 'rgba(255,255,255,0.22)',
+              border: '1px solid rgba(255,255,255,0.35)',
+              padding: '4px 10px',
+              borderRadius: 999,
+              fontSize: '0.76rem',
+              fontWeight: 800,
+              letterSpacing: '0.3px',
+            }}
+          >
+            Member ID: {memberCode}
+          </span>
+          <span
+            style={{
+              background: 'rgba(0,0,0,0.16)',
+              padding: '4px 10px',
+              borderRadius: 999,
+              fontSize: '0.74rem',
+              fontWeight: 600,
+            }}
+          >
+            Branch: {branchName}
+          </span>
         </div>
       </div>
 
-      {/* Loan Approval Report Notification (Recent Loan Requisitions) */}
+      {/* Broadcasts Banner */}
+      {broadcasts.length > 0 && (
+        <div
+          className="mem-card"
+          style={{
+            padding: 12,
+            background: 'linear-gradient(135deg, #fefce8, #fef9c3)',
+            borderColor: '#fde047',
+            borderLeft: '4px solid #eab308',
+            marginBottom: 14,
+          }}
+        >
+          <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', marginBottom: 6 }}>
+            <span style={{ fontSize: '0.75rem', fontWeight: 800, color: '#854d0e', textTransform: 'uppercase' }}>
+              📢 Important Broadcast ({broadcasts.length})
+            </span>
+            <Link to="/member/notifications" style={{ fontSize: '0.74rem', color: '#a16207', fontWeight: 700, textDecoration: 'none' }}>
+              All Alerts &rarr;
+            </Link>
+          </div>
+          {broadcasts.slice(0, 2).map((b) => (
+            <div key={b.id} style={{ paddingTop: 4, paddingBottom: 4, borderTop: '1px dashed rgba(161,98,7,0.2)' }}>
+              <div style={{ fontWeight: 800, fontSize: '0.84rem', color: '#713f12' }}>{b.title}</div>
+              <div style={{ fontSize: '0.76rem', color: '#854d0e', marginTop: 2 }}>{b.message}</div>
+            </div>
+          ))}
+        </div>
+      )}
+
+      {/* Loan Approval Report Notification (Recent Loan Requisitions & Payments) */}
       {requisitions.length > 0 && (
         <div
           className="mem-card"
@@ -132,28 +209,36 @@ export default function MemberHome() {
         >
           <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', marginBottom: 6 }}>
             <span style={{ fontSize: '0.75rem', fontWeight: 800, color: 'var(--mem-text-muted)', textTransform: 'uppercase' }}>
-              Loan Approval Report Notification
+              Loan Requisition &amp; Payment Status
             </span>
             <Link to="/member/apply-loan" style={{ fontSize: '0.74rem', color: 'var(--mem-primary)', fontWeight: 700, textDecoration: 'none' }}>
               View All &rarr;
             </Link>
           </div>
-          {requisitions.slice(0, 1).map((r) => {
+          {requisitions.slice(0, 2).map((r) => {
             const st = r.status?.toLowerCase() || 'pending';
-            const badgeClass = st === 'approved' ? 'completed' : st === 'rejected' ? 'rejected' : 'pending';
+            const badgeClass = st === 'approved' || st === 'disbursed' ? 'completed' : st === 'rejected' ? 'rejected' : 'pending';
             return (
-              <div key={r.id || r._id} style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
-                <div>
-                  <div style={{ fontWeight: 700, fontSize: '0.86rem' }}>
-                    Requisition #{r.requisitionNo || r.code || 'REQ'}
+              <div key={r.id || r._id} style={{ padding: '8px 0', borderTop: '1px solid var(--mem-border)' }}>
+                <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: 6 }}>
+                  <div style={{ fontWeight: 800, fontSize: '0.86rem' }}>
+                    {r.requisitionNo || r.code || 'REQ'} &bull; {r.schemeName || 'Loan'}
                   </div>
-                  <div style={{ fontSize: '0.74rem', color: 'var(--mem-text-muted)' }}>
-                    ₹{((r.requestedAmountPaise || 0) / 100).toLocaleString('en-IN')} &bull; Applied: {new Date(r.createdAt).toLocaleDateString('en-IN')}
-                  </div>
+                  <span className={`mem-badge ${badgeClass}`} style={{ textTransform: 'capitalize' }}>
+                    {r.status || 'Pending'}
+                  </span>
                 </div>
-                <span className={`mem-badge ${badgeClass}`} style={{ textTransform: 'capitalize' }}>
-                  {r.status || 'Pending'}
-                </span>
+                <div style={{ display: 'grid', gridTemplateColumns: 'repeat(2, 1fr)', gap: 6, fontSize: '0.74rem', color: 'var(--mem-text-muted)' }}>
+                  <div>Request: <strong style={{ color: 'var(--mem-text)' }}>₹{((r.appliedAmountPaise || r.requestedAmountPaise || 0) / 100).toLocaleString('en-IN')}</strong></div>
+                  <div>Value: <strong style={{ color: 'var(--mem-text)' }}>₹{((r.valueAmountPaise || 0) / 100).toLocaleString('en-IN')}</strong></div>
+                  <div>Approval: <strong style={{ color: '#059669' }}>₹{((r.approvedAmountPaise || 0) / 100).toLocaleString('en-IN')}</strong></div>
+                  <div>Payment: <strong style={{ color: '#047857' }}>₹{((r.paymentAmountPaise || 0) / 100).toLocaleString('en-IN')}</strong></div>
+                </div>
+                {r.receiptNo && (
+                  <div style={{ fontSize: '0.72rem', color: '#065f46', fontWeight: 700, marginTop: 4 }}>
+                    Receipt No: {r.receiptNo} {r.paymentDate ? `• ${new Date(r.paymentDate).toLocaleDateString('en-IN')}` : ''}
+                  </div>
+                )}
               </div>
             );
           })}
@@ -549,6 +634,47 @@ export default function MemberHome() {
           </div>
         </div>
       )}
+
+      {/* Toll-Free Helpline Card */}
+      <div
+        className="mem-card"
+        style={{
+          marginTop: 12,
+          background: 'linear-gradient(135deg, #ecfeff, #cffafe)',
+          borderColor: '#a5f3fc',
+          borderLeft: '4px solid #0891b2',
+        }}
+      >
+        <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 10 }}>
+          <div>
+            <div style={{ fontSize: '0.74rem', fontWeight: 800, color: '#155e75', textTransform: 'uppercase' }}>
+              Toll-Free Member Helpline
+            </div>
+            <div style={{ fontSize: '1.1rem', fontWeight: 900, color: '#0e7490', marginTop: 2 }}>
+              1800203334
+            </div>
+            <div style={{ fontSize: '0.72rem', color: '#155e75' }}>
+              Tap to call Udgam Finance support
+            </div>
+          </div>
+          <a
+            href="tel:1800203334"
+            className="mem-btn sm"
+            style={{
+              width: 'auto',
+              background: '#0891b2',
+              borderColor: '#0891b2',
+              color: '#ffffff',
+              textDecoration: 'none',
+              fontWeight: 800,
+              padding: '8px 14px',
+            }}
+          >
+            <Icon name="phone" size={15} />
+            <span>Call Now</span>
+          </a>
+        </div>
+      </div>
 
       {/* Borrower Synopsis Full Details */}
       {data?.synopsis && (

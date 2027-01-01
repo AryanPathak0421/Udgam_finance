@@ -51,7 +51,7 @@ export default function MemberSecurity() {
       return;
     }
 
-    const availablePaise = data?.security?.availableBalancePaise || 0;
+    const availablePaise = data?.totalBalancePaise ?? data?.availablePrincipalPaise ?? data?.security?.availableBalancePaise ?? 0;
     if (Math.round(amt * 100) > availablePaise) {
       setError(`Withdrawal amount cannot exceed available balance of ₹${(availablePaise / 100).toLocaleString('en-IN')}`);
       return;
@@ -96,11 +96,11 @@ export default function MemberSecurity() {
   }
 
   const sec = data?.security || {};
-  const principal = (sec.netPrincipalPaise || 0) / 100;
-  const interest = (sec.totalInterestPaise || 0) / 100;
-  const totalBalance = (sec.availableBalancePaise || 0) / 100;
+  const principal = (data?.securityPrincipalPaise ?? sec.netPrincipalPaise ?? 0) / 100;
+  const interest = (data?.securityInterestPaise ?? sec.totalInterestPaise ?? 0) / 100;
+  const totalBalance = (data?.totalBalancePaise ?? sec.availableBalancePaise ?? 0) / 100;
   const deposits = sec.deposits || [];
-  const withdrawals = sec.withdrawals || [];
+  const withdrawals = data?.requests || sec.withdrawals || [];
 
   return (
     <div>
