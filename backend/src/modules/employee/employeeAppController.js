@@ -746,6 +746,7 @@ export async function getDashboard(req, res) {
     const groupsReq = Object.assign(Object.create(req), {
       query: {
         date: todayDateString(),
+        onlyOwn: '1',
         ...(branchId ? { branchId: String(branchId) } : {}),
       },
     });
@@ -788,15 +789,19 @@ export async function getDashboard(req, res) {
       { $group: { _id: null, total: { $sum: '$amountPaise' } } },
     ]);
 
+    const mDisbOr = [
+      ...(codeRegex ? [{ employeeCode: codeRegex }, { staffCode: codeRegex }] : []),
+      ...(emp?._id ? [{ staff: emp._id }, { employee: emp._id }] : []),
+    ];
+    if (!mDisbOr.length && branchId) {
+      mDisbOr.push({ branch: branchId });
+    }
     const mDisb = await LoanPayment.aggregate([
       {
         $match: {
           status: 'paid',
           paidOn: { $gte: startM, $lte: endM },
-          $or: [
-            ...(codeRegex ? [{ employeeCode: codeRegex }, { staffCode: codeRegex }] : []),
-            ...(branchId ? [{ branch: branchId }] : []),
-          ],
+          ...(mDisbOr.length ? { $or: mDisbOr } : { _id: null }),
         },
       },
       { $group: { _id: null, total: { $sum: '$totalAmountPaise' } } },
@@ -3765,21 +3770,25 @@ export async function getEmiGroups(req, res) {
   let myAssignedGroups = [];
   const groupDocMap = new Map();
 
-  if (isSupervisorUser && branchIds.length > 0) {
+  const onlyOwn = req.query.onlyOwn === '1';
+  if (isSupervisorUser && !onlyOwn && branchIds.length > 0) {
     const supGroupQuery = { isDeleted: { $ne: true }, branch: { $in: branchIds } };
     if (req.query.staffCode) {
       supGroupQuery.employeeCode = req.query.staffCode.toUpperCase();
     }
     myAssignedGroups = await Group.find(supGroupQuery).select('code name meetingType dayOfWeek collectionDay branch center').lean();
   } else {
-    // Item 7: Field staff should strictly only see their assigned groups (NOT company groups)
+    // Item 7: Field staff (and Home dashboard Today Due) strictly only see their own assigned groups
+    const staffOr = [
+      ...(staffRegexList.length ? [{ employeeCode: { $in: staffRegexList } }, { staffCode: { $in: staffRegexList } }] : []),
+      ...(emp?._id ? [{ employee: emp._id }, { staffId: emp._id }] : []),
+    ];
+    if (!staffOr.length && req.user?._id) {
+      staffOr.push({ createdBy: req.user._id });
+    }
     const staffGroupQuery = {
       isDeleted: { $ne: true },
-      $or: [
-        ...(staffRegexList.length ? [{ employeeCode: { $in: staffRegexList } }, { staffCode: { $in: staffRegexList } }] : []),
-        ...(emp?._id ? [{ employee: emp._id }, { staffId: emp._id }] : []),
-        { createdBy: req.user._id },
-      ],
+      ...(staffOr.length ? { $or: staffOr } : { _id: null }),
     };
     if (branchIds.length > 0) {
       staffGroupQuery.branch = { $in: branchIds };
@@ -3802,19 +3811,24 @@ export async function getEmiGroups(req, res) {
     if (branchIds.length > 0) {
       staffLoanQuery.branch = { $in: branchIds };
     }
-    if (!isSupervisorUser) {
-      staffLoanQuery.$or = [
+    if (!isSupervisorUser || onlyOwn) {
+      const loanStaffOr = [
         ...(staffRegexList.length ? [{ employeeCode: { $in: staffRegexList } }, { staffCode: { $in: staffRegexList } }] : []),
         ...(emp?._id ? [{ staff: emp._id }, { employee: emp._id }] : []),
-        { createdBy: req.user._id },
       ];
+      if (!loanStaffOr.length && req.user?._id) {
+        loanStaffOr.push({ createdBy: req.user._id });
+      }
+      if (loanStaffOr.length) {
+        staffLoanQuery.$or = loanStaffOr;
+      }
     }
     const staffLoans = await LoanPayment.find(staffLoanQuery).select('group.code').lean();
     myGroupCodes = [...new Set(staffLoans.map((l) => l.group?.code).filter(Boolean))];
   }
 
-  // Only supervisors who have no assigned groups may fallback to viewing their branch groups
-  if (!myGroupCodes.length && isSupervisorUser && branchIds.length > 0) {
+  // Only supervisors (outside Home Today Due) who have no assigned groups may fallback to viewing their branch groups
+  if (!myGroupCodes.length && isSupervisorUser && !onlyOwn && branchIds.length > 0) {
     const branchGroups = await Group.find({ branch: { $in: branchIds }, isDeleted: { $ne: true } }).select('code name meetingType dayOfWeek collectionDay branch center').limit(100).lean();
     for (const g of branchGroups) {
       if (g.code) groupDocMap.set(g.code, g);
