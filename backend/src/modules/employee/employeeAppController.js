@@ -743,7 +743,12 @@ export async function getDashboard(req, res) {
   let remainingTodayDue = 0; // actual collection less what was collected today
   let remainingDueCount = 0; // members who have not paid today
   try {
-    const groupsReq = Object.assign(Object.create(req), { query: { date: todayDateString() } });
+    const groupsReq = Object.assign(Object.create(req), {
+      query: {
+        date: todayDateString(),
+        ...(branchId ? { branchId: String(branchId) } : {}),
+      },
+    });
     const groupsData = await new Promise((resolve, reject) => {
       getEmiGroups(groupsReq, { json: resolve, status: () => ({ json: resolve }) }).catch(reject);
     });
@@ -3728,16 +3733,21 @@ export async function getEmiGroups(req, res) {
   );
 
   let branchIds = [];
-  if (branchId) branchIds.push(branchId);
-  if (emp?.branch) branchIds.push(emp.branch._id || emp.branch);
-  if (Array.isArray(emp?.supervisedBranches)) {
-    for (const b of emp.supervisedBranches) branchIds.push(b._id || b);
-  }
-  if (Array.isArray(req.user?.branches)) {
-    for (const b of req.user.branches) branchIds.push(b._id || b);
-  }
   if (req.query.branchId && mongoose.isValidObjectId(req.query.branchId)) {
-    branchIds = [req.query.branchId];
+    branchIds = [String(req.query.branchId)];
+  } else if (req.query.allBranches === '1' && isSupervisorUser) {
+    if (branchId) branchIds.push(branchId);
+    if (emp?.branch) branchIds.push(emp.branch._id || emp.branch);
+    if (Array.isArray(emp?.supervisedBranches)) {
+      for (const b of emp.supervisedBranches) branchIds.push(b._id || b);
+    }
+    if (Array.isArray(req.user?.branches)) {
+      for (const b of req.user.branches) branchIds.push(b._id || b);
+    }
+  } else if (branchId) {
+    branchIds = [String(branchId)];
+  } else if (emp?.branch) {
+    branchIds = [String(emp.branch._id || emp.branch)];
   }
   branchIds = [...new Set(branchIds.map(String))];
 
