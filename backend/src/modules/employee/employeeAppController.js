@@ -696,6 +696,7 @@ export async function getDashboard(req, res) {
   const todayEmiPayments = await EmiPayment.find({
     status: 'paid',
     paidOn: { $gte: today, $lte: todayEnd },
+    ...(branchId ? { branch: branchId } : {}),
     $or: [
       ...(codeRegex ? [{ employeeCode: codeRegex }, { staffCode: codeRegex }] : []),
       ...(req.user?._id ? [{ collectedBy: req.user._id }] : []),
@@ -706,6 +707,7 @@ export async function getDashboard(req, res) {
   const todayAppCollections = await AppEmiCollection.find({
     collectedOn: { $gte: today, $lte: todayEnd },
     status: 'pending',
+    ...(branchId ? { branch: branchId } : {}),
     $or: [
       ...(codeRegex ? [{ collectedByCode: codeRegex }] : []),
       ...(req.user?._id ? [{ collectedBy: req.user._id }] : []),
@@ -779,6 +781,7 @@ export async function getDashboard(req, res) {
         $match: {
           status: 'paid',
           paidOn: { $gte: startM, $lte: endM },
+          ...(branchId ? { branch: new mongoose.Types.ObjectId(String(branchId)) } : {}),
           $or: [
             ...(codeRegex ? [{ employeeCode: codeRegex }, { staffCode: codeRegex }] : []),
             ...(req.user?._id ? [{ collectedBy: req.user._id }] : []),
@@ -961,9 +964,9 @@ export async function getCollectionHistory(req, res) {
 }
 
 export async function getTodayDueList(req, res) {
-  const { emp, code, branchId, branchIds } = await getEmployeeContext(req);
+  const { emp, code, branchId } = await getEmployeeContext(req);
   const codeRegex = code ? new RegExp(`^${code}$`, 'i') : null;
-  let bList = branchIds?.length ? branchIds : (branchId ? [branchId] : []);
+  let bList = branchId ? [String(branchId)] : [];
   if (req.query.branchId && mongoose.isValidObjectId(req.query.branchId)) {
     bList = [String(req.query.branchId)];
   }
