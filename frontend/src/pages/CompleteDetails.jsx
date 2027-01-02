@@ -5,7 +5,7 @@ import Modal from '../components/ui/Modal.jsx';
 import { useToast } from '../components/ui/Toast.jsx';
 import { Link } from 'react-router-dom';
 import { OtpVerify, PhotoField } from './NewBorrower.jsx';
-import { BankHolderCard, IFSC_REGEX, InlineAadhaarOkyc, PanDetailsCard, PanHolderBadge, VoterDetailsCard, useCgpayKyc } from '../components/CgpayVerifyWidgets.jsx';
+import { BankHolderCard, IFSC_REGEX, PanDetailsCard, PanHolderBadge, VoterDetailsCard, useCgpayKyc } from '../components/CgpayVerifyWidgets.jsx';
 
 // the optional details that are taken whether or not they were missing
 const OPTIONAL = ['aadhaarBackPhoto', 'pan', 'voterId', 'voterPhoto'];
@@ -16,7 +16,6 @@ export default function CompleteDetails({ member, options, onClose, onSaved }) {
   const missing = new Set((member.missingDetails || []).map((d) => d.key));
   const [form, setForm] = useState({ mobile: member.mobile || '', husbandName: '', occupation: '', education: '', address: '', pincode: '', state: member.state || '', area: '', district: '', aadhaar: '', pan: member.pan || '', bankName: '', ifsc: '', accountNumber: '', passbookPhoto: '', memberPhoto: '', signaturePhoto: '', aadhaarPhoto: '', aadhaarBackPhoto: '', panPhoto: '', voterId: '', voterPhoto: '' });
   const [challengeId, setChallengeId] = useState('');
-  const [aadhaarOkycData, setAadhaarOkycData] = useState(null);
   const [districts, setDistricts] = useState([]);
   const [errors, setErrors] = useState({});
   const [busy, setBusy] = useState(false);
@@ -58,23 +57,36 @@ export default function CompleteDetails({ member, options, onClose, onSaved }) {
     Object.entries(form).forEach(([k, v]) => { if ((missing.has(k) || OPTIONAL.includes(k)) && String(v).trim() !== '') body[k] = v; });
     if (missing.has('district') && form.state && body.district) body.state = form.state;
     if (body.mobile) {
-      if (!challengeId) return setErrors({ mobile: 'Verify the mobile number with an OTP first' });
-      body.mobileChallengeId = challengeId;
+      if (challengeId) {
+        body.mobileChallengeId = challengeId;
+      } else if (form.mobile === (member.mobile || '') && Object.keys(body).length > 1) {
+        // Legacy member already has a mobile number; allow saving other fields without blocking on mobile OTP
+        delete body.mobile;
+      } else {
+        const msg = 'Verify the mobile number with an OTP first';
+        toast.error(msg);
+        return setErrors({ mobile: msg, form: msg });
+      }
     }
-    if (!Object.keys(body).length && !aadhaarOkycData && !cgpay.panVerified && !cgpay.voterVerified && !cgpay.accountVerified) {
-      return setErrors({ form: 'Fill in at least one of the missing details' });
+    if (!Object.keys(body).length && !cgpay.panVerified && !cgpay.voterVerified && !cgpay.accountVerified) {
+      const msg = 'Fill in at least one of the missing details';
+      toast.error(msg);
+      return setErrors({ form: msg });
     }
     setBusy(true);
+    setErrors({});
     try {
       const r = await api.members.complete(member.id, {
         ...body,
         ...cgpay.submissionMeta,
-        ...(aadhaarOkycData ? { aadhaarOkycVerified: true, aadhaarOkycData } : {}),
       });
       toast.success(`Saved: ${r.filled.length} detail${r.filled.length === 1 ? '' : 's'}`);
       onSaved();
     } catch (err) {
-      setErrors({ ...(err.errors || {}), form: err.errors ? undefined : err.message });
+      const firstFieldErr = err.errors ? Object.values(err.errors)[0] : '';
+      const msg = firstFieldErr || err.message || 'Failed to save details';
+      toast.error(msg);
+      setErrors({ ...(err.errors || {}), form: msg });
     } finally {
       setBusy(false);
     }
@@ -135,15 +147,9 @@ export default function CompleteDetails({ member, options, onClose, onSaved }) {
               <datalist id="carea-list">{areas.map((a) => <option key={a} value={a} />)}</datalist>
             </FormField>
           )}
-          {(missing.has('aadhaar') || !member.aadhaarVerified) && (
-            <FormField id="caadhaar" label="Aadhaar number & OKYC" required={missing.has('aadhaar')} error={errors.aadhaar} hint={missing.has('aadhaar') ? 'Enter 12-digit Aadhaar and verify with OTP' : `Aadhaar: ${member.aadhaar || '—'}`}>
-              {missing.has('aadhaar') && <input id="caadhaar" inputMode="numeric" value={form.aadhaar} onChange={digits('aadhaar', 12)} />}
-              <InlineAadhaarOkyc
-                aadhaarNumber={form.aadhaar}
-                memberId={!form.aadhaar ? member.id : ''}
-                mobile={form.mobile || member.mobile || ''}
-                onVerified={(aData) => setAadhaarOkycData(aData)}
-              />
+          {missing.has('aadhaar') && (
+            <FormField id="caadhaar" label="Aadhaar number" required error={errors.aadhaar} hint="12-digit Aadhaar number">
+              <input id="caadhaar" inputMode="numeric" maxLength={12} value={form.aadhaar} onChange={digits('aadhaar', 12)} />
             </FormField>
           )}
           {!member.pan && (
